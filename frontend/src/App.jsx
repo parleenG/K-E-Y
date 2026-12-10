@@ -4968,6 +4968,7 @@ function KEYOSApp() {
 
         setAuthUser(md.user);
         const serverWsId = md.workspaces?.[0]?.id || workspaceId;
+        setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
         if (serverWsId && serverWsId !== workspaceId) {
           setWorkspaceId(serverWsId);
           try {
