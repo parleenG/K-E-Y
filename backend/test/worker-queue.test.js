@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {createDatabaseContext} from '../src/db/pool.js';
+import {createTaskWorker} from '../src/workers/task-worker.js';
 
 const {Pool}=pg;
 
@@ -27,8 +28,9 @@ test('worker role can lease a queue row once and access only the verified worksp
     await admin.query('INSERT INTO users (id,email,display_name) VALUES ($1,$2,$3),($4,$5,$6)',[userId,email,'Worker test',otherUserId,otherEmail,'Other user']);
     await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',[workspaceId,'Worker workspace','worker-'+userId.slice(0,8),userId,otherWorkspaceId,'Other workspace','other-'+otherUserId.slice(0,8),otherUserId]);
     await admin.query('INSERT INTO workspace_memberships (workspace_id,user_id,role) VALUES ($1,$2,$3),($4,$5,$6)',[workspaceId,userId,'owner',otherWorkspaceId,otherUserId,'owner']);
-    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status) VALUES ($1,$2,$3,$4,'queued')",[runId,workspaceId,userId,'Worker queue test']);
-    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,$4,$5,'ready')",[taskId,workspaceId,runId,'first','First task']);
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[runId,workspaceId,userId,'Worker queue test',{concurrency:2}]);
+    const secondTaskId=randomUUID();
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,$4,$5,'ready'),($6,$2,$3,$7,$8,'ready')",[taskId,workspaceId,runId,'first','First task',secondTaskId,'second','Second task']);
     await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,runId,userId]);
 
     const workerUrl=new URL(process.env.DATABASE_URL);
@@ -58,7 +60,40 @@ test('worker role can lease a queue row once and access only the verified worksp
       const result=await db.query('SELECT id FROM run_tasks WHERE workspace_id=$1 AND run_id=$2',[workspaceId,runId]);
       return result.rowCount;
     });
-    assert.equal(visible,1);
+    assert.equal(visible,2);
+
+    let activeTasks=0,maxActiveTasks=0,startedTasks=0,releaseTasks;
+    const bothStarted=new Promise(resolve=>{releaseTasks=resolve;});
+    const taskWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async({task})=>{
+        activeTasks++;
+        maxActiveTasks=Math.max(maxActiveTasks,activeTasks);
+        startedTasks++;
+        if(startedTasks===2) releaseTasks();
+        await bothStarted;
+        activeTasks--;
+        return {text:'Completed '+task.key};
+      }
+    });
+    const candidate={userId,workspaceId,runId};
+    const processed=await Promise.all([
+      taskWorker.processCandidate(candidate),
+      taskWorker.processCandidate(candidate)
+    ]);
+    assert.deepEqual(processed,[true,true]);
+    assert.equal(maxActiveTasks,2);
+    const completed=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const run=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,runId]);
+      const tasks=await db.query('SELECT status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY task_key',[workspaceId,runId]);
+      return {run:run.rows[0],tasks:tasks.rows};
+    });
+    assert.equal(completed.run.status,'completed');
+    assert.equal(completed.run.result.verified,false);
+    assert.deepEqual(completed.tasks.map(row=>row.status),['completed','completed']);
+
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
       {code:'WORKSPACE_ACCESS_DENIED'}
