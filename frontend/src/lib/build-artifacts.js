@@ -23,9 +23,9 @@ export function parseArtifactCodeBlocks(source) {
     const token = (match[1] || '').trim().toLowerCase();
     const info = (match[2] || '').trim();
     const code = (match[3] || '').trim();
-    let filePath = info.match(/(?:^|\\s)(?:path|file|filename)\\s*=\\s*["']?([^"'\\s]+)/i)?.[1] || '';
-    if (!filePath) filePath = info.match(/^:?([a-zA-Z0-9_@./-]+\\.[a-zA-Z0-9]+)$/)?.[1] || '';
-    if (!filePath && token.includes('/') && /\\.[a-z0-9]+$/i.test(token)) filePath = token;
+    let filePath = info.match(/(?:^|\s)(?:path|file|filename)\s*=\s*["']?([^"'\s]+)/i)?.[1] || '';
+    if (!filePath) filePath = info.match(/^:?([a-zA-Z0-9_@./-]+\.[a-zA-Z0-9]+)$/)?.[1] || '';
+    if (!filePath && token.includes('/') && /\.[a-z0-9]+$/i.test(token)) filePath = token;
 
     const extension = filePath ? filePath.split('.').pop().toLowerCase() : '';
     const language = filePath
