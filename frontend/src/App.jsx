@@ -5093,22 +5093,6 @@ function KEYOSApp() {
     setEvents((prev) => [entry, ...prev].slice(0, 120));
   }, []);
 
-  const syncRunToBackend = useCallback(
-    (runObj) => {
-      if (!backendOnline || !authUser) return;
-      fetch('/api/v1/runs', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-workspace-id': workspaceId
-        },
-        body: JSON.stringify(runObj)
-      }).catch(() => {});
-    },
-    [backendOnline, authUser, workspaceId]
-  );
-
   const handleCancelRun = useCallback(
     async (runId) => {
       const ctrl = runControllersRef.current.get(runId);
@@ -5132,20 +5116,19 @@ function KEYOSApp() {
         )
       );
 
-      if (backendOnline && authUser) {
-        fetch(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {
+      const backendRunId = runs.find((run) => run.id === runId)?.backendRunId;
+      if (backendOnline && authUser && backendRunId) {
+        fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
           method: 'POST',
           credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-workspace-id': workspaceId
-          }
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId })
         }).catch(() => {});
       }
 
       showToast(`Cancelled orchestration run ${runId}.`, 'info');
     },
-    [backendOnline, authUser, workspaceId, showToast]
+    [backendOnline, authUser, workspaceId, runs, showToast]
   );
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
@@ -5278,7 +5261,6 @@ function KEYOSApp() {
         prev.map((r) => {
           if (r.id !== runId) return r;
           const next = typeof updater === 'function' ? updater(r) : { ...r, ...updater };
-          syncRunToBackend(next);
           return next;
         })
       );
