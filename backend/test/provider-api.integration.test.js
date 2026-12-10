@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID,randomBytes,createHash } from 'node:crypto';
+import express from 'express';
+import pg from 'pg';
+import { createDatabaseContext } from '../src/db/pool.js';
+import { createEnvelopeCipher } from '../src/security/provider-vault.js';
+import { createProviderRouter } from '../src/routes/providers.js';
+
+const {Pool}=pg;
+test('provider credentials are encrypted, tenant-scoped and never returned by API',{skip:!process.env.DATABASE_URL},async()=>{
+ const admin=new Pool({connectionString:process.env.DATABASE_URL});
+ const role='key_provider_ci_runtime',rolePassword='ci-provider-runtime-password';
+ const userId=randomUUID(),workspaceId=randomUUID(),otherUserId=randomUUID(),otherWorkspaceId=randomUUID();
+ const email='provider-'+userId+'@key-ci.invalid',otherEmail='other-'+otherUserId+'@key-ci.invalid';
+ const secret=randomBytes(32).toString('base64url');
+ let runtime,server;
+ const vault=createEnvelopeCipher({masterKey:randomBytes(32),keyVersion:'ci-v1'});
+ try {
+  await admin.query("DO $$ BEGIN CREATE ROLE key_provider_ci_runtime LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN ALTER ROLE key_provider_ci_runtime WITH LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; END $$");
+  const dbName=new URL(process.env.DATABASE_URL).pathname.slice(1).replaceAll('"','""');
+  await admin.query('GRANT CONNECT ON DATABASE "'+dbName+'" TO '+role);
+  await admin.query('GRANT USAGE ON SCHEMA public TO '+role);
+  await admin.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO '+role);
+  await admin.query('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
+  await admin.query(
+   'INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4),($5,$6,$7,now(),$4)',
+   [userId,email,'Provider Test','18-plus-v1',otherUserId,otherEmail,'Other User']
+  );
+  await admin.query(
+   'INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',
+   [workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId]
+  );
+  await admin.query(
+   'INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4),($5,$6,$3,$4)',
+   [workspaceId,userId,'owner','active',otherWorkspaceId,otherUserId]
+  );
+  await admin.query(
+   'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval \'1 hour\')',
+   [userId,createHash('sha256').update(secret).digest()]
+  );
+
+  const runtimeUrl=new URL(process.env.DATABASE_URL);runtimeUrl.username=role;runtimeUrl.password=rolePassword;
+  runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
+  const databaseContext=createDatabaseContext(runtime);
+  const app=express();app.use(express.json());
+  app.use('/api/v1/providers',createProviderRouter({databaseContext,vaultProvider:()=>vault}));
+  app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR'}}));
+  server=app.listen(0,'127.0.0.1');
+  await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
+  const base='http://127.0.0.1:'+server.address().port+'/api/v1/providers';
+  const cookie='key_session='+userId+'.'+secret;
+  const headers={cookie,origin:'http://localhost:5173','content-type':'application/json'};
+  const apiKey='sk-test-very-private-provider-secret';
+
+  const created=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'openai',displayName:'Primary OpenAI',apiKey})});
+  assert.equal(created.status,201);
+  const createdBody=await created.json();
+  assert.equal(createdBody.connection.status,'needs_reconnect');
+  assert.equal(JSON.stringify(createdBody).includes(apiKey),false);
+  assert.equal(JSON.stringify(createdBody).includes('secret_ciphertext'),false);
+  const connectionId=createdBody.connection.id;
+
+  const listed=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal(listed.status,200);
+  const listedBody=await listed.json();
+  assert.equal(listedBody.connections.length,1);
+  assert.equal(JSON.stringify(listedBody).includes(apiKey),false);
+
+  const denied=await fetch(base+'?workspaceId='+otherWorkspaceId,{headers:{cookie}});
+  assert.equal(denied.status,403);
+
+  const stored=await admin.query('SELECT secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE id=$1',[connectionId]);
+  assert.equal(stored.rowCount,1);
+  assert.equal(stored.rows[0].secret_ciphertext.toString('utf8').includes(apiKey),false);
+  const decrypted=vault.decrypt({
+   secretCiphertext:stored.rows[0].secret_ciphertext,
+   secretNonce:stored.rows[0].secret_nonce,
+   wrappedDataKey:stored.rows[0].wrapped_data_key,
+   encryptionKeyVersion:stored.rows[0].encryption_key_version
+  });
+  assert.equal(decrypted,apiKey);
+
+  const disabled=await fetch(base+'/'+connectionId+'/disable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(disabled.status,200);
+  assert.equal((await disabled.json()).connection.status,'disabled');
+  const enabled=await fetch(base+'/'+connectionId+'/enable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(enabled.status,200);
+  assert.equal((await enabled.json()).connection.status,'needs_reconnect');
+  const replacement='sk-test-replaced-credential';
+  const reconnected=await fetch(base+'/'+connectionId+'/reconnect',{method:'POST',headers,body:JSON.stringify({workspaceId,apiKey:replacement})});
+  assert.equal(reconnected.status,200);
+  const replacementRow=await admin.query('SELECT secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE id=$1',[connectionId]);
+  assert.equal(vault.decrypt({
+   secretCiphertext:replacementRow.rows[0].secret_ciphertext,
+   secretNonce:replacementRow.rows[0].secret_nonce,
+   wrappedDataKey:replacementRow.rows[0].wrapped_data_key,
+   encryptionKeyVersion:replacementRow.rows[0].encryption_key_version
+  }),replacement);
+
+  const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
+  assert.equal(deleted.status,204);
+  const after=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal((await after.json()).connections.length,0);
+ } finally {
+  if(server) await new Promise(resolve=>server.close(resolve));
+  if(runtime) await runtime.end();
+  await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
+  await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
+  await admin.end();
+ }
+});
