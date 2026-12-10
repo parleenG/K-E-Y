@@ -48,7 +48,10 @@ function normalizeFiles(value) {
 function normalizeArtifact(body) {
   const htmlDoc=cleanText(body?.htmlDoc,MAX_HTML_BYTES,'htmlDoc',{required:true});
   const language=['html','react','multi-file'].includes(body?.language)?body.language:'html';
-  return {htmlDoc,language,sourceFiles:normalizeFiles(body?.sourceFiles)};
+  const sourceFiles=normalizeFiles(body?.sourceFiles);
+  const totalBytes=Buffer.byteLength(htmlDoc,'utf8')+sourceFiles.reduce((sum,file)=>sum+Buffer.byteLength(file.content,'utf8'),0);
+  if(totalBytes>MAX_TOTAL_FILE_BYTES) throw apiError(413,'ARTIFACT_TOO_LARGE','The combined preview and source files exceed the 900 KB request limit.');
+  return {htmlDoc,language,sourceFiles};
 }
 function publicBuild(row) {
   return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,title:row.title,objective:row.objective,
@@ -161,6 +164,38 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'build.version_created','build',req.params.id,{version:nextVersion,sourceRunId}]);
       return {build:updated.rows[0],version:version.rows[0]};
+    });
+    if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
+    res.setHeader('Cache-Control','no-store');
+    return res.status(201).json({build:publicBuild(result.build),version:publicVersion(result.version)});
+  }));
+
+  router.post('/:id/restore',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req,{production,webOrigin});
+    const {workspaceId,version,baseVersion}=req.body||{};validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_BUILD_ID','Build ID is invalid.');
+    if(!Number.isSafeInteger(version)||version<1||!Number.isSafeInteger(baseVersion)||baseVersion<1) {
+      throw apiError(400,'INVALID_VERSION','A source version and current base version are required.');
+    }
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const build=await db.query('SELECT id,created_by,current_version FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE',[workspaceId,req.params.id,'active']);
+      if(!build.rowCount) return null;
+      const current=build.rows[0];
+      if(current.created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the build creator or a workspace administrator can restore this build.');
+      if(current.current_version!==baseVersion) throw apiError(409,'BUILD_VERSION_CONFLICT','This build changed. Reload before restoring a version.');
+      const prior=await db.query('SELECT * FROM build_artifact_versions WHERE workspace_id=$1 AND build_id=$2 AND version=$3',[workspaceId,req.params.id,version]);
+      if(!prior.rowCount) throw apiError(404,'BUILD_VERSION_NOT_FOUND','The requested version was not found.');
+      const nextVersion=current.current_version+1,source=prior.rows[0];
+      const restored=await db.query(
+        'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *',
+        [randomUUID(),workspaceId,req.params.id,nextVersion,req.auth.userId,'Restore version '+version,'Restored from version '+version,source.language,source.html_doc,JSON.stringify(source.source_files||[])]
+      );
+      const updated=await db.query('UPDATE build_artifacts SET current_version=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,project_id,title,objective,current_version,status,created_at,updated_at',
+        [workspaceId,req.params.id,nextVersion]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
+        [workspaceId,req.auth.userId,'build.version_restored','build',req.params.id,{restoredVersion:version,newVersion:nextVersion}]);
+      return {build:updated.rows[0],version:restored.rows[0]};
     });
     if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
     res.setHeader('Cache-Control','no-store');
