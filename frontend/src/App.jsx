@@ -5048,7 +5048,11 @@ function KEYOSApp() {
 
     const mapRun = (summary, taskRows, existing = null) => {
       const fallbackStatus = summary.status === 'completed' ? 'completed' : 'pending';
-      const tasks = (taskRows || []).map((row) => mapTask(row, fallbackStatus, existing?.tasks || []));
+      const taskKeyById = new Map((taskRows || []).filter((row) => row.id).map((row) => [row.id, row.task_key]));
+      const tasks = (taskRows || []).map((row) => mapTask({
+        ...row,
+        dependencies: Array.isArray(row.dependencies) ? row.dependencies.map((id) => taskKeyById.get(id)).filter(Boolean) : []
+      }, fallbackStatus, existing?.tasks || []));
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
       const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
@@ -5057,6 +5061,7 @@ function KEYOSApp() {
         ...(existing || {}),
         id: existing?.id || `run-${summary.id}`,
         backendRunId: summary.id,
+        workspaceId,
         sessionId: existing?.sessionId || null,
         projectId: existing?.projectId || null,
         objective: summary.objective,
@@ -5096,6 +5101,7 @@ function KEYOSApp() {
         activeBackendIds.delete(backendRunId);
         streams.get(backendRunId)?.close();
         streams.delete(backendRunId);
+        if (activeBackendIds.size === 0 && pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       }
     };
 
@@ -5127,15 +5133,16 @@ function KEYOSApp() {
       }));
       if (cancelled) return;
       setRuns((previous) => {
-        const previousByBackendId = new Map(previous.filter((run) => run.backendRunId).map((run) => [run.backendRunId, run]));
-        const merged = hydrated.map((run) => mapRun(
-          { id: run.backendRunId, objective: run.objective, status: run.status, result: run.backendResult, createdAt: run.createdAt, updatedAt: run.updatedAt, completedAt: run.completedAt },
-          run.tasks,
-          previousByBackendId.get(run.backendRunId) || null
-        ));
-        const serverIds = new Set(merged.map((run) => run.backendRunId));
-        const localOnly = previous.filter((run) => !run.backendRunId || !serverIds.has(run.backendRunId));
-        return [...merged, ...localOnly].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 80);
+        const previousByBackendId = new Map(
+          previous.filter((run) => run.backendRunId && run.workspaceId === workspaceId).map((run) => [run.backendRunId, run])
+        );
+        const merged = hydrated.map((run) => {
+          const existing = previousByBackendId.get(run.backendRunId);
+          return existing
+            ? { ...existing, ...run, id: existing.id, sessionId: existing.sessionId, projectId: existing.projectId }
+            : run;
+        });
+        return merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 80);
       });
 
       for (const run of hydrated.filter((item) => ['queued', 'running'].includes(item.status))) {
@@ -5145,8 +5152,8 @@ function KEYOSApp() {
             `/api/v1/runs/${encodeURIComponent(run.backendRunId)}/events?workspaceId=${encodeURIComponent(workspaceId)}`,
             { withCredentials: true }
           );
-          stream.addEventListener('run_event', () => void refreshOne(run.backendRunId));
-          stream.onerror = () => void refreshOne(run.backendRunId);
+          stream.addEventListener('run_event', () => void refreshOne(run.backendRunId).catch(() => {}));
+          stream.onerror = () => void refreshOne(run.backendRunId).catch(() => {});
           streams.set(run.backendRunId, stream);
         }
       }
