@@ -2,8 +2,13 @@
   "name": "key-ai-orchestration",
   "private": true,
   "version": "0.1.0",
-  "engines": { "node": ">=20.19.0" },
-  "workspaces": ["frontend", "backend"],
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm --workspace backend run dev",
@@ -11,7 +16,10 @@
     "build": "npm --workspace frontend run build",
     "lint": "npm --workspace frontend run lint && npm --workspace backend run check",
     "test": "npm --workspace backend run test && npm --workspace frontend run test",
+    "db:migrate": "npm --workspace backend run db:migrate",
     "start": "npm --workspace backend run start"
   },
-  "devDependencies": { "concurrently": "^9.2.1" }
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
 }
