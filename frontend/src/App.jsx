@@ -5475,7 +5475,6 @@ Return ONLY valid JSON matching this schema:
       const createResponse = await fetch('/api/v1/runs', {
         method: 'POST',
         credentials: 'include',
-        signal: runController.signal,
         headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': `key-${runId}`
@@ -5490,6 +5489,14 @@ Return ONLY valid JSON matching this schema:
       });
       const created = await readProviderApiResponse(createResponse);
       const backendRunId = created.run.id;
+      updateRun({ backendRunId, status: created.run.status });
+      if (runController.signal.aborted) {
+        fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId })
+        }).catch(() => {});
+        throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      }
       const taskTemplates = new Map([
         ...routedTasks.map((task) => [task.id, task]),
         ['final_synthesis', {
