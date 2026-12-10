@@ -33,7 +33,7 @@ function normalizeFiles(value) {
     const path=typeof file?.path==='string'?file.path.trim():'';
     const content=typeof file?.content==='string'?file.content:null;
     const language=typeof file?.language==='string'?file.language.slice(0,40):'text';
-    if(!path||path.length>240||path.startsWith('/')||path.includes('\\')||path.split('/').some((part)=>!part||part==='.'||part==='..')||!content) {
+    if(!path||path.length>240||path.startsWith('/')||path.includes('\\')||path.split('/').some((part)=>!part||part==='.'||part==='..')||content===null) {
       throw apiError(400,'INVALID_SOURCE_FILE','A source file has an invalid path or content.');
     }
     if(seen.has(path)) throw apiError(400,'DUPLICATE_SOURCE_FILE','Source file paths must be unique.');
