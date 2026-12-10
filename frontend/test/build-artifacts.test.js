@@ -33,6 +33,7 @@ test('supports path-first fences and rejects unsafe source paths', () => {
   assert.equal(result.sourceFiles[0].path, 'src/main.js');
   assert.equal(isSafeSourcePath('../secret'), false);
   assert.equal(isSafeSourcePath('/root/file.js'), false);
+  assert.equal(isSafeSourcePath('C:/root/file.js'), false);
   assert.equal(isSafeSourcePath('src\\file.js'), false);
 });
 
