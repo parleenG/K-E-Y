@@ -88,7 +88,8 @@ test('worker role can lease a queue row once and access only the verified worksp
     const completed=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
       const run=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,runId]);
       const tasks=await db.query('SELECT status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY task_key',[workspaceId,runId]);
-      return {run:run.rows[0],tasks:tasks.rows};
+      const events=await db.query('SELECT event_type FROM run_events WHERE workspace_id=$1 AND run_id=$2 ORDER BY id',[workspaceId,runId]);
+      return {run:run.rows[0],tasks:tasks.rows,events:events.rows.map(row=>row.event_type)};
     });
     assert.equal(completed.run.status,'completed');
     assert.equal(completed.run.result.verified,false);
@@ -96,6 +97,9 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(completed.run.result.contentAccuracyVerified,false);
     assert.deepEqual(completed.run.result.tasks.map(row=>row.title),['First task','Second task']);
     assert.deepEqual(completed.tasks.map(row=>row.status),['completed','completed']);
+    assert.ok(completed.events.includes('run.verification_started'));
+    assert.ok(completed.events.includes('run.verification_completed'));
+    assert.ok(completed.events.includes('run.completed'));
 
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
