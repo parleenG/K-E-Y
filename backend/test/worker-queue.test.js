@@ -92,6 +92,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     });
     assert.equal(completed.run.status,'completed');
     assert.equal(completed.run.result.verified,false);
+    assert.deepEqual(completed.run.result.tasks.map(row=>row.title),['First task','Second task']);
     assert.deepEqual(completed.tasks.map(row=>row.status),['completed','completed']);
 
     await assert.rejects(
