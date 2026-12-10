@@ -214,6 +214,7 @@ function mapServerProvider(connection, existing = null) {
   return {
     ...(existing || {}),
     id: existing?.id || connection.id,
+    workspaceId: connection.workspaceId,
     serverConnectionId: connection.id,
     typeId: connection.provider,
     name: connection.displayName,
@@ -1046,6 +1047,14 @@ async function fetchWithBackoff(url, options, retries = 2) {
 
 const ProviderAdapter = {
   async testConnection(provider) {
+    if (provider.serverConnectionId) {
+      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: provider.workspaceId })
+      });
+      const data = await readProviderApiResponse(response);
+      return { ok: true, latencyMs: data.latencyMs || 0 };
+    }
     const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
     const tpl = PROVIDER_TEMPLATES[provider.typeId];
     if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
@@ -1147,6 +1156,16 @@ const ProviderAdapter = {
   },
 
   async discoverModels(provider) {
+    if (provider.serverConnectionId) {
+      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`, { credentials: 'include' });
+      const data = await readProviderApiResponse(response);
+      return (data.models || []).map((model) => ({
+        id: model.id, name: model.name || model.id, tier: 'balanced',
+        capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
+        contextWindow: model.contextWindow || 128000,
+        inputCostPer1M: null, outputCostPer1M: null, enabled: true
+      }));
+    }
     const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
     const tpl = PROVIDER_TEMPLATES[provider.typeId];
     const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
@@ -1197,6 +1216,36 @@ const ProviderAdapter = {
   },
 
   async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
+    if (provider.serverConnectionId) {
+      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`, {
+        method: 'POST',
+        credentials: 'include',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: provider.workspaceId,
+          modelId: model.id,
+          systemPrompt,
+          userPrompt,
+          jsonMode
+        })
+      });
+      const data = await readProviderApiResponse(response);
+      const inputTokens = typeof data.inputTokens === 'number' ? data.inputTokens : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
+      const outputTokens = typeof data.outputTokens === 'number' ? data.outputTokens : Math.ceil((data.text || '').length / 4);
+      const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
+        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
+        : 0;
+      return {
+        text: data.text,
+        latencyMs: data.latencyMs || 0,
+        inputTokens,
+        outputTokens,
+        tokensReported: Boolean(data.tokensReported),
+        estimatedCost
+      };
+    }
+
     const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
     const tpl = PROVIDER_TEMPLATES[provider.typeId];
     if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {

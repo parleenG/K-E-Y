@@ -322,6 +322,7 @@ export function createProviderRouter({
     const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
     const credential=await loadCredential(req.auth.userId,workspaceId,req.params.id,{allowUnvalidated:true});
     if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
+    const validationStartedAt=Date.now();
     let models;
     try {
       models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
@@ -341,7 +342,7 @@ export function createProviderRouter({
       return result.rows[0];
     });
     res.setHeader('Cache-Control','no-store');
-    return res.json({connection:safeConnection(updated),modelCount:models.length});
+    return res.json({connection:safeConnection(updated),modelCount:models.length,latencyMs:Date.now()-validationStartedAt});
   }));
 
   router.get('/:id/models',authenticate,asyncRoute(async(req,res)=>{
