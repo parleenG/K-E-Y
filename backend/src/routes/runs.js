@@ -76,7 +76,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     const runs=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
-        'SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 50',
+        'SELECT id,workspace_id,project_id,objective,status,NULL::jsonb AS result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 20',
         [workspaceId]
       );
       return result.rows;
