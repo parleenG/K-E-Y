@@ -9,7 +9,7 @@ KEY is an independent, globally oriented AI multi-agent orchestration workspace.
 - Account authentication and server-side BYOK credential vault.
 - Server-side provider execution for OpenAI-compatible providers, Anthropic, and Gemini.
 - Persisted run/task DAGs, run event streaming, idempotent run creation, and cancellation.
-- Separate PostgreSQL-backed worker process with retry scheduling and task lease recovery.
+- Separate PostgreSQL-backed worker process with bounded parallel DAG execution, per-run concurrency limits, retry scheduling, and task lease recovery.
 - Dependency-result handoff between tasks, with bounded context and explicit unverified completion state.
 - The Orchestrator UI submits runs to the backend worker instead of executing specialist tasks in the browser.
 
