@@ -33,9 +33,12 @@ test('provider executor decrypts credentials server-side and returns provider ou
       }),{status:200,headers:{'content-type':'application/json'}});
     }
   });
-  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task});
+  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'research',title:'Research findings',output:'The source confirms the key claim.'}]}});
   assert.equal(request.url,'https://api.openai.com/v1/chat/completions');
   assert.equal(request.options.headers.Authorization,'Bearer test-secret');
+  const requestBody=JSON.parse(request.options.body);
+  assert.match(requestBody.messages[1].content,/The source confirms the key claim/);
+  assert.match(requestBody.messages[0].content,/untrusted reference data/);
   assert.equal(result.text,'A concise summary.');
   assert.equal(result.inputTokens,12);
   assert.equal(JSON.stringify(result).includes('test-secret'),false);
