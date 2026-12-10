@@ -200,6 +200,46 @@ const VaultCrypto = {
   }
 };
 
+
+async function readProviderApiResponse(response) {
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error?.message || `Provider vault request failed (HTTP ${response.status}).`);
+  }
+  return data;
+}
+
+function mapServerProvider(connection, existing = null) {
+  const template = PROVIDER_TEMPLATES[connection.provider];
+  return {
+    ...(existing || {}),
+    id: existing?.id || connection.id,
+    serverConnectionId: connection.id,
+    typeId: connection.provider,
+    name: connection.displayName,
+    baseUrl: connection.baseUrl || template?.defaultBaseUrl || '',
+    organizationId: connection.organizationId || null,
+    encryptedKey: null,
+    maskedKey: 'Stored securely on server',
+    enabled: connection.status === 'connected',
+    status: connection.status,
+    lastTestedAt: connection.lastValidatedAt || null,
+    lastLatencyMs: existing?.lastLatencyMs || null,
+    lastError: null,
+    models: existing?.models || (template?.models || []).map((model) => ({ ...model, enabled: true }))
+  };
+}
+
+function upsertServerProvider(previous, connection) {
+  const existing = previous.find((provider) =>
+    provider.serverConnectionId === connection.id || provider.typeId === connection.provider
+  );
+  const retained = previous.filter((provider) =>
+    provider.serverConnectionId !== connection.id && provider.typeId !== connection.provider
+  );
+  return [...retained, mapServerProvider(connection, existing)];
+}
+
 // ============================================================================
 // 3. PROVIDER & INTEGRATION CATALOG + DEFAULT STATE SEEDS
 // ============================================================================
@@ -3659,7 +3699,30 @@ function MyBuildsWorkspace({
 // 12. PROVIDERS & MODELS STUDIO
 // ============================================================================
 
-function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault }) {
+function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
+  useEffect(() => {
+    if (!authUser?.id || !workspaceId) return undefined;
+    let cancelled = false;
+    fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+      .then(readProviderApiResponse)
+      .then((data) => {
+        if (cancelled) return;
+        setProviders((previous) => {
+          const serverIds = new Set(data.connections.map((connection) => connection.id));
+          const retained = previous.filter((provider) =>
+            !provider.serverConnectionId || serverIds.has(provider.serverConnectionId)
+          );
+          return data.connections.reduce(
+            (next, connection) => upsertServerProvider(next, connection), retained
+          );
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+      });
+    return () => { cancelled = true; };
+  }, [authUser?.id, workspaceId, setProviders, showToast]);
+
   const catalogList = useMemo(() => Object.values(PROVIDER_TEMPLATES), []);
   const [selectedTypeId, setSelectedTypeId] = useState('openai');
   const [search, setSearch] = useState('');
@@ -3709,56 +3772,66 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
 
   const handleSaveAndVerify = async (e) => {
     e.preventDefault();
+    if (!authUser || !workspaceId) {
+      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      return;
+    }
     setTesting(true);
     try {
-      const encryptedKey = apiKeyInput.trim()
-        ? await VaultCrypto.encryptSecret(apiKeyInput.trim())
-        : connectedProvider?.encryptedKey || null;
-      const maskedKey = apiKeyInput.trim()
-        ? VaultCrypto.maskSecret(apiKeyInput.trim())
-        : connectedProvider?.maskedKey || (selectedTemplate.supportsZeroKeyRuntime ? 'Local / Runtime' : 'No Key');
-
-      const candidate = {
-        id: connectedProvider?.id || `prov-${selectedTemplate.id}-${Date.now()}`,
-        typeId: selectedTemplate.id,
-        name: selectedTemplate.name,
-        baseUrl: baseUrlInput.trim() || selectedTemplate.defaultBaseUrl,
-        organizationId: orgIdInput.trim() || null,
-        encryptedKey,
-        maskedKey,
-        enabled: true,
-        status: 'configured',
-        lastTestedAt: connectedProvider?.lastTestedAt || null,
-        lastLatencyMs: connectedProvider?.lastLatencyMs || null,
-        lastError: null,
-        models: connectedProvider?.models || selectedTemplate.models.map((m) => ({ ...m, enabled: true }))
-      };
-
-      const res = await ProviderAdapter.testConnection(candidate);
-      candidate.status = 'tested';
-      candidate.lastTestedAt = new Date().toISOString();
-      candidate.lastLatencyMs = res.latencyMs;
-
-      setProviders((prev) =>
-        connectedProvider
-          ? prev.map((p) => (p.id === connectedProvider.id ? candidate : p))
-          : [...prev, candidate]
-      );
+      const apiKey = apiKeyInput.trim();
+      if (!apiKey && !connectedProvider?.serverConnectionId) {
+        throw new Error('Enter an API key before saving this provider.');
+      }
+      let response;
+      if (connectedProvider?.serverConnectionId && !apiKey) {
+        response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/enable`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId })
+        });
+      } else if (connectedProvider?.serverConnectionId) {
+        response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/reconnect`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId, apiKey })
+        });
+      } else {
+        response = await fetch('/api/v1/providers', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId,
+            provider: selectedTemplate.id,
+            displayName: selectedTemplate.name,
+            apiKey,
+            organizationId: orgIdInput.trim() || null
+          })
+        });
+      }
+      const data = await readProviderApiResponse(response);
+      setProviders((previous) => upsertServerProvider(previous, data.connection));
       setApiKeyInput('');
       emitEvent?.({
-        type: 'provider_verified',
-        title: `${selectedTemplate.name} verified & activated`,
-        detail: `1-token health probe succeeded in ${res.latencyMs}ms`
+        type: 'provider_credential_saved',
+        title: `${selectedTemplate.name} credential stored securely`,
+        detail: 'Encrypted in the workspace vault; provider validation is not yet enabled.'
       });
-      showToast(`${selectedTemplate.name} verified (${res.latencyMs}ms).`, 'success');
+      showToast(`${selectedTemplate.name} saved securely. Validation and execution are the next step.`, 'success');
     } catch (err) {
-      showToast(err.message || 'Verification failed.', 'error');
+      showToast(err.message || 'Unable to save provider credential.', 'error');
     } finally {
       setTesting(false);
     }
   };
 
   const handleDiscoverModels = async () => {
+    if (connectedProvider?.serverConnectionId) {
+      showToast('Server-side model discovery is not implemented yet. Your credential remains encrypted in the vault.', 'info');
+      return;
+    }
     if (!connectedProvider) {
       showToast('Connect and verify this provider first to discover live models.', 'info');
       return;
@@ -3779,8 +3852,25 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     }
   };
 
-  const handleToggleProvider = () => {
+  const handleToggleProvider = async () => {
     if (!connectedProvider) return;
+    if (connectedProvider.serverConnectionId) {
+      try {
+        const action = connectedProvider.enabled ? 'disable' : 'enable';
+        const response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/${action}`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId })
+        });
+        const data = await readProviderApiResponse(response);
+        setProviders((previous) => upsertServerProvider(previous, data.connection));
+        showToast(action === 'disable' ? 'Provider disabled.' : 'Provider re-enabled; validation is still required.', 'info');
+      } catch (err) {
+        showToast(err.message || 'Unable to update provider status.', 'error');
+      }
+      return;
+    }
     setProviders((prev) =>
       prev.map((p) => (p.id === connectedProvider.id ? { ...p, enabled: !p.enabled } : p))
     );
@@ -3863,10 +3953,22 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     showToast(`Added "${id}" to ${selectedTemplate.name} routing pool.`, 'success');
   };
 
-  const handleDisconnect = () => {
+  const handleDisconnect = async () => {
     if (!connectedProvider) return;
+    if (connectedProvider.serverConnectionId) {
+      try {
+        const response = await fetch(
+          `/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}?workspaceId=${encodeURIComponent(workspaceId)}`,
+          { method: 'DELETE', credentials: 'include' }
+        );
+        if (!response.ok && response.status !== 204) await readProviderApiResponse(response);
+      } catch (err) {
+        showToast(err.message || 'Unable to delete provider credential.', 'error');
+        return;
+      }
+    }
     setProviders((prev) => prev.filter((p) => p.id !== connectedProvider.id));
-    showToast(`Disconnected ${selectedTemplate.name} and wiped local credentials.`, 'info');
+    showToast(`Removed ${selectedTemplate.name} from the workspace vault.`, 'info');
   };
 
   const filterTabs = [
@@ -3881,7 +3983,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     <div className="space-y-4 min-w-0">
       <SectionHeader
         title="Providers & Model Routing Pool"
-        subtitle="Connect BYOK credentials, verify endpoints with 1-token probes, and govern model routing availability."
+        subtitle="Store BYOK credentials in the encrypted workspace vault. Provider validation and execution are being connected."
         action={
           <button
             type="button"
@@ -4014,13 +4116,14 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                     <button
                       type="button"
                       onClick={handleToggleProvider}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                      disabled={connectedProvider.status === 'needs_reconnect'}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-70 ${
                         connectedProvider.enabled
                           ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
                           : 'bg-slate-800 text-slate-400 border-slate-700'
                       }`}
                     >
-                      {connectedProvider.enabled ? 'Active' : 'Disabled'}
+                      {connectedProvider.status === 'needs_reconnect' ? 'Needs validation' : connectedProvider.enabled ? 'Active' : 'Disabled'}
                     </button>
                   )}
                 </div>
@@ -4029,7 +4132,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
                 <div>
                   <label className="block font-medium text-slate-300 mb-1.5">
-                    BYOK API Key {selectedTemplate.supportsZeroKeyRuntime ? '(Optional)' : '(Required)'}
+                    BYOK API Key (Required)
                   </label>
                   <input
                     type="password"
@@ -4038,18 +4141,19 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                     placeholder={
                       connectedProvider?.maskedKey
                         ? `Stored: ${connectedProvider.maskedKey}`
-                        : 'sk-... or provider API secret'
+                        : 'Paste provider API key'
                     }
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1.5">API Base Endpoint</label>
+                  <label className="block font-medium text-slate-300 mb-1.5">Provider Endpoint (managed)</label>
                   <input
                     type="url"
                     required
                     value={baseUrlInput}
+                    readOnly
                     onChange={(e) => setBaseUrlInput(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
                   />
@@ -4099,7 +4203,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition disabled:opacity-50"
                   >
                     {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                    <span>{testing ? 'Probing (1 token)...' : 'Save & Verify'}</span>
+                    <span>{testing ? 'Saving securely...' : 'Save to Workspace Vault'}</span>
                   </button>
                 </div>
               </div>
@@ -4224,53 +4328,66 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
 // 13. BYOK PROVIDER VAULT MODAL & COMMAND PALETTE MODAL
 // ============================================================================
 
-function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToast, sessionMetrics }) {
+function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToast, sessionMetrics, workspaceId, authUser }) {
   const [selectedTypeId, setSelectedTypeId] = useState('openai');
   const [keyInput, setKeyInput] = useState('');
   const [probing, setProbing] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen || !authUser || !workspaceId) return undefined;
+    let cancelled = false;
+    fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+      .then(readProviderApiResponse)
+      .then((data) => {
+        if (cancelled) return;
+        setProviders((previous) => data.connections.reduce(
+          (next, connection) => upsertServerProvider(next, connection), previous
+        ));
+      })
+      .catch((err) => {
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, authUser?.id, workspaceId, setProviders, showToast]);
+
   if (!isOpen) return null;
 
-  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'ollama'];
+  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral'];
   const activeTpl = PROVIDER_TEMPLATES[selectedTypeId] || PROVIDER_TEMPLATES.openai;
   const existing = providers.find((p) => p.typeId === activeTpl.id);
 
   const handleQuickSave = async (e) => {
     e.preventDefault();
+    if (!authUser || !workspaceId) {
+      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      return;
+    }
+    if (!keyInput.trim() && !existing?.serverConnectionId) {
+      showToast('Enter a provider API key first.', 'error');
+      return;
+    }
     setProbing(true);
     try {
-      const encryptedKey = keyInput.trim()
-        ? await VaultCrypto.encryptSecret(keyInput.trim())
-        : existing?.encryptedKey || null;
-      const maskedKey = keyInput.trim()
-        ? VaultCrypto.maskSecret(keyInput.trim())
-        : existing?.maskedKey || 'Local / Runtime';
-
-      const candidate = {
-        id: existing?.id || `prov-${activeTpl.id}-${Date.now()}`,
-        typeId: activeTpl.id,
-        name: activeTpl.name,
-        baseUrl: existing?.baseUrl || activeTpl.defaultBaseUrl,
-        organizationId: existing?.organizationId || null,
-        encryptedKey,
-        maskedKey,
-        enabled: true,
-        status: 'configured',
-        models: existing?.models || activeTpl.models.map((m) => ({ ...m, enabled: true }))
-      };
-
-      const probe = await ProviderAdapter.testConnection(candidate);
-      candidate.status = 'tested';
-      candidate.lastTestedAt = new Date().toISOString();
-      candidate.lastLatencyMs = probe.latencyMs;
-
-      setProviders((prev) =>
-        existing ? prev.map((p) => (p.id === existing.id ? candidate : p)) : [...prev, candidate]
-      );
+      let response;
+      if (existing?.serverConnectionId) {
+        response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/reconnect`, {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId, apiKey: keyInput.trim() })
+        });
+      } else {
+        response = await fetch('/api/v1/providers', {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId, provider: activeTpl.id, displayName: activeTpl.name, apiKey: keyInput.trim() })
+        });
+      }
+      const data = await readProviderApiResponse(response);
+      setProviders((previous) => upsertServerProvider(previous, data.connection));
       setKeyInput('');
-      showToast(`${activeTpl.name} verified (${probe.latencyMs}ms).`, 'success');
+      showToast(`${activeTpl.name} credential stored securely. Validation is not yet available.`, 'success');
     } catch (err) {
-      showToast(err.message || 'Key verification failed.', 'error');
+      showToast(err.message || 'Unable to store provider credential.', 'error');
     } finally {
       setProbing(false);
     }
@@ -4291,8 +4408,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">BYOK Encrypted Provider Vault</h2>
-              <p className="text-[11px] text-slate-400">AES-GCM-256 local encryption · Ephemeral x-byok-key headers</p>
+              <h2 className="text-sm font-semibold text-white">Server-side Provider Vault</h2>
+              <p className="text-[11px] text-slate-400">Envelope-encrypted credentials · Secrets stay on the server</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
@@ -4360,16 +4477,25 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             {existing ? (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  if (existing.serverConnectionId) {
+                    try {
+                      const response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE', credentials: 'include' });
+                      if (!response.ok && response.status !== 204) await readProviderApiResponse(response);
+                    } catch (err) {
+                      showToast(err.message || 'Unable to delete provider credential.', 'error');
+                      return;
+                    }
+                  }
                   setProviders((prev) => prev.filter((p) => p.id !== existing.id));
-                  showToast(`Removed ${activeTpl.name} key from vault.`, 'info');
+                  showToast(`Removed ${activeTpl.name} credential from vault.`, 'info');
                 }}
                 className="text-rose-400 hover:underline text-[11px]"
               >
                 Delete Key
               </button>
             ) : (
-              <span className="text-[11px] text-slate-500">1-token health check on save</span>
+              <span className="text-[11px] text-slate-500">Credential encryption on save</span>
             )}
 
             <button
@@ -4377,7 +4503,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               disabled={probing}
               className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition disabled:opacity-50"
             >
-              {probing ? 'Verifying...' : 'Encrypt & Verify'}
+              {probing ? 'Saving...' : 'Save Securely'}
             </button>
           </div>
         </form>
@@ -6189,6 +6315,8 @@ ${
 
               {activeTab === 'providers' && (
                 <ProvidersAndIntegrationsStudio
+                  workspaceId={workspaceId}
+                  authUser={authUser}
                   providers={providers}
                   setProviders={setProviders}
                   showToast={showToast}
@@ -6336,6 +6464,8 @@ ${
         setProviders={setProviders}
         showToast={showToast}
         sessionMetrics={sessionMetrics}
+        workspaceId={workspaceId}
+        authUser={authUser}
       />
 
       <AuthAccountModal
