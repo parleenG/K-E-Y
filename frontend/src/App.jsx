@@ -947,30 +947,6 @@ function ProviderBrandLogo({ typeId, size = 'md' }) {
 // 4. PROVIDER ADAPTER, MODEL ROUTER & SELECTIVE SHARED CONTEXT ENGINE
 // ============================================================================
 
-async function fetchWithBackoff(url, options, retries = 2) {
-  let delay = 800;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    if (options?.signal?.aborted) {
-      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-    }
-    try {
-      const res = await fetch(url, options);
-      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
-        const retryAfter = res.headers?.get('Retry-After');
-        const waitMs = retryAfter ? Math.min(Number(retryAfter) * 1000, 8000) || delay : delay;
-        await new Promise((r) => setTimeout(r, waitMs));
-        delay *= 2;
-        continue;
-      }
-      return res;
-    } catch (err) {
-      if (err.name === 'AbortError' || attempt === retries) throw err;      await new Promise((r) => setTimeout(r, delay));
-      delay *= 2;
-    }
-  }
-  throw new Error('Network request failed after retries.');
-}
-
 const ProviderAdapter = {
   async testConnection(provider) {
     if (!provider.serverConnectionId || !provider.workspaceId) {
