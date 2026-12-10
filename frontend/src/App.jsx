@@ -4578,7 +4578,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(
-          String(data?.message || '').includes('AGE_GATE')
+          data?.error?.code === 'AGE_GATE'
             ? 'Registration denied: 18+ age verification failed on server.'
             : 'Unable to complete registration. Verify your details and password length (12+ chars).'
         );

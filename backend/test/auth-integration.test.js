@@ -34,7 +34,14 @@ test('registration, login, session lookup and logout work with restricted Postgr
   const created=await registration.json();assert.equal(created.user.email,userEmail);assert.equal(created.user.emailVerified,false);assert.equal(created.user.ageVerified18Plus,true);
   const setCookie=registration.headers.get('set-cookie');assert.ok(setCookie?.includes('HttpOnly'));assert.ok(setCookie?.includes('SameSite=Lax'));
   const cookie=setCookie.split(';')[0];
+  const terms=await fetch(base.replace('/auth','/account')+'/consents',{method:'POST',headers:{...origin,cookie},body:JSON.stringify({documentType:'terms_and_privacy_bundle',granted:true,lawfulBasis:'contract'})});
+  assert.equal(terms.status,201);
+  const marketing=await fetch(base.replace('/auth','/account')+'/consents',{method:'POST',headers:{...origin,cookie},body:JSON.stringify({documentType:'marketing_communications',granted:false,lawfulBasis:'consent'})});
+  assert.equal(marketing.status,201);
   const me=await fetch(base+'/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.id,created.user.id);
+  const underage=await fetch(base+'/register',{method:'POST',headers:origin,body:JSON.stringify({email:'minor-'+randomUUID()+'@key-ci.invalid',displayName:'Test Minor',password:'correct-horse-battery-123',dateOfBirth:'2010-01-01'})});
+  assert.equal(underage.status,403);
+  const underageBody=await underage.json();assert.equal(underageBody.error.code,'AGE_GATE');
   const bad=await fetch(base+'/login',{method:'POST',headers:origin,body:JSON.stringify({email:userEmail,password:'incorrect-password-000'})});assert.equal(bad.status,401);
   const login=await fetch(base+'/login',{method:'POST',headers:origin,body:JSON.stringify({email:userEmail,password:'correct-horse-battery-123'})});assert.equal(login.status,200);
   const loginCookie=login.headers.get('set-cookie').split(';')[0];
