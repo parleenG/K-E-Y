@@ -5,6 +5,40 @@ CREATE TABLE IF NOT EXISTS public.schema_migrations (
   applied_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Fresh environments must create the restricted group roles before grants.
+-- Existing roles are preserved, but unsafe attributes fail the migration closed.
+DO $
+DECLARE
+  role_name text;
+  role_row record;
+BEGIN
+  FOREACH role_name IN ARRAY ARRAY['key_app_runtime', 'key_worker'] LOOP
+    SELECT * INTO role_row
+    FROM pg_catalog.pg_roles
+    WHERE rolname = role_name;
+
+    IF NOT FOUND THEN
+      EXECUTE format(
+        'CREATE ROLE %I NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
+        role_name
+      );
+    ELSIF role_row.rolcanlogin
+       OR role_row.rolsuper
+       OR role_row.rolcreatedb
+       OR role_row.rolcreaterole
+       OR role_row.rolreplication
+       OR role_row.rolbypassrls THEN
+      RAISE EXCEPTION 'Role % exists with unsafe attributes; refusing to continue', role_name;
+    END IF;
+  END LOOP;
+END
+$;
+
+-- Keep the application migration ledger private to privileged migration access.
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.schema_migrations FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.schema_migrations FROM PUBLIC, key_app_runtime, key_worker;
+
 INSERT INTO public.schema_migrations (version) VALUES
   ('001_initial_schema.sql'),
   ('002_auth_lookup.sql'),
