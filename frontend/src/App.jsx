@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
+import { createZipBlob } from './lib/zip.js';
 import {
   Command,
   Folder,
@@ -765,46 +767,35 @@ function isBuildIntentObjective(text) {
 
 function extractRunnableBuildArtifact({ objective, runId, projectId, markdownText, taskOutputs = [] }) {
   const combinedSources = [markdownText || '', ...taskOutputs].join('\n\n');
-  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
-  const blocks = [];
-  let match;
-  while ((match = codeBlockRegex.exec(combinedSources)) !== null) {
-    blocks.push({
-      lang: (match[1] || '').toLowerCase().trim(),
-      code: (match[2] || '').trim()
-    });
-  }
-
+  const { blocks, sourceFiles } = parseArtifactCodeBlocks(combinedSources);
   let htmlDoc = '';
   let language = 'html';
 
   const fullHtmlBlock = blocks.find(
-    (b) =>
-      (b.lang === 'html' || b.lang === 'htm') &&
-      (/<!doctype html/i.test(b.code) || /<html/i.test(b.code) || /<body/i.test(b.code) || /<script/i.test(b.code))
+    (block) => (block.lang === 'html' || block.lang === 'htm')
+      && (block.filePath === 'index.html' || /<!doctype html|<html|<body|<script/i.test(block.code))
   );
-
   const jsxBlock = blocks.find(
-    (b) =>
-      ['jsx', 'tsx', 'react', 'javascript', 'js'].includes(b.lang) &&
-      (/export\s+default\s+function/i.test(b.code) || /ReactDOM|useState|return\s*\(/i.test(b.code))
+    (block) => ['jsx', 'tsx', 'react', 'javascript', 'js'].includes(block.lang)
+      && (/export\s+default\s+function/i.test(block.code) || /ReactDOM|useState|return\s*\(/i.test(block.code))
   );
 
   if (fullHtmlBlock) {
-    language = 'html';
     htmlDoc = /<!doctype html|<html/i.test(fullHtmlBlock.code)
       ? fullHtmlBlock.code
-      : `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-${fullHtmlBlock.code}
-</body>
-</html>`;
+      : [
+          '<!DOCTYPE html>',
+          '<html lang="en">',
+          '<head>',
+          '  <meta charset="UTF-8" />',
+          '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+          '  <script src="https://cdn.tailwindcss.com"></script>',
+          '</head>',
+          '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+          fullHtmlBlock.code,
+          '</body>',
+          '</html>'
+        ].join('\n');
   } else if (jsxBlock) {
     language = 'react';
     const sanitizedJsx = jsxBlock.code
@@ -813,47 +804,48 @@ ${fullHtmlBlock.code}
       .replace(/export\s+default\s+/g, 'const App = ');
     const componentMatch = sanitizedJsx.match(/function\s+([A-Z][A-Za-z0-9_]*)\s*\(/);
     const rootCompName = componentMatch ? componentMatch[1] : 'App';
-
-    htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  <div id="root"></div>
-  <script type="text/babel">
-    const { useState, useEffect, useMemo, useRef, useCallback } = React;
-    ${sanitizedJsx}
-    const RootComponent = typeof ${rootCompName} !== 'undefined' ? ${rootCompName} : App;
-    ReactDOM.createRoot(document.getElementById('root')).render(<RootComponent />);
-  </script>
-</body>
-</html>`;
+    htmlDoc = [
+      '<!DOCTYPE html>',
+      '<html lang="en">',
+      '<head>',
+      '  <meta charset="UTF-8" />',
+      '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+      '  <script src="https://cdn.tailwindcss.com"></script>',
+      '  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>',
+      '  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>',
+      '  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>',
+      '</head>',
+      '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+      '  <div id="root"></div>',
+      '  <script type="text/babel">',
+      '    const { useState, useEffect, useMemo, useRef, useCallback } = React;',
+      '    ' + sanitizedJsx,
+      '    const RootComponent = typeof ' + rootCompName + ' !== "undefined" ? ' + rootCompName + ' : App;',
+      '    ReactDOM.createRoot(document.getElementById("root")).render(<RootComponent />);',
+      '  </script>',
+      '</body>',
+      '</html>'
+    ].join('\n');
   } else {
-    const htmlPart = blocks.find((b) => b.lang === 'html' || b.lang === 'htm')?.code || '';
-    const cssPart = blocks.find((b) => b.lang === 'css')?.code || '';
-    const jsPart = blocks.find((b) => b.lang === 'js' || b.lang === 'javascript')?.code || '';
-
+    const htmlPart = blocks.find((block) => block.lang === 'html' || block.lang === 'htm')?.code || '';
+    const cssPart = blocks.find((block) => block.lang === 'css')?.code || '';
+    const jsPart = blocks.find((block) => block.lang === 'js' || block.lang === 'javascript')?.code || '';
     if (htmlPart || (cssPart && jsPart)) {
-      language = 'html';
-      htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>${cssPart}</style>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  ${htmlPart || '<div id="app"></div>'}
-  <script>${jsPart}</script>
-</body>
-</html>`;
+      htmlDoc = [
+        '<!DOCTYPE html>',
+        '<html lang="en">',
+        '<head>',
+        '  <meta charset="UTF-8" />',
+        '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+        '  <script src="https://cdn.tailwindcss.com"></script>',
+        '  <style>' + cssPart + '</style>',
+        '</head>',
+        '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+        '  ' + (htmlPart || '<div id="app"></div>'),
+        '  <script>' + jsPart + '</script>',
+        '</body>',
+        '</html>'
+      ].join('\n');
     }
   }
 
@@ -867,13 +859,14 @@ ${fullHtmlBlock.code}
     : 'Orchestrated Web App';
 
   return {
-    id: `build-${Date.now().toString(36)}`,
+    id: 'build-' + Date.now().toString(36),
     runId,
     projectId,
     title,
     objective,
-    language,
+    language: sourceFiles.length ? 'multi-file' : language,
     htmlDoc: sanitizeSandboxHtml(htmlDoc),
+    sourceFiles,
     createdAt: new Date().toISOString()
   };
 }
@@ -5076,6 +5069,7 @@ function KEYOSApp() {
             objective: build.objective,
             htmlDoc: current?.htmlDoc || '',
             language: current?.language || 'html',
+            sourceFiles: current?.sourceFiles || [],
             currentVersion: build.currentVersion,
             versions,
             createdAt: build.createdAt,
@@ -5530,12 +5524,12 @@ function KEYOSApp() {
 Objective: "${objective}"
 ${
   targetBuild
-    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated runnable artifact, not a patch. Current artifact source follows:\n${String(targetBuild.htmlDoc || '').slice(0, 40000)}`
+    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated project, not a patch. Keep unchanged source files and update only files required by the request. Current standalone preview follows:\n${String(targetBuild.htmlDoc || '').slice(0, 30000)}\nExisting project source files:\n${JSON.stringify(targetBuild.sourceFiles || []).slice(0, 30000)}`
     : ''
 }
 ${
   buildRequested
-    ? 'IMPORTANT: The user is asking to BUILD an interactive application/tool. Include an engineer task that outputs a complete, self-contained single-file runnable HTML/CSS/JS application inside a ```html ... ``` code block.'
+    ? 'IMPORTANT: The user is asking to BUILD or update an application. Include an engineer task that outputs a complete project file tree. Include a self-contained index.html preview, then emit each source file in its own fenced code block with a relative path in the opening line (example: language path=src/App.jsx). Include required package/config files and preserve existing files during updates. Never output absolute paths or parent-directory segments.'
     : ''
 }
 
@@ -5939,6 +5933,7 @@ Return ONLY valid JSON matching this schema:
         taskOutputs: latestSnapshot.tasks.filter((task) => task.id !== 'final_synthesis').map((task) => task.output)
       });
       if (extractedBuild) {
+        const nextSourceFiles = mergeBuildSourceFiles(targetBuild?.sourceFiles || [], extractedBuild.sourceFiles || []);
         try {
           if (targetBuild) {
             const response = await fetch(`/api/v1/builds/${encodeURIComponent(targetBuild.id)}/versions`, {
@@ -5953,7 +5948,7 @@ Return ONLY valid JSON matching this schema:
                 changeSummary: latestSnapshot.finalOutput.replace(/[#*`]/g, '').slice(0, 500) || 'Update applied',
                 language: extractedBuild.language,
                 htmlDoc: extractedBuild.htmlDoc,
-                sourceFiles: []
+                sourceFiles: nextSourceFiles
               })
             });
             const saved = await readProviderApiResponse(response);
@@ -5963,6 +5958,7 @@ Return ONLY valid JSON matching this schema:
                   title: saved.build.title,
                   htmlDoc: saved.version.htmlDoc,
                   language: saved.version.language,
+                  sourceFiles: saved.version.sourceFiles || nextSourceFiles,
                   currentVersion: saved.build.currentVersion,
                   updatedAt: saved.build.updatedAt,
                   versions: [saved.version, ...(build.versions || [])]
@@ -5983,12 +5979,13 @@ Return ONLY valid JSON matching this schema:
                 sourceRunId: backendRunId,
                 language: extractedBuild.language,
                 htmlDoc: extractedBuild.htmlDoc,
-                sourceFiles: []
+                sourceFiles: extractedBuild.sourceFiles || []
               })
             });
             const saved = await readProviderApiResponse(response);
             const published = {
               ...extractedBuild,
+              sourceFiles: saved.version.sourceFiles || extractedBuild.sourceFiles || [],
               id: saved.build.id,
               projectId: activeProjectId,
               currentVersion: saved.build.currentVersion,
@@ -6419,7 +6416,7 @@ Return ONLY valid JSON matching this schema:
                             objective: build.objective || 'Imported local build',
                             language: build.language || 'html',
                             htmlDoc: build.htmlDoc,
-                            sourceFiles: []
+                            sourceFiles: build.sourceFiles || []
                           })
                         }).then(readProviderApiResponse);
                         const migrated = {
@@ -6427,6 +6424,7 @@ Return ONLY valid JSON matching this schema:
                           id: saved.build.id,
                           workspaceId,
                           localOnly: false,
+                          sourceFiles: saved.version.sourceFiles || build.sourceFiles || [],
                           currentVersion: saved.build.currentVersion,
                           updatedAt: saved.build.updatedAt,
                           versions: [saved.version]
@@ -6459,6 +6457,7 @@ Return ONLY valid JSON matching this schema:
                         ...item,
                         htmlDoc: restored.version.htmlDoc,
                         language: restored.version.language,
+                        sourceFiles: restored.version.sourceFiles || [],
                         currentVersion: restored.build.currentVersion,
                         updatedAt: restored.build.updatedAt,
                         versions: [restored.version, ...(item.versions || [])]
