@@ -1,6 +1,7 @@
 import '../config/env.js';
 import pg from 'pg';
 import { createDatabaseContext } from '../db/pool.js';
+import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
 
@@ -9,7 +10,7 @@ const connectionString=process.env.KEY_WORKER_DATABASE_URL;
 if(!connectionString) throw new Error('KEY_WORKER_DATABASE_URL is required for the isolated worker database role.');
 const rawPool=new Pool({
   connectionString,
-  ssl:process.env.DATABASE_SSL==='true'?{rejectUnauthorized:true}:undefined,
+  ssl:getDatabaseSslOptions(),
   max:Number(process.env.KEY_WORKER_POOL_MAX||5),
   connectionTimeoutMillis:5000,
   idleTimeoutMillis:30000,
@@ -87,21 +88,21 @@ const worker=createTaskWorker({
   releaseCandidate,
   pollIntervalMs:Number(process.env.KEY_WORKER_POLL_MS||1000),
   concurrency:Number(process.env.KEY_WORKER_CONCURRENCY||2),
-  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
+  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\\n');}}
 });
 let stopping=false;
 async function shutdown(signal) {
   if(stopping) return;
   stopping=true;
-  process.stdout.write('KEY worker stopping after current task ('+signal+').\n');
+  process.stdout.write('KEY worker stopping after current task ('+signal+').\\n');
   worker.stop();
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
-  process.stdout.write('KEY task worker started.\n');
+  process.stdout.write('KEY task worker started.\\n');
   await worker.start();
 } finally {
   await rawPool.end();
-  process.stdout.write('KEY task worker stopped.\n');
+  process.stdout.write('KEY task worker stopped.\\n');
 }
