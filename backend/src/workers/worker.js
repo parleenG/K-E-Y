@@ -84,6 +84,7 @@ const worker=createTaskWorker({
   findCandidates,
   releaseCandidate,
   pollIntervalMs:Number(process.env.KEY_WORKER_POLL_MS||1000),
+  concurrency:Number(process.env.KEY_WORKER_CONCURRENCY||2),
   logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
 });
 let stopping=false;
