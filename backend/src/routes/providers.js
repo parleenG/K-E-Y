@@ -31,7 +31,7 @@ export function createProviderRouter({
   vaultProvider=getEnvironmentVault
 }={}) {
   const router=Router();
-  const authenticate=createAuthMiddleware({production});
+  const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req) {
     const origin=req.get('origin');
     if((production&&!origin)||(origin&&origin!==webOrigin)) {
