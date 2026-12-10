@@ -5763,12 +5763,16 @@ Return ONLY valid JSON matching this schema:
             modelId: task.modelId,
             maxOutputTokens: 1024,
             agentRole: 'responder',
+            agentName: String(directAgent?.name || 'Responder').slice(0, 120),
+            agentInstructions: String(directAgent?.systemPrompt || '').slice(0, 8000),
             attachments: attachmentContext
           } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
             complexity: task.complexity || 'medium',
             agentRole: agent?.role || 'worker',
+            agentName: String(agent?.name || task.role || 'Specialist').slice(0, 120),
+            agentInstructions: String(agent?.systemPrompt || '').slice(0, 8000),
             project: projectContext,
             memories: memoryContext,
             attachments: attachmentContext
@@ -5789,6 +5793,9 @@ Return ONLY valid JSON matching this schema:
         dependsOn: routedTasks.map((task) => task.id),
         input: {
           modelId: synthRoute.model.id,
+          agentRole: 'synthesizer',
+          agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
+          agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
           objective,
           buildRequested,
           outputFormat: 'markdown'
