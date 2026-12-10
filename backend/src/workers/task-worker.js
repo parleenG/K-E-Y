@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
-const TERMINAL = new Set(['completed','failed','cancelled']);
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
 function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
@@ -21,7 +20,7 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
       const selected=await db.query(`SELECT t.* FROM run_tasks t WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())
         AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
         WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')
-        ORDER BY t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1`,[candidate.workspaceId,candidate.runId]);
+        ORDER BY t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[candidate.workspaceId,candidate.runId]);
       if(!selected.rowCount) return null;
       const task=selected.rows[0];
       const updated=await db.query("UPDATE run_tasks SET status='running',attempt_count=attempt_count+1,lease_until=now()+interval '90 seconds',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING attempt_count,max_attempts",[candidate.workspaceId,task.id]);
