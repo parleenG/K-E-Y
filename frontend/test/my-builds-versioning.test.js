@@ -26,7 +26,7 @@ test('build history can be restored without overwriting its version history', ()
   for (const fragment of [
     'Version history',
     '/restore',
-    'Restored from version',
+    'Restored version',
     'currentVersion: restored.build.currentVersion'
   ]) assert.ok(app.includes(fragment), 'missing restore behavior: ' + fragment);
 });
