@@ -28,7 +28,7 @@ Migrations that create the role require a database migration identity with CREAT
 Run the API as usual, and deploy a second process from the same backend image:
 
 ```sh
-npm --prefix backend run worker
+npm run worker
 ```
 
 Required environment:
