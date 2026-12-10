@@ -25,7 +25,7 @@ test('complex engineering and multi-agent objectives use orchestration', () => {
     'Design a multi-tenant system architecture',
     'Create a comprehensive project roadmap',
     'Plan a step-by-step migration'
-  ]) assert.equal(shouldUseDirectResponse(prompt, (value) => /\\b(build|create|make|develop|generate|code)\\b.*\\b(app|website|web|tool|ui)\\b/i.test(value)), false, prompt);
+  ]) assert.equal(shouldUseDirectResponse(prompt, (value) => /\b(build|create|make|develop|generate|code)\b.*\b(app|website|web|tool|ui)\b/i.test(value)), false, prompt);
 });
 
 test('long prompts and explicit build intent never take the fast path', () => {
