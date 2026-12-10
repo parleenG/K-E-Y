@@ -17,7 +17,7 @@ test('simple questions and everyday conversation use direct response', () => {
 });
 
 test('builds and substantial engineering or research requests use orchestration', () => {
-  const isBuildIntent = (text) => /\\b(build|create|make|develop|generate)\\b.*\\b(app|application|website|tool|dashboard|game)\\b/i.test(text);
+  const isBuildIntent = (text) => /\b(build|create|make|develop|generate)\b.*\b(app|application|website|tool|dashboard|game|web)\b/i.test(text);
   for (const prompt of [
     'Build a task management web app.',
     'Implement authentication in my app.',
@@ -40,7 +40,7 @@ test('direct path performs one model completion before planner and task creation
   const planner = app.indexOf('const plannerAgent', direct);
   assert.ok(start >= 0 && direct > start && planner > direct);
   const directBranch = app.slice(direct, planner);
-  assert.match(directBranch, /ProviderAdapter\\.generateCompletion/);
-  assert.match(directBranch, /tasks: \\[\\]/);
+  assert.match(directBranch, /ProviderAdapter\.generateCompletion/);
+  assert.match(directBranch, /tasks: \[\]/);
   assert.doesNotMatch(directBranch, /createBackendRun|plannerAgent|taskPlan|createTask/);
 });
