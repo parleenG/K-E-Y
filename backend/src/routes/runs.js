@@ -187,9 +187,10 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     checkOrigin(req);
     const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
     if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
-    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const run=await db.query('SELECT id,status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const run=await db.query('SELECT id,status,created_by FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
       if(!run.rowCount) return null;
+      if(run.rows[0].created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the run creator or a workspace administrator can cancel this run.');
       if(!ACTIVE_RUNS.includes(run.rows[0].status)) throw apiError(409,'RUN_NOT_ACTIVE','Only active runs can be cancelled.');
       await db.query("UPDATE runs SET status='cancelled',completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
       await db.query("UPDATE run_tasks SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[workspaceId,req.params.id]);
