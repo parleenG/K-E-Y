@@ -52,7 +52,7 @@ function userView(row) {
 }
 function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next); }
 
-export function createAuthRouter({webOrigin='http://localhost:5173',production=false}={}) {
+export function createAuthRouter({webOrigin='http://localhost:5173',production=false,databaseContext={withUserTransaction}}={}) {
   const router=Router(); const name=cookieName(production);
   const limiter=rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,
     message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}});
@@ -68,7 +68,7 @@ export function createAuthRouter({webOrigin='http://localhost:5173',production=f
       if(dot<0) return next();
       const userId=value.slice(0,dot); const secret=value.slice(dot+1);
       if(!UUID_PATTERN.test(userId)||!/^[A-Za-z0-9_-]{40,}$/.test(secret)) return next();
-      const user=await withUserTransaction(userId,async(db)=>{
+      const user=await databaseContext.withUserTransaction(userId,async(db)=>{
         const result=await db.query(
           'SELECT u.id,u.email,u.display_name,u.email_verified_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status=$3 LIMIT 1',
           [userId,digest(secret),'active']
@@ -90,7 +90,7 @@ export function createAuthRouter({webOrigin='http://localhost:5173',production=f
     const passwordHash=await hashPassword(req.body?.password);
     const userId=randomUUID(),workspaceId=randomUUID(),secret=randomBytes(32).toString('base64url');
     const expiresAt=new Date(Date.now()+SESSION_MS);
-    const row=await withUserTransaction(userId,async(db)=>{
+    const row=await databaseContext.withUserTransaction(userId,async(db)=>{
       const inserted=await db.query('INSERT INTO users (id,email,display_name,password_hash) VALUES ($1,$2,$3,$4) RETURNING id,email,display_name,email_verified_at,created_at',[userId,email,displayName,passwordHash]);
       await db.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4)',[workspaceId,displayName+"'s workspace",'personal-'+userId,userId]);
       await db.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4)',[workspaceId,userId,'owner','active']);
@@ -106,14 +106,14 @@ export function createAuthRouter({webOrigin='http://localhost:5173',production=f
     const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
     const password=typeof req.body?.password==='string'?req.body.password:'';
     if(!email||email.length>254||Buffer.byteLength(password,'utf8')>256) throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
-    const lookup=await withUserTransaction(randomUUID(),async(db)=>{
+    const lookup=await databaseContext.withUserTransaction(randomUUID(),async(db)=>{
       const result=await db.query('SELECT * FROM key_auth_lookup_user($1)',[email]);
       return result.rows[0]||null;
     });
     const matches=await verifyPassword(password,lookup?.password_hash||'invalid');
     if(!lookup||lookup.status!=='active'||!matches) throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
     const secret=randomBytes(32).toString('base64url'),expiresAt=new Date(Date.now()+SESSION_MS);
-    await withUserTransaction(lookup.id,async(db)=>{
+    await databaseContext.withUserTransaction(lookup.id,async(db)=>{
       await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',[lookup.id,digest(secret),expiresAt]);
     });
     res.setHeader('Set-Cookie',cookie(name,lookup.id+'.'+secret,production,SESSION_MS));
@@ -130,7 +130,7 @@ export function createAuthRouter({webOrigin='http://localhost:5173',production=f
     const value=readCookie(req.headers.cookie,name);
     if(req.auth&&value) {
       const secret=value.slice(value.indexOf('.')+1);
-      await withUserTransaction(req.auth.userId,async(db)=>{
+      await databaseContext.withUserTransaction(req.auth.userId,async(db)=>{
         await db.query('UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL',[req.auth.userId,digest(secret)]);
       });
     }
