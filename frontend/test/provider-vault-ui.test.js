@@ -10,7 +10,8 @@ test('provider UI stores credentials through the authenticated server vault',()=
   assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider.serverConnectionId\)\}\/validate/);
   assert.doesNotMatch(source,/AES-GCM-256 local encryption/);
 });
-test('provider UI does not claim a new server credential is validated',()=>{
-  assert.match(source,/provider validation is not yet enabled/);
-  assert.match(source,/Validation and execution are the next step/);
+test('provider UI validates credentials before marking them connected',()=>{
+  assert.match(source,/ProviderAdapter\.testConnection/);
+  assert.match(source,/validated and activated/);
+  assert.match(source,/Credential saved securely, but validation failed/);
 });
