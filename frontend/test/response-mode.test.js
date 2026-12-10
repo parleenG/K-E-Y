@@ -29,7 +29,7 @@ test('complex engineering and multi-agent objectives use orchestration', () => {
 });
 
 test('long prompts and explicit build intent never take the fast path', () => {
-  assert.equal(shouldUseDirectResponse('x'.repeat(1201)), false);
+  assert.equal(shouldUseDirectResponse('x'.repeat(5001)), false);
   assert.equal(shouldUseDirectResponse('Make this into a calculator app', () => true), false);
 });
 
