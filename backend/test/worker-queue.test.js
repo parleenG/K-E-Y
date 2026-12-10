@@ -11,7 +11,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -115,6 +115,27 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(fenced.rows[0].status,'running');
     assert.equal(fenced.rows[0].result,null);
     assert.equal(fenced.rows[0].lease_token,replacementToken);
+
+    const expiredTaskId=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'running',$5)",[expiredRunId,workspaceId,userId,'Expired lease retry bound',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,attempt_count,max_attempts,lease_until,lease_token) VALUES ($1,$2,$3,'expired','Expired task','running',2,2,now()-interval '1 second',$4)",[expiredTaskId,workspaceId,expiredRunId,randomUUID()]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,expiredRunId,userId]);
+    let expiredExecutionCalls=0;
+    const expiryWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{expiredExecutionCalls++;return {text:'Must not run again.'};}
+    });
+    assert.equal(await expiryWorker.processCandidate({userId,workspaceId,runId:expiredRunId}),false);
+    const expiredState=await admin.query(
+      'SELECT r.status AS run_status,t.status AS task_status,t.result FROM runs r JOIN run_tasks t ON t.workspace_id=r.workspace_id AND t.run_id=r.id WHERE r.workspace_id=$1 AND r.id=$2',
+      [workspaceId,expiredRunId]
+    );
+    assert.equal(expiredExecutionCalls,0);
+    assert.equal(expiredState.rows[0].run_status,'failed');
+    assert.equal(expiredState.rows[0].task_status,'failed');
+    assert.equal(expiredState.rows[0].result.error.code,'TASK_LEASE_EXPIRED');
 
     // A live worker renews its lease while provider execution is still running.
     const heartbeatTaskId=randomUUID();
