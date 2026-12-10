@@ -5351,6 +5351,7 @@ function KEYOSApp() {
 
     const initialRun = {
       id: runId,
+      workspaceId,
       sessionId: targetSessionId,
       projectId: activeProjectId,
       objective,
