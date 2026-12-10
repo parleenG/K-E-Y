@@ -40,7 +40,9 @@ if (!databaseUrl) {
       await client.query('BEGIN');
       try {
         await client.query(sql);
-        await client.query('INSERT INTO public.schema_migrations (version) VALUES ($1)', [file]);
+        // A migration may seed the ledger itself when reconciling a pre-existing database.
+        // Keep the runner idempotent if that version row was inserted by the migration SQL.
+        await client.query('INSERT INTO public.schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING', [file]);
         await client.query('COMMIT');
         process.stdout.write('Applied migration: ' + file + '\n');
       } catch (error) {
