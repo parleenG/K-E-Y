@@ -3,12 +3,14 @@ import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction } from '../db/pool.js';
 
-export function createAccountRouter({production=false,databaseContext={withUserTransaction}}={}) {
+export function createAccountRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction}}={}) {
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
   router.post('/consents',authenticate,async(req,res,next)=>{
     try {
       if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+      const origin=req.get('origin');
+      if((production&&!origin)||(origin&&origin!==webOrigin)) return res.status(403).json({error:{code:'ORIGIN_NOT_ALLOWED',message:'Request origin is not allowed.'}});
       const {documentType,granted,lawfulBasis}=req.body||{};
       if(!['terms_and_privacy_bundle','marketing_communications'].includes(documentType)
         ||typeof granted!=='boolean'
