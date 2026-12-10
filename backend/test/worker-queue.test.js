@@ -11,7 +11,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -97,7 +97,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.deepEqual(completed.tasks.map(row=>row.lease_token),[null,null]);
 
     // A stale attempt must not overwrite a result after another worker has taken ownership.
-    const fencedRunId=randomUUID(),fencedTaskId=randomUUID(),replacementToken=randomUUID();
+    const fencedTaskId=randomUUID(),replacementToken=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
     await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'fenced','Fenced task','ready')",[fencedTaskId,workspaceId,fencedRunId]);
     await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,fencedRunId,userId]);
@@ -117,7 +117,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(fenced.rows[0].lease_token,replacementToken);
 
     // A live worker renews its lease while provider execution is still running.
-    const heartbeatRunId=randomUUID(),heartbeatTaskId=randomUUID();
+    const heartbeatTaskId=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[heartbeatRunId,workspaceId,userId,'Lease heartbeat test',{concurrency:1}]);
     await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'heartbeat','Heartbeat task','ready')",[heartbeatTaskId,workspaceId,heartbeatRunId]);
     await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,heartbeatRunId,userId]);
