@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
+import { createZipBlob } from './lib/zip.js';
 import {
   Command,
   Folder,
@@ -765,46 +767,35 @@ function isBuildIntentObjective(text) {
 
 function extractRunnableBuildArtifact({ objective, runId, projectId, markdownText, taskOutputs = [] }) {
   const combinedSources = [markdownText || '', ...taskOutputs].join('\n\n');
-  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
-  const blocks = [];
-  let match;
-  while ((match = codeBlockRegex.exec(combinedSources)) !== null) {
-    blocks.push({
-      lang: (match[1] || '').toLowerCase().trim(),
-      code: (match[2] || '').trim()
-    });
-  }
-
+  const { blocks, sourceFiles } = parseArtifactCodeBlocks(combinedSources);
   let htmlDoc = '';
   let language = 'html';
 
   const fullHtmlBlock = blocks.find(
-    (b) =>
-      (b.lang === 'html' || b.lang === 'htm') &&
-      (/<!doctype html/i.test(b.code) || /<html/i.test(b.code) || /<body/i.test(b.code) || /<script/i.test(b.code))
+    (block) => (block.lang === 'html' || block.lang === 'htm')
+      && (block.filePath === 'index.html' || /<!doctype html|<html|<body|<script/i.test(block.code))
   );
-
   const jsxBlock = blocks.find(
-    (b) =>
-      ['jsx', 'tsx', 'react', 'javascript', 'js'].includes(b.lang) &&
-      (/export\s+default\s+function/i.test(b.code) || /ReactDOM|useState|return\s*\(/i.test(b.code))
+    (block) => ['jsx', 'tsx', 'react', 'javascript', 'js'].includes(block.lang)
+      && (/export\s+default\s+function/i.test(block.code) || /ReactDOM|useState|return\s*\(/i.test(block.code))
   );
 
   if (fullHtmlBlock) {
-    language = 'html';
     htmlDoc = /<!doctype html|<html/i.test(fullHtmlBlock.code)
       ? fullHtmlBlock.code
-      : `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-${fullHtmlBlock.code}
-</body>
-</html>`;
+      : [
+          '<!DOCTYPE html>',
+          '<html lang="en">',
+          '<head>',
+          '  <meta charset="UTF-8" />',
+          '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+          '  <script src="https://cdn.tailwindcss.com"></script>',
+          '</head>',
+          '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+          fullHtmlBlock.code,
+          '</body>',
+          '</html>'
+        ].join('\n');
   } else if (jsxBlock) {
     language = 'react';
     const sanitizedJsx = jsxBlock.code
@@ -813,47 +804,48 @@ ${fullHtmlBlock.code}
       .replace(/export\s+default\s+/g, 'const App = ');
     const componentMatch = sanitizedJsx.match(/function\s+([A-Z][A-Za-z0-9_]*)\s*\(/);
     const rootCompName = componentMatch ? componentMatch[1] : 'App';
-
-    htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  <div id="root"></div>
-  <script type="text/babel">
-    const { useState, useEffect, useMemo, useRef, useCallback } = React;
-    ${sanitizedJsx}
-    const RootComponent = typeof ${rootCompName} !== 'undefined' ? ${rootCompName} : App;
-    ReactDOM.createRoot(document.getElementById('root')).render(<RootComponent />);
-  </script>
-</body>
-</html>`;
+    htmlDoc = [
+      '<!DOCTYPE html>',
+      '<html lang="en">',
+      '<head>',
+      '  <meta charset="UTF-8" />',
+      '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+      '  <script src="https://cdn.tailwindcss.com"></script>',
+      '  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>',
+      '  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>',
+      '  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>',
+      '</head>',
+      '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+      '  <div id="root"></div>',
+      '  <script type="text/babel">',
+      '    const { useState, useEffect, useMemo, useRef, useCallback } = React;',
+      '    ' + sanitizedJsx,
+      '    const RootComponent = typeof ' + rootCompName + ' !== "undefined" ? ' + rootCompName + ' : App;',
+      '    ReactDOM.createRoot(document.getElementById("root")).render(<RootComponent />);',
+      '  </script>',
+      '</body>',
+      '</html>'
+    ].join('\n');
   } else {
-    const htmlPart = blocks.find((b) => b.lang === 'html' || b.lang === 'htm')?.code || '';
-    const cssPart = blocks.find((b) => b.lang === 'css')?.code || '';
-    const jsPart = blocks.find((b) => b.lang === 'js' || b.lang === 'javascript')?.code || '';
-
+    const htmlPart = blocks.find((block) => block.lang === 'html' || block.lang === 'htm')?.code || '';
+    const cssPart = blocks.find((block) => block.lang === 'css')?.code || '';
+    const jsPart = blocks.find((block) => block.lang === 'js' || block.lang === 'javascript')?.code || '';
     if (htmlPart || (cssPart && jsPart)) {
-      language = 'html';
-      htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>${cssPart}</style>
-</head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  ${htmlPart || '<div id="app"></div>'}
-  <script>${jsPart}</script>
-</body>
-</html>`;
+      htmlDoc = [
+        '<!DOCTYPE html>',
+        '<html lang="en">',
+        '<head>',
+        '  <meta charset="UTF-8" />',
+        '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+        '  <script src="https://cdn.tailwindcss.com"></script>',
+        '  <style>' + cssPart + '</style>',
+        '</head>',
+        '<body class="bg-slate-50 text-slate-900 min-h-screen">',
+        '  ' + (htmlPart || '<div id="app"></div>'),
+        '  <script>' + jsPart + '</script>',
+        '</body>',
+        '</html>'
+      ].join('\n');
     }
   }
 
@@ -867,13 +859,14 @@ ${fullHtmlBlock.code}
     : 'Orchestrated Web App';
 
   return {
-    id: `build-${Date.now().toString(36)}`,
+    id: 'build-' + Date.now().toString(36),
     runId,
     projectId,
     title,
     objective,
-    language,
+    language: sourceFiles.length ? 'multi-file' : language,
     htmlDoc: sanitizeSandboxHtml(htmlDoc),
+    sourceFiles,
     createdAt: new Date().toISOString()
   };
 }
@@ -3085,12 +3078,14 @@ function MyBuildsWorkspace({
   const [viewMode, setViewMode] = useState('preview');
   const [viewport, setViewport] = useState('desktop');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedFilePath, setSelectedFilePath] = useState('');
 
   const activeBuild = useMemo(
-    () => builds.find((b) => b.id === selectedBuildId) || builds[0] || null,
+    () => builds.find((build) => build.id === selectedBuildId) || builds[0] || null,
     [builds, selectedBuildId]
   );
-
+  const sourceFiles = Array.isArray(activeBuild?.sourceFiles) ? activeBuild.sourceFiles : [];
+  const activeSourceFile = sourceFiles.find((file) => file.path === selectedFilePath) || sourceFiles[0] || null;
   const sanitizedBuildHtml = useMemo(
     () => (activeBuild ? sanitizeSandboxHtml(activeBuild.htmlDoc) : ''),
     [activeBuild]
@@ -3100,32 +3095,55 @@ function MyBuildsWorkspace({
     if (!activeBuild) return;
     const blob = new Blob([sanitizedBuildHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build'}.html`;
-    a.click();
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build') + '.html';
+    anchor.click();
     URL.revokeObjectURL(url);
     showToast('Downloaded CSP-hardened standalone .html artifact.', 'success');
   };
 
-  const handleCopySource = () => {
-    if (!activeBuild) return;
-    navigator.clipboard?.writeText(sanitizedBuildHtml);
-    showToast('Copied sanitized HTML source to clipboard.', 'success');
+  const handleDownloadSourceZip = () => {
+    if (!activeBuild || sourceFiles.length === 0) return;
+    try {
+      const files = sourceFiles.slice();
+      if (!files.some((file) => file.path.toLowerCase() === 'index.html')) {
+        files.unshift({ path: 'index.html', content: sanitizedBuildHtml, language: 'html' });
+      }
+      const blob = createZipBlob(files);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-project') + '-source.zip';
+      anchor.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported ' + files.length + ' project files as a ZIP archive.', 'success');
+    } catch (error) {
+      showToast(error.message || 'Unable to export this project.', 'error');
+    }
   };
 
-  const viewportWidthClass =
-    viewport === 'mobile'
-      ? 'max-w-[390px]'
-      : viewport === 'tablet'
-        ? 'max-w-[768px]'
-        : 'w-full';
+  const handleCopySource = () => {
+    if (!activeBuild) return;
+    const content = viewMode === 'files' ? activeSourceFile?.content : sanitizedBuildHtml;
+    if (typeof content !== 'string') return;
+    navigator.clipboard?.writeText(content);
+    showToast(viewMode === 'files' ? 'Copied project file source.' : 'Copied sanitized HTML source to clipboard.', 'success');
+  };
+
+  const viewportWidthClass = viewport === 'mobile'
+    ? 'max-w-[390px]'
+    : viewport === 'tablet'
+      ? 'max-w-[768px]'
+      : 'w-full';
+  const tabClass = (mode) => 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition '
+    + (viewMode === mode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600');
 
   return (
     <div className="space-y-4 min-w-0">
       <SectionHeader
-        title="My Builds · Interactive Artifact Sandbox"
-        subtitle="CSP-hardened, origin-isolated apps, calculators, and dashboards generated by KEY Orchestrator."
+        title="My Builds · Project Studio"
+        subtitle="Preview generated apps, inspect their source files, export projects, and keep follow-up updates in the same build."
         action={
           <div className="flex items-center gap-2">
             {activeBuild && (
@@ -3158,7 +3176,7 @@ function MyBuildsWorkspace({
           <div className="space-y-1 max-w-md mx-auto">
             <h2 className="text-sm font-semibold text-slate-900">No builds generated yet</h2>
             <p className="text-xs text-slate-500">
-              Ask the Orchestrator to build an app (for example, &ldquo;Build a scientific calculator&rdquo;) and KEY will sanitize and publish the interactive preview here.
+              Ask the Orchestrator to build an app. KEY saves its preview and any named project source files here.
             </p>
           </div>
           <button
@@ -3177,33 +3195,35 @@ function MyBuildsWorkspace({
               Builds ({builds.length})
             </div>
             <div className="space-y-1 max-h-[560px] overflow-y-auto">
-              {builds.map((b) => {
-                const isSelected = activeBuild?.id === b.id;
+              {builds.map((build) => {
+                const isSelected = activeBuild?.id === build.id;
                 return (
                   <div
-                    key={b.id}
-                    className={`rounded-xl border p-2.5 transition flex items-start justify-between gap-2 ${
-                      isSelected
+                    key={build.id}
+                    className={'rounded-xl border p-2.5 transition flex items-start justify-between gap-2 '
+                      + (isSelected
                         ? 'bg-blue-50/70 border-blue-300 text-slate-900'
-                        : 'bg-slate-50/60 border-transparent hover:bg-slate-100/70 text-slate-700'
-                    }`}
+                        : 'bg-slate-50/60 border-transparent hover:bg-slate-100/70 text-slate-700')}
                   >
                     <button
                       type="button"
-                      onClick={() => onSelectBuild(b.id)}
+                      onClick={() => onSelectBuild(build.id)}
                       className="text-left min-w-0 flex-1"
                     >
-                      <div className="text-xs font-semibold truncate">{b.title}</div>
+                      <div className="text-xs font-semibold truncate">{build.title}</div>
                       <div className="flex items-center gap-1.5 mt-1 text-[10.5px] text-slate-400 font-mono">
                         <span className="uppercase px-1.5 py-0.2 bg-white border border-slate-200 rounded text-slate-600">
-                          {b.language}
+                          {build.language}
                         </span>
-                        <span>{new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        {Array.isArray(build.sourceFiles) && build.sourceFiles.length > 0 && (
+                          <span>{build.sourceFiles.length} files</span>
+                        )}
+                        <span>{new Date(build.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                     </button>
                     <button
                       type="button"
-                      onClick={() => onDeleteBuild(b.id)}
+                      onClick={() => onDeleteBuild(build.id)}
                       className="p-1 rounded text-slate-400 hover:text-rose-600 shrink-0"
                       title="Delete build"
                     >
@@ -3218,54 +3238,33 @@ function MyBuildsWorkspace({
           {activeBuild && (
             <div className="lg:col-span-9 rounded-2xl bg-white border border-slate-200/80 overflow-hidden flex flex-col min-w-0">
               <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <div className="inline-flex p-0.5 rounded-lg bg-slate-200/80 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('preview')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition ${
-                        viewMode === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-                      }`}
-                    >
+                    <button type="button" onClick={() => setViewMode('preview')} className={tabClass('preview')}>
                       <Eye className="w-3.5 h-3.5" />
                       <span>Live Preview</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('code')}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition ${
-                        viewMode === 'code' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-                      }`}
-                    >
+                    <button type="button" onClick={() => setViewMode('code')} className={tabClass('code')}>
                       <Code2 className="w-3.5 h-3.5" />
-                      <span>Source Code</span>
+                      <span>Preview Source</span>
                     </button>
+                    {sourceFiles.length > 0 && (
+                      <button type="button" onClick={() => setViewMode('files')} className={tabClass('files')}>
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Project Files ({sourceFiles.length})</span>
+                      </button>
+                    )}
                   </div>
 
                   {viewMode === 'preview' && (
                     <div className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 text-slate-600">
-                      <button
-                        type="button"
-                        onClick={() => setViewport('desktop')}
-                        title="Desktop viewport"
-                        className={`p-1.5 rounded-md ${viewport === 'desktop' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
-                      >
+                      <button type="button" onClick={() => setViewport('desktop')} title="Desktop viewport" className={'p-1.5 rounded-md ' + (viewport === 'desktop' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
                         <Monitor className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setViewport('tablet')}
-                        title="Tablet viewport"
-                        className={`p-1.5 rounded-md ${viewport === 'tablet' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
-                      >
+                      <button type="button" onClick={() => setViewport('tablet')} title="Tablet viewport" className={'p-1.5 rounded-md ' + (viewport === 'tablet' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
                         <Tablet className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setViewport('mobile')}
-                        title="Mobile viewport"
-                        className={`p-1.5 rounded-md ${viewport === 'mobile' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
-                      >
+                      <button type="button" onClick={() => setViewport('mobile')} title="Mobile viewport" className={'p-1.5 rounded-md ' + (viewport === 'mobile' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
                         <Smartphone className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -3275,7 +3274,7 @@ function MyBuildsWorkspace({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setRefreshKey((k) => k + 1)}
+                    onClick={() => setRefreshKey((value) => value + 1)}
                     className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 text-xs"
                     title="Reload sandbox"
                   >
@@ -3297,16 +3296,24 @@ function MyBuildsWorkspace({
                     <Download className="w-3.5 h-3.5" />
                     <span>Export .html</span>
                   </button>
+                  {sourceFiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadSourceZip}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export .zip</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
               {viewMode === 'preview' ? (
                 <div className="bg-slate-100/80 p-3 sm:p-4 flex justify-center min-h-[540px]">
-                  <div
-                    className={`${viewportWidthClass} w-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200`}
-                  >
+                  <div className={viewportWidthClass + ' w-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200'}>
                     <iframe
-                      key={`${activeBuild.id}-${refreshKey}`}
+                      key={activeBuild.id + '-' + refreshKey}
                       title={activeBuild.title}
                       srcDoc={sanitizedBuildHtml}
                       sandbox="allow-scripts allow-forms allow-modals"
@@ -3314,11 +3321,36 @@ function MyBuildsWorkspace({
                     />
                   </div>
                 </div>
+              ) : viewMode === 'files' && sourceFiles.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] min-h-[540px]">
+                  <div className="border-b md:border-b-0 md:border-r border-slate-200 p-2 space-y-1 max-h-[540px] overflow-y-auto">
+                    {sourceFiles.map((file) => (
+                      <button
+                        key={file.path}
+                        type="button"
+                        onClick={() => setSelectedFilePath(file.path)}
+                        className={'w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-mono break-all '
+                          + (activeSourceFile?.path === file.path ? 'bg-blue-50 text-blue-800' : 'text-slate-600 hover:bg-slate-50')}
+                      >
+                        {file.path}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="px-3 py-2 border-b border-slate-200 text-[11px] font-mono text-slate-500">
+                      {activeSourceFile?.path || 'Select a project file'}
+                    </div>
+                    <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-auto max-h-[500px] leading-relaxed">
+                      <code>{activeSourceFile?.content || ''}</code>
+                    </pre>
+                  </div>
+                </div>
               ) : (
                 <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto max-h-[560px] leading-relaxed">
                   <code>{sanitizedBuildHtml}</code>
                 </pre>
               )}
+
               {(activeBuild.versions || []).length > 0 && (
                 <div className="border-t border-slate-200 p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
@@ -5076,6 +5108,7 @@ function KEYOSApp() {
             objective: build.objective,
             htmlDoc: current?.htmlDoc || '',
             language: current?.language || 'html',
+            sourceFiles: current?.sourceFiles || [],
             currentVersion: build.currentVersion,
             versions,
             createdAt: build.createdAt,
@@ -5526,16 +5559,23 @@ function KEYOSApp() {
         throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
       }
 
+      const existingBuildContext = targetBuild
+        ? [
+            'Current standalone preview:\n' + String(targetBuild.htmlDoc || '').slice(0, 8000),
+            'Existing project source files:\n' + JSON.stringify(targetBuild.sourceFiles || []).slice(0, 22000)
+          ].join('\n\n')
+        : '';
+
       const planPrompt = `Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks forming a valid DAG.
 Objective: "${objective}"
 ${
   targetBuild
-    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated runnable artifact, not a patch. Current artifact source follows:\n${String(targetBuild.htmlDoc || '').slice(0, 40000)}`
+    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated project, not a patch. Keep unchanged source files and update only files required by the request. Existing project file paths: ${(targetBuild.sourceFiles || []).map((file) => file.path).join(', ') || 'single-file HTML artifact'}.`
     : ''
 }
 ${
   buildRequested
-    ? 'IMPORTANT: The user is asking to BUILD an interactive application/tool. Include an engineer task that outputs a complete, self-contained single-file runnable HTML/CSS/JS application inside a ```html ... ``` code block.'
+    ? 'IMPORTANT: The user is asking to BUILD or update an application. Include an engineer task that outputs a complete project file tree. Include a self-contained index.html preview, then emit each source file in its own fenced code block with a relative path in the opening line (example: language path=src/App.jsx). Include required package/config files and preserve existing files during updates. Never output absolute paths or parent-directory segments.'
     : ''
 }
 
@@ -5607,6 +5647,15 @@ Return ONLY valid JSON matching this schema:
             dependencies: ['T1']
           }
         ];
+      }
+
+      if (buildRequested) {
+        plannedTasks = plannedTasks.map((task) => task.role === 'engineer'
+          ? {
+              ...task,
+              description: String(task.description || '') + '\n\nBUILD OUTPUT CONTRACT: Return the complete project, not a patch. Include a self-contained index.html preview. Emit each project source file in its own fenced code block with a relative path in the opening line, for example: jsx path=src/App.jsx. Include all changed files and all required package/config files. During updates, preserve unchanged files and emit changed files with their complete contents. Never use absolute paths or parent-directory segments.' + (targetBuild ? '\n\nExisting build context:\n' + existingBuildContext : '')
+            }
+          : task);
       }
 
       if (runController.signal.aborted) {
@@ -5939,6 +5988,7 @@ Return ONLY valid JSON matching this schema:
         taskOutputs: latestSnapshot.tasks.filter((task) => task.id !== 'final_synthesis').map((task) => task.output)
       });
       if (extractedBuild) {
+        const nextSourceFiles = mergeBuildSourceFiles(targetBuild?.sourceFiles || [], extractedBuild.sourceFiles || []);
         try {
           if (targetBuild) {
             const response = await fetch(`/api/v1/builds/${encodeURIComponent(targetBuild.id)}/versions`, {
@@ -5953,7 +6003,7 @@ Return ONLY valid JSON matching this schema:
                 changeSummary: latestSnapshot.finalOutput.replace(/[#*`]/g, '').slice(0, 500) || 'Update applied',
                 language: extractedBuild.language,
                 htmlDoc: extractedBuild.htmlDoc,
-                sourceFiles: []
+                sourceFiles: nextSourceFiles
               })
             });
             const saved = await readProviderApiResponse(response);
@@ -5963,6 +6013,7 @@ Return ONLY valid JSON matching this schema:
                   title: saved.build.title,
                   htmlDoc: saved.version.htmlDoc,
                   language: saved.version.language,
+                  sourceFiles: saved.version.sourceFiles || nextSourceFiles,
                   currentVersion: saved.build.currentVersion,
                   updatedAt: saved.build.updatedAt,
                   versions: [saved.version, ...(build.versions || [])]
@@ -5983,12 +6034,13 @@ Return ONLY valid JSON matching this schema:
                 sourceRunId: backendRunId,
                 language: extractedBuild.language,
                 htmlDoc: extractedBuild.htmlDoc,
-                sourceFiles: []
+                sourceFiles: extractedBuild.sourceFiles || []
               })
             });
             const saved = await readProviderApiResponse(response);
             const published = {
               ...extractedBuild,
+              sourceFiles: saved.version.sourceFiles || extractedBuild.sourceFiles || [],
               id: saved.build.id,
               projectId: activeProjectId,
               currentVersion: saved.build.currentVersion,
@@ -6419,7 +6471,7 @@ Return ONLY valid JSON matching this schema:
                             objective: build.objective || 'Imported local build',
                             language: build.language || 'html',
                             htmlDoc: build.htmlDoc,
-                            sourceFiles: []
+                            sourceFiles: build.sourceFiles || []
                           })
                         }).then(readProviderApiResponse);
                         const migrated = {
@@ -6427,6 +6479,7 @@ Return ONLY valid JSON matching this schema:
                           id: saved.build.id,
                           workspaceId,
                           localOnly: false,
+                          sourceFiles: saved.version.sourceFiles || build.sourceFiles || [],
                           currentVersion: saved.build.currentVersion,
                           updatedAt: saved.build.updatedAt,
                           versions: [saved.version]
@@ -6459,6 +6512,7 @@ Return ONLY valid JSON matching this schema:
                         ...item,
                         htmlDoc: restored.version.htmlDoc,
                         language: restored.version.language,
+                        sourceFiles: restored.version.sourceFiles || [],
                         currentVersion: restored.build.currentVersion,
                         updatedAt: restored.build.updatedAt,
                         versions: [restored.version, ...(item.versions || [])]

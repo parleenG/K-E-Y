@@ -9,7 +9,7 @@ test('follow-up build requests target the existing build and pass its current so
     'Update this build',
     'buildUpdateTarget?.id',
     'UPDATE EXISTING APPLICATION (do not create a separate build)',
-    'Current artifact source follows',
+    'Existing project file paths:',
     '/versions'
   ]) assert.ok(app.includes(fragment), 'missing update workflow: ' + fragment);
 });
