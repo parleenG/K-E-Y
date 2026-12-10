@@ -16,6 +16,12 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
  const secret=randomBytes(32).toString('base64url');
  let runtime,server;
  const vault=createEnvelopeCipher({masterKey:randomBytes(32),keyVersion:'ci-v1'});
+ const providerCalls=[];
+ const fetchImpl=async(url,options)=>{
+  providerCalls.push({url:String(url),method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+  if(options.method==='GET') return new Response(JSON.stringify({data:[{id:'gpt-4.1-mini'}]}),{status:200,headers:{'content-type':'application/json'}});
+  return new Response(JSON.stringify({choices:[{message:{content:'Mocked provider response'}}],usage:{prompt_tokens:12,completion_tokens:5}}),{status:200,headers:{'content-type':'application/json'}});
+ };
  try {
   await admin.query("DO $$ BEGIN CREATE ROLE key_provider_ci_runtime LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN ALTER ROLE key_provider_ci_runtime WITH LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; END $$");
   const dbName=new URL(process.env.DATABASE_URL).pathname.slice(1).replaceAll('"','""');
@@ -44,7 +50,7 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
   runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
   const databaseContext=createDatabaseContext(runtime);
   const app=express();app.use(express.json());
-  app.use('/api/v1/providers',createProviderRouter({databaseContext,vaultProvider:()=>vault}));
+  app.use('/api/v1/providers',createProviderRouter({databaseContext,vaultProvider:()=>vault,fetchImpl}));
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR'}}));
   server=app.listen(0,'127.0.0.1');
   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
@@ -60,6 +66,24 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
   assert.equal(JSON.stringify(createdBody).includes(apiKey),false);
   assert.equal(JSON.stringify(createdBody).includes('secret_ciphertext'),false);
   const connectionId=createdBody.connection.id;
+
+  const validation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(validation.status,200);
+  const validationBody=await validation.json();
+  assert.equal(validationBody.connection.status,'connected');
+  assert.equal(validationBody.modelCount,1);
+  assert.equal(providerCalls[0].authorization,'Bearer '+apiKey);
+
+  const models=await fetch(base+'/'+connectionId+'/models?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal(models.status,200);
+  assert.equal((await models.json()).models[0].id,'gpt-4.1-mini');
+
+  const chat=await fetch(base+'/'+connectionId+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'gpt-4.1-mini',userPrompt:'Say hello',systemPrompt:'Be concise'})});
+  assert.equal(chat.status,200);
+  const chatBody=await chat.json();
+  assert.equal(chatBody.text,'Mocked provider response');
+  assert.equal(chatBody.inputTokens,12);
+  assert.equal(chatBody.outputTokens,5);
 
   const listed=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
   assert.equal(listed.status,200);
@@ -97,6 +121,8 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
    wrappedDataKey:replacementRow.rows[0].wrapped_data_key,
    encryptionKeyVersion:replacementRow.rows[0].encryption_key_version
   }),replacement);
+  const revalidate=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(revalidate.status,200);
 
   const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
   assert.equal(deleted.status,204);
