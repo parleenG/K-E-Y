@@ -17,7 +17,8 @@
     "lint": "npm --workspace frontend run lint && npm --workspace backend run check",
     "test": "npm --workspace backend run test && npm --workspace frontend run test",
     "db:migrate": "npm --workspace backend run db:migrate",
-    "start": "npm --workspace backend run start"
+    "start": "npm --workspace backend run start",
+    "worker": "npm --workspace backend run worker"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
