@@ -203,7 +203,7 @@ export function createProviderRouter({
       const error=new Error('Provider endpoint is not in the supported allowlist.');
       error.status=400;error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
     }
-    return config.baseUrl.replace(/\\/$/,'');
+    return config.baseUrl;
   }
 
   async function loadCredential(userId,workspaceId,connectionId,{allowUnvalidated=false}={}) {
@@ -245,7 +245,7 @@ export function createProviderRouter({
       return (data.models||[])
         .filter((model)=>(model.supportedGenerationMethods||[]).includes('generateContent'))
         .map((model)=>({
-          id:String(model.name||'').replace(/^models\\//,''),
+          id:String(model.name||'').split('/').pop(),
           name:model.displayName||model.name,
           contextWindow:model.inputTokenLimit||null
         })).filter((model)=>model.id);
