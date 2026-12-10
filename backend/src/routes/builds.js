@@ -4,10 +4,10 @@ import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const MAX_HTML_BYTES=900*1024;
+const MAX_HTML_BYTES=650*1024;
 const MAX_FILES=100;
 const MAX_FILE_BYTES=256*1024;
-const MAX_TOTAL_FILE_BYTES=900*1024;
+const MAX_TOTAL_FILE_BYTES=700*1024;
 
 function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next); }
 function apiError(status,code,message) { const error=new Error(message);error.status=status;error.code=code;return error; }
@@ -41,7 +41,7 @@ function normalizeFiles(value) {
     const bytes=Buffer.byteLength(content,'utf8');
     if(bytes>MAX_FILE_BYTES) throw apiError(413,'SOURCE_FILE_TOO_LARGE','A source file exceeds the 256 KB limit.');
     total+=bytes;
-    if(total>MAX_TOTAL_FILE_BYTES) throw apiError(413,'SOURCE_FILES_TOO_LARGE','Combined source files exceed the 900 KB limit.');
+    if(total>MAX_TOTAL_FILE_BYTES) throw apiError(413,'SOURCE_FILES_TOO_LARGE','Combined source files exceed the 700 KB limit.');
     return {path,content,language};
   });
 }
@@ -50,7 +50,7 @@ function normalizeArtifact(body) {
   const language=['html','react','multi-file'].includes(body?.language)?body.language:'html';
   const sourceFiles=normalizeFiles(body?.sourceFiles);
   const totalBytes=Buffer.byteLength(htmlDoc,'utf8')+sourceFiles.reduce((sum,file)=>sum+Buffer.byteLength(file.content,'utf8'),0);
-  if(totalBytes>MAX_TOTAL_FILE_BYTES) throw apiError(413,'ARTIFACT_TOO_LARGE','The combined preview and source files exceed the 900 KB request limit.');
+  if(totalBytes>MAX_TOTAL_FILE_BYTES) throw apiError(413,'ARTIFACT_TOO_LARGE','The combined preview and source files exceed the 700 KB request limit.');
   return {htmlDoc,language,sourceFiles};
 }
 function publicBuild(row) {
