@@ -5003,6 +5003,170 @@ function KEYOSApp() {
   }, [activeProjectId, authUser?.id]);
 
   useEffect(() => {
+    if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    let cancelled = false;
+    let pollTimer = null;
+    const streams = new Map();
+    const activeBackendIds = new Set();
+
+    const mapTask = (row, fallbackStatus = 'completed', existingTasks = []) => {
+      const result = row.result && typeof row.result === 'object' ? row.result : {};
+      const providerConnectionId = row.assigned_provider_connection_id || result.providerConnectionId;
+      const provider = providers.find((item) =>
+        (providerConnectionId && item.serverConnectionId === providerConnectionId) ||
+        (result.provider && item.typeId === result.provider)
+      );
+      const modelId = result.model || row.input?.modelId || '';
+      const model = provider?.models?.find((item) => item.id === modelId);
+      const inputTokens = Number(result.inputTokens) || 0;
+      const outputTokens = Number(result.outputTokens) || 0;
+      const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
+        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
+        : 0;
+      const prior = existingTasks.find((task) => task.id === row.task_key);
+      return {
+        ...(prior || {}),
+        id: row.task_key,
+        backendTaskId: row.id || prior?.backendTaskId,
+        title: row.title || prior?.title || row.task_key,
+        description: row.instructions || prior?.description || '',
+        status: row.status || fallbackStatus,
+        output: result.text || result.output || result.error?.message || '',
+        providerId: provider?.id || result.provider || prior?.providerId || null,
+        providerConnectionId,
+        modelId,
+        inputTokens,
+        outputTokens,
+        latencyMs: Number(result.latencyMs) || null,
+        estimatedCost,
+        retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
+        dependencies: Array.isArray(row.dependencies) ? row.dependencies : prior?.dependencies || [],
+        verified: false,
+        verificationNote: 'Independent verification has not run.'
+      };
+    };
+
+    const mapRun = (summary, taskRows, existing = null) => {
+      const fallbackStatus = summary.status === 'completed' ? 'completed' : 'pending';
+      const tasks = (taskRows || []).map((row) => mapTask(row, fallbackStatus, existing?.tasks || []));
+      const synthesis = tasks.find((task) => task.id === 'final_synthesis');
+      const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
+      const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
+      const totalCost = tasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+      return {
+        ...(existing || {}),
+        id: existing?.id || `run-${summary.id}`,
+        backendRunId: summary.id,
+        sessionId: existing?.sessionId || null,
+        projectId: existing?.projectId || null,
+        objective: summary.objective,
+        status: summary.status,
+        tasks,
+        finalOutput: synthesis?.output || existing?.finalOutput || '',
+        inputTokens,
+        outputTokens,
+        totalTokens: inputTokens + outputTokens,
+        totalCost,
+        createdAt: summary.createdAt || existing?.createdAt || new Date().toISOString(),
+        updatedAt: summary.updatedAt || existing?.updatedAt || null,
+        completedAt: summary.completedAt || null,
+        error: summary.result?.error?.message || existing?.error || null,
+        backendResult: summary.result || null,
+        verified: false,
+        verificationNote: 'Independent verification has not run.'
+      };
+    };
+
+    const refreshOne = async (backendRunId) => {
+      const response = await fetch(
+        `/api/v1/runs/${encodeURIComponent(backendRunId)}?workspaceId=${encodeURIComponent(workspaceId)}`,
+        { credentials: 'include' }
+      );
+      const snapshot = await readProviderApiResponse(response);
+      if (cancelled) return;
+      setRuns((previous) => {
+        const index = previous.findIndex((run) => run.backendRunId === backendRunId);
+        if (index < 0) return previous;
+        const updated = mapRun(snapshot.run, snapshot.tasks, previous[index]);
+        const next = [...previous];
+        next[index] = updated;
+        return next;
+      });
+      if (['completed', 'failed', 'cancelled'].includes(snapshot.run.status)) {
+        activeBackendIds.delete(backendRunId);
+        streams.get(backendRunId)?.close();
+        streams.delete(backendRunId);
+      }
+    };
+
+    const loadHistory = async () => {
+      const response = await fetch(
+        `/api/v1/runs?workspaceId=${encodeURIComponent(workspaceId)}`,
+        { credentials: 'include' }
+      );
+      const data = await readProviderApiResponse(response);
+      if (cancelled) return;
+      const serverRuns = Array.isArray(data.runs) ? data.runs : [];
+      const hydrated = await Promise.all(serverRuns.map(async (summary) => {
+        let taskRows = Array.isArray(summary.result?.tasks) ? summary.result.tasks : [];
+        let currentSummary = summary;
+        if (summary.status !== 'completed') {
+          try {
+            const detailResponse = await fetch(
+              `/api/v1/runs/${encodeURIComponent(summary.id)}?workspaceId=${encodeURIComponent(workspaceId)}`,
+              { credentials: 'include' }
+            );
+            const detail = await readProviderApiResponse(detailResponse);
+            currentSummary = detail.run;
+            taskRows = detail.tasks || [];
+          } catch {
+            // The run summary still provides a useful history entry.
+          }
+        }
+        return mapRun(currentSummary, taskRows);
+      }));
+      if (cancelled) return;
+      setRuns((previous) => {
+        const previousByBackendId = new Map(previous.filter((run) => run.backendRunId).map((run) => [run.backendRunId, run]));
+        const merged = hydrated.map((run) => mapRun(
+          { id: run.backendRunId, objective: run.objective, status: run.status, result: run.backendResult, createdAt: run.createdAt, updatedAt: run.updatedAt, completedAt: run.completedAt },
+          run.tasks,
+          previousByBackendId.get(run.backendRunId) || null
+        ));
+        const serverIds = new Set(merged.map((run) => run.backendRunId));
+        const localOnly = previous.filter((run) => !run.backendRunId || !serverIds.has(run.backendRunId));
+        return [...merged, ...localOnly].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 80);
+      });
+
+      for (const run of hydrated.filter((item) => ['queued', 'running'].includes(item.status))) {
+        activeBackendIds.add(run.backendRunId);
+        if (typeof EventSource !== 'undefined') {
+          const stream = new EventSource(
+            `/api/v1/runs/${encodeURIComponent(run.backendRunId)}/events?workspaceId=${encodeURIComponent(workspaceId)}`,
+            { withCredentials: true }
+          );
+          stream.addEventListener('run_event', () => void refreshOne(run.backendRunId));
+          stream.onerror = () => void refreshOne(run.backendRunId);
+          streams.set(run.backendRunId, stream);
+        }
+      }
+      if (activeBackendIds.size) {
+        pollTimer = setInterval(() => {
+          for (const id of activeBackendIds) void refreshOne(id).catch(() => {});
+        }, 5000);
+      }
+    };
+
+    void loadHistory().catch(() => {});
+    return () => {
+      cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      for (const stream of streams.values()) stream.close();
+      streams.clear();
+    };
+  }, [backendOnline, authUser?.id, workspaceId, providers]);
+
+  useEffect(() => {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
