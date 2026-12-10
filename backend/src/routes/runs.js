@@ -1,0 +1,255 @@
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import { createAuthMiddleware } from './auth.js';
+import { withUserTransaction,withWorkspaceTransaction } from '../db/pool.js';
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const ACTIVE_RUNS=['queued','planning','running','waiting_approval','verifying'];
+function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next); }
+function apiError(status,code,message) { const error=new Error(message);error.status=status;error.code=code;return error; }
+function validateWorkspace(value) {
+  if(typeof value!=='string'||!UUID.test(value)) throw apiError(400,'INVALID_WORKSPACE','A valid workspaceId is required.');
+}
+function validateDag(tasks) {
+  const byKey=new Map(tasks.map((task)=>[task.key,task]));
+  const indegree=new Map(tasks.map((task)=>[task.key,0]));
+  const children=new Map(tasks.map((task)=>[task.key,[]]));
+  for(const task of tasks) {
+    const seen=new Set();
+    for(const dependency of task.dependsOn) {
+      if(!byKey.has(dependency)) throw apiError(400,'INVALID_DEPENDENCY','A task references a dependency that does not exist.');
+      if(dependency===task.key||seen.has(dependency)) throw apiError(400,'INVALID_DEPENDENCY','Task dependencies must be unique and cannot reference themselves.');
+      seen.add(dependency);
+      indegree.set(task.key,indegree.get(task.key)+1);
+      children.get(dependency).push(task.key);
+    }
+  }
+  const queue=[...indegree.entries()].filter(([,degree])=>degree===0).map(([key])=>key);
+  let visited=0;
+  while(queue.length) {
+    const key=queue.shift();visited++;
+    for(const child of children.get(key)) {
+      indegree.set(child,indegree.get(child)-1);
+      if(indegree.get(child)===0) queue.push(child);
+    }
+  }
+  if(visited!==tasks.length) throw apiError(400,'DEPENDENCY_CYCLE','Task dependencies contain a cycle.');
+}
+function normalizeTasks(raw) {
+  if(!Array.isArray(raw)||raw.length<1||raw.length>30) throw apiError(400,'INVALID_TASKS','A run must contain between 1 and 30 tasks.');
+  const keys=new Set();
+  return raw.map((task,index)=>{
+    const key=typeof task?.key==='string'?task.key.trim():'';
+    const title=typeof task?.title==='string'?task.title.trim():'';
+    const instructions=typeof task?.instructions==='string'?task.instructions:'';
+    if(!/^[a-zA-Z0-9_-]{1,64}$/.test(key)||keys.has(key)) throw apiError(400,'INVALID_TASK_KEY','Task keys must be unique and contain only letters, numbers, underscores or hyphens.');
+    keys.add(key);
+    if(!title||title.length>200||instructions.length>50000) throw apiError(400,'INVALID_TASK','Task title or instructions are invalid.');
+    const assignedAgentId=task.assignedAgentId||null;
+    const providerConnectionId=task.providerConnectionId||null;
+    if(assignedAgentId&&!UUID.test(assignedAgentId)) throw apiError(400,'INVALID_AGENT','Assigned agent ID is invalid.');
+    if(providerConnectionId&&!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
+    const modelId=typeof task.modelId==='string'?task.modelId.trim():'';
+    if(modelId.length>200) throw apiError(400,'INVALID_MODEL','Model ID is too long.');
+    const dependsOn=Array.isArray(task.dependsOn)?task.dependsOn:[];
+    if(dependsOn.length>30||dependsOn.some((value)=>typeof value!=='string')) throw apiError(400,'INVALID_DEPENDENCY','Task dependency list is invalid.');
+    const input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?task.input:{};
+    if(JSON.stringify(input).length>50000) throw apiError(400,'TASK_INPUT_TOO_LARGE','Task input is too large.');
+    return {key,title,instructions,assignedAgentId,providerConnectionId,modelId,dependsOn,input,position:index};
+  });
+}
+function runSummary(row) {
+  return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,objective:row.objective,status:row.status,
+    result:row.result,createdAt:row.created_at,updatedAt:row.updated_at,startedAt:row.started_at,completedAt:row.completed_at};
+}
+
+export function createRunRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction}}={}) {
+  const router=Router();
+  const authenticate=createAuthMiddleware({production,databaseContext});
+  function checkOrigin(req) {
+    const origin=req.get('origin');
+    if((production&&!origin)||(origin&&origin!==webOrigin)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
+  }
+
+  router.get('/',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
+    const runs=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const result=await db.query(
+        'SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 50',
+        [workspaceId]
+      );
+      return result.rows;
+    });
+    res.setHeader('Cache-Control','no-store');
+    return res.json({runs:runs.map(runSummary)});
+  }));
+
+  router.post('/',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId,projectId=null,objective,idempotencyKey=null}=req.body||{};
+    validateWorkspace(workspaceId);
+    if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
+    if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
+    const tasks=normalizeTasks(req.body?.tasks);
+    validateDag(tasks);
+    const headerKey=req.get('idempotency-key');
+    const idem=typeof (headerKey||idempotencyKey)==='string'?(headerKey||idempotencyKey).trim():null;
+    if(idem&&(!/^[a-zA-Z0-9._:-]{8,128}$/.test(idem))) throw apiError(400,'INVALID_IDEMPOTENCY_KEY','Idempotency key must be 8–128 safe characters.');
+
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      if(idem) {
+        const prior=await db.query(
+          'SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
+          [workspaceId,idem]
+        );
+        if(prior.rowCount) {
+          const taskRows=await db.query('SELECT id,task_key,title,status,assigned_agent_id,assigned_provider_connection_id,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at ASC',[workspaceId,prior.rows[0].id]);
+          return {run:prior.rows[0],tasks:taskRows.rows,reused:true};
+        }
+      }
+      if(projectId) {
+        const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
+        if(!project.rowCount) throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
+      }
+      const agentIds=[...new Set(tasks.map((task)=>task.assignedAgentId).filter(Boolean))];
+      const agents=new Map();
+      if(agentIds.length) {
+        const found=await db.query('SELECT id,provider_connection_id,status FROM agents WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,agentIds]);
+        for(const row of found.rows) agents.set(row.id,row);
+        if(agents.size!==agentIds.length) throw apiError(400,'INVALID_AGENT','One or more assigned agents do not belong to this workspace.');
+        if(found.rows.some((row)=>row.status==='disabled'||row.status==='paused')) throw apiError(409,'AGENT_UNAVAILABLE','A selected agent is paused or disabled.');
+      }
+      const providerIds=[...new Set(tasks.map((task)=>task.providerConnectionId||agents.get(task.assignedAgentId)?.provider_connection_id).filter(Boolean))];
+      if(providerIds.length) {
+        const providers=await db.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND status='connected'",[workspaceId,providerIds]);
+        if(providers.rowCount!==providerIds.length) throw apiError(409,'PROVIDER_NOT_READY','Every assigned provider must be connected and validated.');
+      }
+      const runId=randomUUID();
+      const runInsert=await db.query(
+        'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at',
+        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api'}]
+      );
+      const taskIds=new Map();
+      for(const task of tasks) {
+        const taskId=randomUUID();taskIds.set(task.key,taskId);
+        const agent=task.assignedAgentId?agents.get(task.assignedAgentId):null;
+        const providerId=task.providerConnectionId||agent?.provider_connection_id||null;
+        await db.query(
+          'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_agent_id,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+          [taskId,workspaceId,runId,task.key,task.title,task.instructions,task.dependsOn.length?'pending':'ready',task.assignedAgentId,providerId,{...task.input,modelId:task.modelId||agent?.model_id||null,position:task.position},2]
+        );
+      }
+      for(const task of tasks) {
+        for(const dependency of task.dependsOn) {
+          await db.query(
+            'INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',
+            [workspaceId,runId,taskIds.get(task.key),taskIds.get(dependency)]
+          );
+        }
+      }
+      await db.query(
+        'INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',
+        [workspaceId,runId,'run.queued','Run queued with '+tasks.length+' tasks.',{objective:objective.trim(),taskCount:tasks.length}]
+      );
+      await db.query(
+        'INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
+        [workspaceId,req.auth.userId,'run.created','run',runId,{taskCount:tasks.length,projectId}]
+      );
+      const taskRows=await db.query('SELECT id,task_key,title,status,assigned_agent_id,assigned_provider_connection_id,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at ASC',[workspaceId,runId]);
+      return {run:runInsert.rows[0],tasks:taskRows.rows,reused:false};
+    });
+    res.setHeader('Cache-Control','no-store');
+    return res.status(result.reused?200:201).json({run:runSummary(result.run),tasks:result.tasks,reused:result.reused});
+  }));
+
+  router.get('/:id',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const run=await db.query('SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+      if(!run.rowCount) return null;
+      const tasks=await db.query(
+        "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",
+        [workspaceId,req.params.id]
+      );
+      return {run:run.rows[0],tasks:tasks.rows};
+    });
+    if(!result) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    res.setHeader('Cache-Control','no-store');
+    return res.json({run:runSummary(result.run),tasks:result.tasks});
+  }));
+
+  router.post('/:id/cancel',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const run=await db.query('SELECT id,status,created_by FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
+      if(!run.rowCount) return null;
+      if(run.rows[0].created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the run creator or a workspace administrator can cancel this run.');
+      if(!ACTIVE_RUNS.includes(run.rows[0].status)) throw apiError(409,'RUN_NOT_ACTIVE','Only active runs can be cancelled.');
+      await db.query("UPDATE runs SET status='cancelled',completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
+      await db.query("UPDATE run_tasks SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[workspaceId,req.params.id]);
+      await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[workspaceId,req.params.id,'run.cancelled','Run cancelled by user.',{}]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.cancelled','run',req.params.id,{}]);
+      return true;
+    });
+    if(!result) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    return res.json({status:'cancelled'});
+  }));
+
+  router.get('/:id/events',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
+    const headerCursor=Number(req.get('last-event-id')||0);
+    const queryCursor=Number(req.query.after||0);
+    let cursor=Number.isSafeInteger(headerCursor)&&headerCursor>=0?headerCursor:0;
+    if(Number.isSafeInteger(queryCursor)&&queryCursor>cursor) cursor=queryCursor;
+    const exists=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const result=await db.query('SELECT id FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+      return result.rowCount===1;
+    });
+    if(!exists) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    res.status(200);
+    res.setHeader('Content-Type','text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control','no-cache, no-transform');
+    res.setHeader('Connection','keep-alive');
+    res.setHeader('X-Accel-Buffering','no');
+    res.flushHeaders?.();
+    res.write('retry: 3000\n\n');
+    let closed=false,lastHeartbeat=Date.now(),timer=null;
+    const close=()=>{closed=true;if(timer)clearTimeout(timer);};
+    res.on('close',close);
+    const poll=async()=>{
+      if(closed) return;
+      try {
+        const events=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+          const result=await db.query(
+            'SELECT id,event_type,message,payload,created_at FROM run_events WHERE workspace_id=$1 AND run_id=$2 AND id>$3 ORDER BY id ASC LIMIT 100',
+            [workspaceId,req.params.id,cursor]
+          );
+          return result.rows;
+        });
+        for(const event of events) {
+          cursor=Number(event.id);
+          res.write('id: '+event.id+'\n');
+          res.write('event: run_event\n');
+          res.write('data: '+JSON.stringify({id:event.id,type:event.event_type,message:event.message,payload:event.payload,createdAt:event.created_at})+'\n\n');
+        }
+        if(Date.now()-lastHeartbeat>15000) {res.write(': keepalive\n\n');lastHeartbeat=Date.now();}
+      } catch {
+        if(!closed) res.write('event: stream_error\ndata: {"code":"EVENT_STREAM_UNAVAILABLE"}\n\n');
+        close();res.end();return;
+      }
+      if(!closed) timer=setTimeout(poll,1000);
+    };
+    poll();
+  }));
+
+  return router;
+}
