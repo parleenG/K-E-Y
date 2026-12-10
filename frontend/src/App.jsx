@@ -5405,7 +5405,7 @@ function KEYOSApp() {
           providers: serverProviders,
           agent: directAgent ? { ...directAgent, preferredProviderId: null, preferredModelId: 'auto' } : null,
           task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
-          routingStrategy: 'cost'
+          routingStrategy: routingStrategy === 'quality' ? 'quality' : 'cost'
         });
         if (!directRoute?.provider?.serverConnectionId) {
           throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
