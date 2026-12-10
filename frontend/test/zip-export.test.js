@@ -19,6 +19,7 @@ test('creates a valid ZIP container with multiple UTF-8 project files', async ()
 
 test('rejects unsafe paths, duplicate paths, and oversized projects', () => {
   assert.throws(() => createZipBlob([{ path: '../secret.txt', content: 'no' }]), /invalid or duplicate/);
+  assert.throws(() => createZipBlob([{ path: 'C:/root/file.js', content: 'no' }]), /invalid or duplicate/);
   assert.throws(() => createZipBlob([{ path: 'src\\App.jsx', content: 'no' }]), /invalid or duplicate/);
   assert.throws(() => createZipBlob([
     { path: 'src/App.jsx', content: 'one' },
