@@ -1,3 +1,4 @@
+import '../config/env.js';
 import pg from 'pg';
 import { createDatabaseContext } from '../db/pool.js';
 import { createTaskWorker } from './task-worker.js';
