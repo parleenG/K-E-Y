@@ -4116,13 +4116,14 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                     <button
                       type="button"
                       onClick={handleToggleProvider}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                      disabled={connectedProvider.status === 'needs_reconnect'}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-70 ${
                         connectedProvider.enabled
                           ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
                           : 'bg-slate-800 text-slate-400 border-slate-700'
                       }`}
                     >
-                      {connectedProvider.enabled ? 'Active' : 'Disabled'}
+                      {connectedProvider.status === 'needs_reconnect' ? 'Needs validation' : connectedProvider.enabled ? 'Active' : 'Disabled'}
                     </button>
                   )}
                 </div>
@@ -4131,7 +4132,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
                 <div>
                   <label className="block font-medium text-slate-300 mb-1.5">
-                    BYOK API Key {selectedTemplate.supportsZeroKeyRuntime ? '(Optional)' : '(Required)'}
+                    BYOK API Key (Required)
                   </label>
                   <input
                     type="password"
@@ -4351,7 +4352,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
 
   if (!isOpen) return null;
 
-  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'ollama'];
+  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral'];
   const activeTpl = PROVIDER_TEMPLATES[selectedTypeId] || PROVIDER_TEMPLATES.openai;
   const existing = providers.find((p) => p.typeId === activeTpl.id);
 
