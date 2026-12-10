@@ -1,5 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
-
 export const PROVIDER_CONFIG={
   openai:{name:'OpenAI',baseUrl:'https://api.openai.com/v1'},
   anthropic:{name:'Anthropic',baseUrl:'https://api.anthropic.com/v1'},
@@ -12,7 +10,7 @@ export const PROVIDER_CONFIG={
 
 export function getProviderBaseUrl(provider,storedUrl) {
   const row={provider,base_url:storedUrl};
-    const config=PROVIDERS[row.provider];
+    const config=PROVIDER_CONFIG[row.provider];
     if(!config||row.base_url!==config.baseUrl) {
       const error=new Error('Provider endpoint is not in the supported allowlist.');
       error.status=400;error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
@@ -26,7 +24,7 @@ function providerRequestHeaders(provider,secret) {
     return {'Content-Type':'application/json','Authorization':'Bearer '+secret};
   }
 
-export async function fetchProviderModels(provider,baseUrl,secret) {
+export async function fetchProviderModels(provider,baseUrl,secret,fetchImpl=fetch) {
     const headers=providerRequestHeaders(provider,secret);
     const response=await fetchImpl(baseUrl+'/models',{
       method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
@@ -52,7 +50,7 @@ export function upstreamError() {
     error.status=502;error.code='PROVIDER_UPSTREAM_ERROR';return error;
   }
 
-export async function runProviderChat(provider,baseUrl,secret,{modelId,systemPrompt,userPrompt,jsonMode}) {
+export async function runProviderChat(provider,baseUrl,secret,{modelId,systemPrompt,userPrompt,jsonMode},fetchImpl=fetch) {
     const startedAt=Date.now();
     const headers=providerRequestHeaders(provider,secret);
     let response,data,text,inputTokens=null,outputTokens=null;
