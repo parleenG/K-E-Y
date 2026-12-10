@@ -1,5 +1,5 @@
 const encoder = new TextEncoder();
-const MAX_FILES = 100;
+const MAX_FILES = 101;
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024;
 
 function safePath(value) {
@@ -31,7 +31,7 @@ function header(size, signature) {
 
 export function createZipBlob(files) {
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES) {
-    throw new Error('A project ZIP must contain between 1 and 100 files.');
+    throw new Error('A project ZIP must contain between 1 and 101 files.');
   }
 
   const seen = new Set();
