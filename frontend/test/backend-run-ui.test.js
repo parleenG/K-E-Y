@@ -8,6 +8,7 @@ test('orchestration persists one backend run with an idempotency key',()=>{
   assert.match(app,/fetch\('\/api\/v1\/runs',\s*\{\s*method: 'POST'/);
   assert.match(app,/Idempotency-Key/);
   assert.match(app,/tasks: backendTasks/);
+  assert.match(app,/concurrency: maxConcurrency/);
   assert.doesNotMatch(app,/syncRunToBackend/);
 });
 
