@@ -5019,6 +5019,44 @@ function KEYOSApp() {
   }, [activeProjectId, authUser?.id]);
 
   useEffect(() => {
+    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    let cancelled = false;
+    const loadBuilds = async () => {
+      try {
+        const list = await fetch(`/api/v1/builds?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+        const hydrated = await Promise.all((list.builds || []).map(async (build) => {
+          const detail = await fetch(`/api/v1/builds/${encodeURIComponent(build.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+          const versions = detail.versions || [];
+          const current = versions.find((version) => version.version === build.currentVersion) || versions[0];
+          return {
+            id: build.id,
+            workspaceId,
+            projectId: activeProjectId,
+            title: build.title,
+            objective: build.objective,
+            htmlDoc: current?.htmlDoc || '',
+            language: current?.language || 'html',
+            currentVersion: build.currentVersion,
+            versions,
+            createdAt: build.createdAt,
+            updatedAt: build.updatedAt
+          };
+        }));
+        if (cancelled) return;
+        const serverIds = new Set(hydrated.map((build) => build.id));
+        setBuilds((previous) => [
+          ...hydrated,
+          ...previous.filter((build) => build.localOnly || !serverIds.has(build.id))
+        ]);
+      } catch (error) {
+        if (!cancelled) showToast(error.message || 'Unable to restore workspace builds.', 'error');
+      }
+    };
+    void loadBuilds();
+    return () => { cancelled = true; };
+  }, [backendOnline, authUser?.id, workspaceId]);
+
+  useEffect(() => {
     if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     let cancelled = false;
     let pollTimer = null;
@@ -5513,6 +5551,7 @@ Return ONLY valid JSON matching this schema:
         return {
           id: `T${idx + 1}`,
           title: t.title || `Sub-task ${idx + 1}`,
+          role: t.role || 'worker',
           description: t.description || objective,
           complexity: t.complexity || 'medium',
           requiredCapabilities: t.requiredCapabilities || ['reasoning'],
@@ -5587,7 +5626,7 @@ Return ONLY valid JSON matching this schema:
           title: String(task.title || 'Untitled task').slice(0, 200),
           instructions: [
             String(task.description || objective),
-            targetBuild && task.id === 'T2'
+            targetBuild && task.role === 'engineer'
               ? `Update the existing application "${targetBuild.title}" in place. Preserve all existing working behavior outside the requested change. Current version: ${targetBuild.currentVersion || 1}. Existing source (may be truncated if unusually large):\n${String(targetBuild.htmlDoc || '').slice(0, 40000)}\nReturn the complete updated runnable HTML artifact.`
               : ''
           ].filter(Boolean).join('\n\n').slice(0, 50000),
