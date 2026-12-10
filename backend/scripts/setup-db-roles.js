@@ -1,7 +1,7 @@
 import '../src/config/env.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -10,10 +10,20 @@ import { getDatabaseSslOptions } from '../src/db/connection-options.js';
 const { Client } = pg;
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../');
 const envPath = join(repositoryRoot, '.env');
+const temporaryPath = envPath + '.tmp';
 const migrationUrl = process.env.MIGRATION_DATABASE_URL;
+const rotateCredentials = process.argv.includes('--rotate-credentials');
 
 if (!migrationUrl) {
   throw new Error('MIGRATION_DATABASE_URL is required to provision database roles.');
+}
+
+let envContents = existsSync(envPath) ? readFileSync(envPath, 'utf8') : '';
+try {
+  accessSync(repositoryRoot, constants.W_OK);
+  if (existsSync(envPath)) accessSync(envPath, constants.W_OK);
+} catch {
+  throw new Error('The repository directory and .env file must be writable before database roles are changed.');
 }
 
 const client = new Client({
@@ -29,7 +39,7 @@ const logins = [
 ];
 
 function replaceEnvValue(contents, key, value) {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedKey = key.replace(/[.*+?^$()|[\\]\\]/g, '\\$&');
   const pattern = new RegExp('^' + escapedKey + '=.*$', 'm');
   const line = key + '=' + value;
   return pattern.test(contents)
@@ -39,15 +49,12 @@ function replaceEnvValue(contents, key, value) {
 
 async function ensureGroupRole(name) {
   const { rows } = await client.query(
-    `SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
-     FROM pg_catalog.pg_roles WHERE rolname = $1`,
+    'SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = $1',
     [name]
   );
 
   if (rows.length === 0) {
-    await client.query(
-      `CREATE ROLE ${name} NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`
-    );
+    await client.query('CREATE ROLE ' + name + ' NOLOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS');
     return;
   }
 
@@ -60,14 +67,33 @@ async function ensureGroupRole(name) {
   );
 }
 
-async function provisionLoginRole({ name, group }) {
-  const password = randomBytes(32).toString('base64url');
+function existingLoginUrl({ name, envKey }) {
+  const value = process.env[envKey];
+  assert.equal(
+    typeof value === 'string' && value.length > 0,
+    true,
+    envKey + ' is missing for an existing login role. Pass --rotate-credentials only when an intentional password rotation is required.'
+  );
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(envKey + ' must be a valid PostgreSQL connection URL.');
+  }
+  assert.equal(url.username, name, envKey + ' must authenticate as ' + name + '.');
+  assert.equal(url.password.length > 0, true, envKey + ' must contain the existing login password.');
+  return value;
+}
+
+async function provisionLoginRole({ name, group, envKey }) {
   const { rows } = await client.query(
-    'SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = $1',
+    'SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = $1',
     [name]
   );
 
+  let connectionUrl;
   if (rows.length === 0) {
+    const password = randomBytes(32).toString('base64url');
     const { rows: formatted } = await client.query(
       `SELECT format(
         'CREATE ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
@@ -76,30 +102,34 @@ async function provisionLoginRole({ name, group }) {
       [name, password]
     );
     await client.query(formatted[0].sql);
+    connectionUrl = buildConnectionUrl(migrationUrl, name, password);
   } else {
-    const { rows: existing } = await client.query(
-      `SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
-       FROM pg_catalog.pg_roles WHERE rolname = $1`,
-      [name]
-    );
-    const role = existing[0];
+    const role = rows[0];
+    assert.equal(role.rolcanlogin, true, name + ' must be a LOGIN role.');
     assert.equal(
       role.rolsuper || role.rolcreatedb || role.rolcreaterole || role.rolreplication || role.rolbypassrls,
       false,
-      name + ' has unsafe privileges; refusing to rotate its password'
+      name + ' has unsafe privileges; refusing to modify it'
     );
-    const { rows: formatted } = await client.query(
-      `SELECT format(
-        'ALTER ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
-        $1::text, $2::text
-      ) AS sql`,
-      [name, password]
-    );
-    await client.query(formatted[0].sql);
+
+    if (rotateCredentials) {
+      const password = randomBytes(32).toString('base64url');
+      const { rows: formatted } = await client.query(
+        `SELECT format(
+          'ALTER ROLE %I LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
+          $1::text, $2::text
+        ) AS sql`,
+        [name, password]
+      );
+      await client.query(formatted[0].sql);
+      connectionUrl = buildConnectionUrl(migrationUrl, name, password);
+    } else {
+      connectionUrl = existingLoginUrl({ name, envKey });
+    }
   }
 
-  await client.query(`GRANT ${group} TO ${name}`);
-  return password;
+  await client.query('GRANT ' + group + ' TO ' + name);
+  return connectionUrl;
 }
 
 function buildConnectionUrl(baseUrl, username, password) {
@@ -117,28 +147,26 @@ async function main() {
     for (const group of groups) await ensureGroupRole(group);
     const credentials = {};
     for (const login of logins) {
-      credentials[login.envKey] = buildConnectionUrl(
-        migrationUrl,
-        login.name,
-        await provisionLoginRole(login)
-      );
+      credentials[login.envKey] = await provisionLoginRole(login);
     }
-    await client.query('COMMIT');
 
-    let envContents = readFileSync(envPath, 'utf8');
     envContents = replaceEnvValue(envContents, 'MIGRATION_DATABASE_URL', migrationUrl);
     for (const [key, value] of Object.entries(credentials)) {
       envContents = replaceEnvValue(envContents, key, value);
     }
 
-    const temporaryPath = envPath + '.tmp';
     writeFileSync(temporaryPath, envContents, { mode: 0o600 });
     chmodSync(temporaryPath, 0o600);
+    await client.query('COMMIT');
+
     renameSync(temporaryPath, envPath);
     chmodSync(envPath, 0o600);
 
     process.stdout.write('SUCCESS: Restricted API and worker database roles configured.\n');
-    process.stdout.write('Migration credentials preserved. Passwords and connection strings were not displayed.\n');
+    process.stdout.write(rotateCredentials
+      ? 'Login credentials were explicitly rotated and saved to .env. Keep running services in sync.\n'
+      : 'Existing login credentials were preserved; no password rotation was performed.\n');
+    process.stdout.write('Passwords and connection strings were not displayed.\n');
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
