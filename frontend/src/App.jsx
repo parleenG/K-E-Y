@@ -1089,69 +1089,6 @@ const ModelRouter = {
   }
 };
 
-const SharedContextEngine = {
-  assembleTaskContext({ project, task, completedTasks, projectMemories, attachments }) {
-    const sections = [];
-
-    if (project?.description) {
-      sections.push(`Project Scope — ${project.name}:\n${project.description}`);
-    }
-
-    const decisions = projectMemories.filter((m) => m.category === 'decision').slice(0, 6);
-    if (decisions.length > 0) {
-      sections.push(
-        `Architectural & Project Decisions:\n` +
-          decisions.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    const upstreamDeps = (task.dependencies || [])
-      .map((depId) => completedTasks.find((t) => t.id === depId))
-      .filter(Boolean);
-    if (upstreamDeps.length > 0) {
-      sections.push(
-        `Upstream Agent Handoffs:\n` +
-          upstreamDeps
-            .map((u) => `[${u.id}] ${u.title} (${u.assignedAgentName}):\n${(u.output || '').slice(0, 2200)}`)
-            .join('\n\n')
-      );
-    }
-
-    const keywords = `${task.title} ${task.description}`
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 4);
-    const relevantDiscoveries = projectMemories
-      .filter((m) => m.category !== 'decision')
-      .filter((m) => {
-        const hay = `${m.title} ${m.summary}`.toLowerCase();
-        return keywords.some((kw) => hay.includes(kw));
-      })
-      .slice(0, 4);
-
-    if (relevantDiscoveries.length > 0) {
-      sections.push(
-        `Relevant Shared Discoveries:\n` +
-          relevantDiscoveries.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    if (attachments && attachments.length > 0) {
-      sections.push(
-        `Attached Reference Files:\n` +
-          attachments
-            .map((att) => `File: ${att.name}\n\`\`\`\n${(att.content || '').slice(0, 3000)}\n\`\`\``)
-            .join('\n\n')
-      );
-    }
-
-    return sections.length > 0
-      ? sections.join('\n\n')
-      : 'No prior dependencies or stored project memory entries matched this task.';
-  }
-};
-
-
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
