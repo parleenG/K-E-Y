@@ -4989,7 +4989,7 @@ function KEYOSApp() {
       localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
       localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
       localStorage.setItem('key_memories_v1', JSON.stringify(memories.slice(0, 100)));
-      localStorage.setItem('key_builds_v1', JSON.stringify(builds.slice(0, 40)));
+      localStorage.setItem('key_builds_v1', JSON.stringify(builds.filter((build) => build.localOnly).slice(0, 40)));
     } catch {
       // ignore storage quota errors
     }
@@ -5055,7 +5055,7 @@ function KEYOSApp() {
         const hydrated = await Promise.all((list.builds || []).map(async (build) => {
           const detail = await fetch(`/api/v1/builds/${encodeURIComponent(build.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
           const versions = detail.versions || [];
-          const current = versions.find((version) => version.version === build.currentVersion) || versions[0];
+          const current = detail.currentVersion || null;
           return {
             id: build.id,
             workspaceId,
