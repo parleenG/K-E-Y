@@ -5267,9 +5267,15 @@ function KEYOSApp() {
     };
 
     try {
+      if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+        throw new Error('Sign in to a KEY workspace before starting a server-executed run.');
+      }
+      const serverProviders = providers.filter((provider) =>
+        provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
+      );
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = ModelRouter.selectRoute({
-        providers,
+        providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
         routingStrategy
@@ -5382,12 +5388,6 @@ Return ONLY valid JSON matching this schema:
         detail: hydratedTasks.map((t) => `${t.id}: ${t.title}`).join(' · ')
       });
 
-      const serverProviders = providers.filter((provider) =>
-        provider.enabled &&
-        provider.serverConnectionId &&
-        provider.workspaceId === workspaceId &&
-        provider.status === 'connected'
-      );
       const routedTasks = hydratedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
         const route = ModelRouter.selectRoute({
