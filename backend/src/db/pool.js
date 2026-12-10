@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { getDatabaseSslOptions } from './connection-options.js';
 const { Pool } = pg;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let defaultPool;
@@ -16,7 +17,7 @@ function getDefaultPool() {
   if (process.env.NODE_ENV === 'production' && process.env.DATABASE_SSL !== 'true') throw new DatabaseConfigurationError('DATABASE_SSL=true is required in production.');
   if (!defaultPool) defaultPool = new Pool({
     connectionString:process.env.DATABASE_URL,
-    ssl:process.env.DATABASE_SSL==='true'?{rejectUnauthorized:true}:undefined,
+    ssl:getDatabaseSslOptions(),
     max:Number(process.env.DATABASE_POOL_MAX||10), idleTimeoutMillis:30000,
     connectionTimeoutMillis:5000, application_name:'key-api'
   });
