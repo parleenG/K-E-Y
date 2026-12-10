@@ -3700,6 +3700,29 @@ function MyBuildsWorkspace({
 // ============================================================================
 
 function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
+  useEffect(() => {
+    if (!authUser?.id || !workspaceId) return undefined;
+    let cancelled = false;
+    fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+      .then(readProviderApiResponse)
+      .then((data) => {
+        if (cancelled) return;
+        setProviders((previous) => {
+          const serverIds = new Set(data.connections.map((connection) => connection.id));
+          const retained = previous.filter((provider) =>
+            !provider.serverConnectionId || serverIds.has(provider.serverConnectionId)
+          );
+          return data.connections.reduce(
+            (next, connection) => upsertServerProvider(next, connection), retained
+          );
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+      });
+    return () => { cancelled = true; };
+  }, [authUser?.id, workspaceId, setProviders, showToast]);
+
   const catalogList = useMemo(() => Object.values(PROVIDER_TEMPLATES), []);
   const [selectedTypeId, setSelectedTypeId] = useState('openai');
   const [search, setSearch] = useState('');

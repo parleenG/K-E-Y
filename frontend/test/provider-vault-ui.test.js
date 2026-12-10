@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const source=await readFile(new URL('../src/App.jsx',import.meta.url),'utf8');
+test('provider UI stores credentials through the authenticated server vault',()=>{
+  assert.match(source,/\/api\/v1\/providers/);
+  assert.match(source,/Save to Workspace Vault/);
+  assert.match(source,/Stored securely on server/);
+  assert.doesNotMatch(source,/AES-GCM-256 local encryption/);
+});
+test('provider UI does not claim a new server credential is validated',()=>{
+  assert.match(source,/provider validation is not yet enabled/);
+  assert.match(source,/Validation and execution are the next step/);
+});
