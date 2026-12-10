@@ -9,6 +9,8 @@ test('provider UI stores credentials through the authenticated server vault',()=
   assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider.serverConnectionId\)\}\/chat/);
   assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider.serverConnectionId\)\}\/validate/);
   assert.doesNotMatch(source,/AES-GCM-256 local encryption/);
+  assert.doesNotMatch(source,/VaultCrypto/);
+  assert.doesNotMatch(source,/x-byok-key/);
 });
 test('provider UI validates credentials before marking them connected',()=>{
   assert.match(source,/ProviderAdapter\.testConnection/);

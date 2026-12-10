@@ -3267,6 +3267,19 @@ function MyBuildsWorkspace({
 
 function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
   useEffect(() => {
+    if (providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId)) {
+      const alreadyNotified = localStorage.getItem('key_legacy_provider_cleanup_v1');
+      if (!alreadyNotified) {
+        localStorage.removeItem('key_vault_master_jwk_v1');
+        localStorage.setItem('key_legacy_provider_cleanup_v1', '1');
+        showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      }
+      setProviders((previous) => previous.map((provider) =>
+        provider.encryptedKey && !provider.serverConnectionId
+          ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+          : provider
+      ));
+    }
     if (!authUser?.id || !workspaceId) return undefined;
     let cancelled = false;
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
@@ -3287,7 +3300,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
       });
     return () => { cancelled = true; };
-  }, [authUser?.id, workspaceId, setProviders, showToast]);
+  }, [authUser?.id, workspaceId, providers, setProviders, showToast]);
 
   const catalogList = useMemo(() => Object.values(PROVIDER_TEMPLATES), []);
   const [selectedTypeId, setSelectedTypeId] = useState('openai');
@@ -3895,6 +3908,19 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const [probing, setProbing] = useState(false);
 
   useEffect(() => {
+    if (providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId)) {
+      const alreadyNotified = localStorage.getItem('key_legacy_provider_cleanup_v1');
+      if (!alreadyNotified) {
+        localStorage.removeItem('key_vault_master_jwk_v1');
+        localStorage.setItem('key_legacy_provider_cleanup_v1', '1');
+        showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      }
+      setProviders((previous) => previous.map((provider) =>
+        provider.encryptedKey && !provider.serverConnectionId
+          ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+          : provider
+      ));
+    }
     if (!isOpen || !authUser || !workspaceId) return undefined;
     let cancelled = false;
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
@@ -3909,7 +3935,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
       });
     return () => { cancelled = true; };
-  }, [isOpen, authUser?.id, workspaceId, setProviders, showToast]);
+  }, [isOpen, authUser?.id, workspaceId, providers, setProviders, showToast]);
 
   if (!isOpen) return null;
 
