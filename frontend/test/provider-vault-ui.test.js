@@ -6,6 +6,8 @@ test('provider UI stores credentials through the authenticated server vault',()=
   assert.match(source,/\/api\/v1\/providers/);
   assert.match(source,/Save to Workspace Vault/);
   assert.match(source,/Stored securely on server/);
+  assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider.serverConnectionId\)\}\/chat/);
+  assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider.serverConnectionId\)\}\/validate/);
   assert.doesNotMatch(source,/AES-GCM-256 local encryption/);
 });
 test('provider UI does not claim a new server credential is validated',()=>{
