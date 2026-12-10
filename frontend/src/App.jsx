@@ -4967,7 +4967,10 @@ function KEYOSApp() {
   const [builds, setBuilds] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('key_builds_v1') || 'null');
-      return Array.isArray(saved) ? saved : [];
+      return Array.isArray(saved) ? saved.map((build) => ({
+        ...build,
+        localOnly: build.localOnly || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(build.id || '')
+      })) : [];
     } catch {
       return [];
     }
@@ -6349,7 +6352,44 @@ Return ONLY valid JSON matching this schema:
                     showToast('Build removed from My Builds.', 'info');
                   }}
                   onGoToOrchestrator={() => { setBuildUpdateTargetId(null); setActiveTab('orchestrator'); }}
-                  onUpdateBuild={(id) => { setBuildUpdateTargetId(id); setActiveTab('orchestrator'); }}
+                  onUpdateBuild={async (id) => {
+                    let build = builds.find((item) => item.id === id);
+                    if (!build) return;
+                    if (build.localOnly) {
+                      try {
+                        const saved = await fetch('/api/v1/builds', {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            workspaceId,
+                            title: build.title,
+                            objective: build.objective || 'Imported local build',
+                            language: build.language || 'html',
+                            htmlDoc: build.htmlDoc,
+                            sourceFiles: []
+                          })
+                        }).then(readProviderApiResponse);
+                        const migrated = {
+                          ...build,
+                          id: saved.build.id,
+                          workspaceId,
+                          localOnly: false,
+                          currentVersion: saved.build.currentVersion,
+                          updatedAt: saved.build.updatedAt,
+                          versions: [saved.version]
+                        };
+                        setBuilds((previous) => previous.map((item) => item.id === id ? migrated : item));
+                        build = migrated;
+                      } catch (error) {
+                        showToast(error.message || 'Unable to move this local build into workspace storage.', 'error');
+                        return;
+                      }
+                    }
+                    setBuildUpdateTargetId(build.id);
+                    setSelectedBuildId(build.id);
+                    setActiveTab('orchestrator');
+                  }}
                   onRestoreVersion={async (id, version) => {
                     const build = builds.find((item) => item.id === id);
                     if (!build || build.localOnly) {
