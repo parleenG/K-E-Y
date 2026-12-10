@@ -49,6 +49,6 @@ Scale by running multiple worker instances. Each run stores its requested concur
 - Do not start the worker inside the HTTP API process.
 - Keep the worker login, API runtime login, and migration identity separate.
 - Keep the vault master key in a secret manager; never commit it or print it in logs.
-- The worker records actual provider output and usage when the provider reports it. A downstream task receives the completed outputs of its declared DAG dependencies as structured context; unrelated tasks are not injected. Dependency context is capped at roughly 10k tokens, and oversized context fails explicitly rather than silently truncating evidence.
-- A completed run is explicitly marked `verified: false` / `verificationStatus: not_run`. A later verification stage must perform real checks before changing that state.
+- The worker records actual provider output and usage when the provider reports it. Before a run is marked completed, a deterministic integrity stage checks that tasks exist, every task completed with non-empty output, and every declared dependency completed. A downstream task receives the completed outputs of its declared DAG dependencies as structured context; unrelated tasks are not injected. Dependency context is capped at roughly 10k tokens, and oversized context fails explicitly rather than silently truncating evidence.
+- Passing integrity checks sets `verificationStatus: execution_checks_passed`, but keeps `verified: false` and `contentAccuracyVerified: false`. These checks prove execution integrity only; they do not prove factual correctness. The evidence and check results are persisted as run data and lifecycle events.
 - Monitor queue age, expired leases, provider errors, worker restarts, and task retry counts.
