@@ -1053,7 +1053,7 @@ const ProviderAdapter = {
         body: JSON.stringify({ workspaceId: provider.workspaceId })
       });
       const data = await readProviderApiResponse(response);
-      return { ok: true, latencyMs: data.latencyMs || 0 };
+      return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
     }
     const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
     const tpl = PROVIDER_TEMPLATES[provider.typeId];
@@ -3834,41 +3834,40 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       let response;
       if (connectedProvider?.serverConnectionId && !apiKey) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/enable`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId })
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId })
         });
       } else if (connectedProvider?.serverConnectionId) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/reconnect`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId, apiKey })
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, apiKey })
         });
       } else {
         response = await fetch('/api/v1/providers', {
-          method: 'POST',
-          credentials: 'include',
+          method: 'POST', credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId,
-            provider: selectedTemplate.id,
-            displayName: selectedTemplate.name,
-            apiKey,
-            organizationId: orgIdInput.trim() || null
+            workspaceId, provider: selectedTemplate.id, displayName: selectedTemplate.name,
+            apiKey, organizationId: orgIdInput.trim() || null
           })
         });
       }
-      const data = await readProviderApiResponse(response);
-      setProviders((previous) => upsertServerProvider(previous, data.connection));
+      const saved = await readProviderApiResponse(response);
       setApiKeyInput('');
-      emitEvent?.({
-        type: 'provider_credential_saved',
-        title: `${selectedTemplate.name} credential stored securely`,
-        detail: 'Encrypted in the workspace vault; provider validation is not yet enabled.'
-      });
-      showToast(`${selectedTemplate.name} saved securely. Validation and execution are the next step.`, 'success');
+      try {
+        const probe = await ProviderAdapter.testConnection(mapServerProvider(saved.connection, connectedProvider));
+        const connection = probe.connection || saved.connection;
+        setProviders((previous) => upsertServerProvider(previous, connection));
+        emitEvent?.({
+          type: 'provider_verified',
+          title: `${selectedTemplate.name} validated and activated`,
+          detail: `Provider model endpoint responded in ${probe.latencyMs}ms.`
+        });
+        showToast(`${selectedTemplate.name} validated and activated.`, 'success');
+      } catch (validationError) {
+        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+      }
     } catch (err) {
       showToast(err.message || 'Unable to save provider credential.', 'error');
     } finally {
@@ -3877,10 +3876,6 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   };
 
   const handleDiscoverModels = async () => {
-    if (connectedProvider?.serverConnectionId) {
-      showToast('Server-side model discovery is not implemented yet. Your credential remains encrypted in the vault.', 'info');
-      return;
-    }
     if (!connectedProvider) {
       showToast('Connect and verify this provider first to discover live models.', 'info');
       return;
@@ -4418,11 +4413,15 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     setProbing(true);
     try {
       let response;
-      if (existing?.serverConnectionId) {
+      if (existing?.serverConnectionId && !keyInput.trim()) {
+        response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/enable`, {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId })
+        });
+      } else if (existing?.serverConnectionId) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/reconnect`, {
           method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId, apiKey: keyInput.trim() })
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, apiKey: keyInput.trim() })
         });
       } else {
         response = await fetch('/api/v1/providers', {
@@ -4431,10 +4430,16 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
           body: JSON.stringify({ workspaceId, provider: activeTpl.id, displayName: activeTpl.name, apiKey: keyInput.trim() })
         });
       }
-      const data = await readProviderApiResponse(response);
-      setProviders((previous) => upsertServerProvider(previous, data.connection));
+      const saved = await readProviderApiResponse(response);
       setKeyInput('');
-      showToast(`${activeTpl.name} credential stored securely. Validation is not yet available.`, 'success');
+      try {
+        const probe = await ProviderAdapter.testConnection(mapServerProvider(saved.connection, existing));
+        setProviders((previous) => upsertServerProvider(previous, probe.connection || saved.connection));
+        showToast(`${activeTpl.name} validated and activated.`, 'success');
+      } catch (validationError) {
+        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+      }
     } catch (err) {
       showToast(err.message || 'Unable to store provider credential.', 'error');
     } finally {
