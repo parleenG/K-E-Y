@@ -116,6 +116,32 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(fenced.rows[0].result,null);
     assert.equal(fenced.rows[0].lease_token,replacementToken);
 
+    // A live worker renews its lease while provider execution is still running.
+    const heartbeatRunId=randomUUID(),heartbeatTaskId=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[heartbeatRunId,workspaceId,userId,'Lease heartbeat test',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'heartbeat','Heartbeat task','ready')",[heartbeatTaskId,workspaceId,heartbeatRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,heartbeatRunId,userId]);
+    const heartbeatWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      leaseDurationMs:200,
+      heartbeatIntervalMs:40,
+      executeTask:async()=>{
+        await new Promise(resolve=>setTimeout(resolve,250));
+        const lease=await admin.query(
+          "SELECT lease_until>now()+interval '100 milliseconds' AS renewed FROM run_tasks WHERE workspace_id=$1 AND id=$2",
+          [workspaceId,heartbeatTaskId]
+        );
+        assert.equal(lease.rows[0].renewed,true);
+        return {text:'Lease remained active during long execution.'};
+      }
+    });
+    assert.equal(await heartbeatWorker.processCandidate({userId,workspaceId,runId:heartbeatRunId}),true);
+    const heartbeatResult=await admin.query('SELECT status,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,heartbeatTaskId]);
+    assert.equal(heartbeatResult.rows[0].status,'completed');
+    assert.equal(heartbeatResult.rows[0].lease_token,null);
+
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
       {code:'WORKSPACE_ACCESS_DENIED'}
