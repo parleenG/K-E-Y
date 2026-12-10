@@ -119,7 +119,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         const found=await db.query('SELECT id,provider_connection_id,status FROM agents WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,agentIds]);
         for(const row of found.rows) agents.set(row.id,row);
         if(agents.size!==agentIds.length) throw apiError(400,'INVALID_AGENT','One or more assigned agents do not belong to this workspace.');
-        if(found.rows.some((row)=>row.status==='disabled')) throw apiError(409,'AGENT_DISABLED','A selected agent is disabled.');
+        if(found.rows.some((row)=>row.status==='disabled'||row.status==='paused')) throw apiError(409,'AGENT_UNAVAILABLE','A selected agent is paused or disabled.');
       }
       const providerIds=[...new Set(tasks.map((task)=>task.providerConnectionId||agents.get(task.assignedAgentId)?.provider_connection_id).filter(Boolean))];
       if(providerIds.length) {
@@ -172,7 +172,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       const run=await db.query('SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
       if(!run.rowCount) return null;
       const tasks=await db.query(
-        'SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL),\'[]\') AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC',
+        "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",
         [workspaceId,req.params.id]
       );
       return {run:run.rows[0],tasks:tasks.rows};
