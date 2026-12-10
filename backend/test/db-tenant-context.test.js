@@ -97,7 +97,7 @@ test('workspace transaction context enforces membership and PostgreSQL row-level
     }
   } finally {
     if (runtime) await runtime.end();
-    await admin.query('DELETE FROM workspaces WHERE id = ANY($1::uuid[])', [[workspaceA,workspaceB]]);
+    await admin.query('DELETE FROM projects WHERE workspace_id = ANY($1::uuid[])', [[workspaceA,workspaceB]]);\n    await admin.query('DELETE FROM workspaces WHERE id = ANY($1::uuid[])', [[workspaceA,workspaceB]]);
     await admin.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[userA,userB]]);
     await admin.end();
   }
