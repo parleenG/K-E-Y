@@ -23,6 +23,7 @@ test('builds and substantial engineering or research requests use orchestration'
     'Implement authentication in my app.',
     'Debug this production error and identify the root cause.',
     'Research this topic in depth.',
+    'Research this topic thoroughly.',
     'Design a system architecture for a global SaaS platform.',
     'Create a comprehensive project roadmap.'
   ]) assert.equal(shouldUseDirectResponse(prompt, isBuildIntent), false, prompt);
