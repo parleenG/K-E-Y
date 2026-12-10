@@ -5115,10 +5115,9 @@ function KEYOSApp() {
       if (cancelled) return;
       const serverRuns = Array.isArray(data.runs) ? data.runs : [];
       const hydrated = await Promise.all(serverRuns.map(async (summary) => {
-        let taskRows = Array.isArray(summary.result?.tasks) ? summary.result.tasks : [];
+        let taskRows = [];
         let currentSummary = summary;
-        if (summary.status !== 'completed') {
-          try {
+        try {
             const detailResponse = await fetch(
               `/api/v1/runs/${encodeURIComponent(summary.id)}?workspaceId=${encodeURIComponent(workspaceId)}`,
               { credentials: 'include' }
@@ -5126,9 +5125,8 @@ function KEYOSApp() {
             const detail = await readProviderApiResponse(detailResponse);
             currentSummary = detail.run;
             taskRows = detail.tasks || [];
-          } catch {
-            // The run summary still provides a useful history entry.
-          }
+        } catch {
+          // The run summary still provides a useful history entry.
         }
         return mapRun(currentSummary, taskRows);
       }));
