@@ -5433,6 +5433,7 @@ Return ONLY valid JSON matching this schema:
           projectId: null,
           objective,
           idempotencyKey: `key-${runId}`,
+          concurrency: maxConcurrency,
           tasks: backendTasks
         })
       });
