@@ -1,23 +1,33 @@
 # KEY
 
-KEY is the independent next-generation codebase for the RavenX OS product vision.
+KEY is an independent, globally oriented AI multi-agent orchestration workspace built around the RavenX OS product vision.
 
-## Repository boundaries
+## Repository boundary
+This is the standalone KEY codebase. It is not the original RavenX repository. Keep source, credentials, environments, deployments, and Git history separate.
 
-- This repository is separate from the original `parleenG/ravenx-os` repository.
-- Do not copy changes back into the original RavenX repository.
-- Keep KEY's backend, frontend, environment configuration, secrets, and development history independent.
+## Current status
+The Gemini-generated frontend source snapshot is preserved at `source/gemini-frontend-source.txt` and wired as the initial React application at `frontend/src/App.jsx`. This is a reconstructed development foundation, not a production-ready service.
 
-## Current source baseline
+Included: Vite + React frontend, Express API foundation, npm workspaces, environment examples, and API/security audit notes.
 
-The `source/gemini-frontend-source.txt` file contains the Gemini-generated frontend source snapshot supplied for this project. It is preserved as a source artifact, not yet represented as a complete runnable frontend application.
+Not yet production-ready: authentication, multi-tenant authorization, database/migrations, secure provider vault, provider adapters, orchestration engine, queues, event streaming, billing, email, object storage, observability, backups, deployment automation.
 
-The supplied material currently does not include a verified package manifest, complete frontend directory, or backend implementation. These must be added and tested as separate work.
+## Requirements
+Node.js 20.19+ or 22.12+, npm 10+.
 
-## Development principles
+## Run locally
+```bash
+npm install
+npm run dev
+```
+Frontend: http://localhost:5173
+API: http://127.0.0.1:4000/api/v1/health
 
-- Preserve existing product functionality while integrating.
-- Never commit API keys, credentials, private keys, or populated environment files.
-- Use environment variable examples with placeholders only.
-- Verify API contracts between frontend and backend.
-- Prefer small, testable changes and document incomplete or unverified behavior.
+```bash
+npm run build
+npm run lint
+npm test
+```
+
+## Security rules
+Never commit secrets or populated `.env` files. Browser storage is user-controlled and is not a secure multi-user database or production credential vault. Enforce tenant authorization on the server. Never log provider secrets or fabricate telemetry. KEY must remain separate from the original RavenX repository.
