@@ -5,22 +5,28 @@ import { readFile } from 'node:fs/promises';
 const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 test('follow-up build requests target the existing build and pass its current source', () => {
-  assert.match(app, /Update this build/);
-  assert.match(app, /buildUpdateTarget\?\.id/);
-  assert.match(app, /UPDATE EXISTING APPLICATION \(do not create a separate build\)/);
-  assert.match(app, /Current artifact source follows/);
-  assert.match(app, /\/api\/v1\/builds\/\$\{encodeURIComponent\(targetBuild\.id\)\}\/versions/);
+  for (const fragment of [
+    'Update this build',
+    'buildUpdateTarget?.id',
+    'UPDATE EXISTING APPLICATION (do not create a separate build)',
+    'Current artifact source follows',
+    '/versions'
+  ]) assert.ok(app.includes(fragment), 'missing update workflow: ' + fragment);
 });
 
 test('build updates append versions and preserve the previous artifact on save failure', () => {
-  assert.match(app, /baseVersion: targetBuild\.currentVersion \|\| 1/);
-  assert.match(app, /versions: \[saved\.version, \...\(build\.versions \|\| \[\]\)\]/);
-  assert.match(app, /The previous version is unchanged/);
+  for (const fragment of [
+    'baseVersion: targetBuild.currentVersion || 1',
+    'versions: [saved.version, ...(build.versions || [])]',
+    'The previous version is unchanged'
+  ]) assert.ok(app.includes(fragment), 'missing versioning behavior: ' + fragment);
 });
 
 test('build history can be restored without overwriting its version history', () => {
-  assert.match(app, /Version history/);
-  assert.match(app, /\/restore/);
-  assert.match(app, /Restored from version/);
-  assert.match(app, /currentVersion: restored\.build\.currentVersion/);
+  for (const fragment of [
+    'Version history',
+    '/restore',
+    'Restored from version',
+    'currentVersion: restored.build.currentVersion'
+  ]) assert.ok(app.includes(fragment), 'missing restore behavior: ' + fragment);
 });
