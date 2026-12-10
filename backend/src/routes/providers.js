@@ -78,7 +78,7 @@ export function createProviderRouter({
     return res.json({connections:rows.map(safeConnection)});
   }));
 
-  router.post('/',authenticate,asyncRoute(async(req,res)=>{
+  router.post('/',authenticate,credentialLimiter,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId,provider,displayName,apiKey,organizationId}=req.body||{};
@@ -107,7 +107,7 @@ export function createProviderRouter({
     return res.status(201).json({connection:safeConnection(row)});
   }));
 
-  router.post('/:id/reconnect',authenticate,asyncRoute(async(req,res)=>{
+  router.post('/:id/reconnect',authenticate,credentialLimiter,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId,apiKey}=req.body||{};validateWorkspace(workspaceId);
@@ -195,6 +195,7 @@ export function createProviderRouter({
   }));
 
 
+  const credentialLimiter=rateLimit({windowMs:60000,limit:8,standardHeaders:'draft-7',legacyHeaders:false});
   const validateLimiter=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false});
   const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false});
 
@@ -354,6 +355,7 @@ export function createProviderRouter({
     if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
     try {
       const models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
+      res.setHeader('Cache-Control','no-store');
       return res.json({models});
     } catch { throw upstreamError(); }
   }));
