@@ -7,6 +7,7 @@ function startServer(port, nodeEnv = 'test') {
     cwd: new URL('..', import.meta.url),
     env: {
       ...process.env,
+      DATABASE_URL: '',
       NODE_ENV: nodeEnv,
       API_HOST: '127.0.0.1',
       API_PORT: String(port)
