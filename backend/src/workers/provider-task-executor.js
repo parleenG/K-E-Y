@@ -1,0 +1,121 @@
+import { withWorkspaceTransaction } from '../db/pool.js';
+import { getEnvironmentVault } from '../security/provider-vault.js';
+
+const PROVIDER_ENDPOINTS = Object.freeze({
+  openai:'https://api.openai.com/v1',
+  anthropic:'https://api.anthropic.com/v1',
+  gemini:'https://generativelanguage.googleapis.com/v1beta',
+  deepseek:'https://api.deepseek.com/v1',
+  groq:'https://api.groq.com/openai/v1',
+  mistral:'https://api.mistral.ai/v1',
+  openrouter:'https://openrouter.ai/api/v1'
+});
+const MAX_RESPONSE_BYTES=1024*1024;
+
+function providerError(code='PROVIDER_UPSTREAM_ERROR') {
+  const error=new Error('The configured AI provider could not complete this task.');
+  error.code=code;
+  return error;
+}
+function headersFor(provider,secret) {
+  if(provider==='gemini') return {'Content-Type':'application/json','x-goog-api-key':secret};
+  if(provider==='anthropic') return {'Content-Type':'application/json','x-api-key':secret,'anthropic-version':'2023-06-01'};
+  return {'Content-Type':'application/json',Authorization:'Bearer '+secret};
+}
+async function readJson(response) {
+  const length=Number(response.headers.get('content-length')||0);
+  if(length>MAX_RESPONSE_BYTES) throw providerError();
+  const raw=await response.text();
+  if(raw.length>MAX_RESPONSE_BYTES) throw providerError();
+  try { return JSON.parse(raw); } catch { throw providerError(); }
+}
+function extractText(provider,data) {
+  if(provider==='gemini') return (data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('');
+  if(provider==='anthropic') return (data.content||[]).map(part=>part.text||'').join('');
+  const content=data.choices?.[0]?.message?.content;
+  return typeof content==='string'?content:Array.isArray(content)?content.map(part=>part.text||'').join(''):'';
+}
+function tokenUsage(provider,data) {
+  if(provider==='gemini') return {inputTokens:data.usageMetadata?.promptTokenCount??null,outputTokens:data.usageMetadata?.candidatesTokenCount??null};
+  if(provider==='anthropic') return {inputTokens:data.usage?.input_tokens??null,outputTokens:data.usage?.output_tokens??null};
+  return {inputTokens:data.usage?.prompt_tokens??null,outputTokens:data.usage?.completion_tokens??null};
+}
+
+export function createProviderTaskExecutor({
+  databaseContext={withWorkspaceTransaction},
+  vaultProvider=getEnvironmentVault,
+  fetchImpl=fetch,
+  timeoutMs=60000
+}={}) {
+  return async function executeProviderTask({userId,workspaceId,task}) {
+    if(!task?.providerConnectionId) {
+      const error=new Error('Task has no assigned provider connection.');
+      error.code='PROVIDER_NOT_ASSIGNED';throw error;
+    }
+    const modelId=task.input?.modelId;
+    if(typeof modelId!=='string'||!modelId.trim()||modelId.length>200) {
+      const error=new Error('Task has no valid assigned model.');
+      error.code='MODEL_NOT_ASSIGNED';throw error;
+    }
+    const credential=await databaseContext.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query(
+        "SELECT id,workspace_id,provider,base_url,status,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
+        [workspaceId,task.providerConnectionId]
+      );
+      const row=result.rows[0];
+      if(!row||row.status!=='connected') {
+        const error=new Error('Assigned provider connection is unavailable.');
+        error.code='PROVIDER_NOT_VALIDATED';throw error;
+      }
+      if(PROVIDER_ENDPOINTS[row.provider]!==row.base_url) {
+        const error=new Error('Provider endpoint is not on the supported allowlist.');
+        error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
+      }
+      const secret=vaultProvider().decrypt({
+        secretCiphertext:row.secret_ciphertext,
+        secretNonce:row.secret_nonce,
+        wrappedDataKey:row.wrapped_data_key,
+        encryptionKeyVersion:row.encryption_key_version
+      },{workspaceId:row.workspace_id,connectionId:row.id,provider:row.provider});
+      return {provider:row.provider,baseUrl:row.base_url,secret};
+    });
+    const provider=credential.provider;
+    const userPrompt='Task: '+task.title+'\n\nTask input (JSON):\n'+JSON.stringify(task.input||{});
+    if(userPrompt.length>100000||String(task.instructions||'').length>50000) {
+      const error=new Error('Task prompt exceeds the execution limit.');
+      error.code='TASK_INPUT_TOO_LARGE';throw error;
+    }
+    const headers=headersFor(provider,credential.secret);
+    const model= modelId.trim();
+    let url,body;
+    if(provider==='gemini') {
+      url=credential.baseUrl+'/models/'+encodeURIComponent(model)+':generateContent';
+      body={contents:[{role:'user',parts:[{text:userPrompt}]}],...(task.instructions?{systemInstruction:{parts:[{text:task.instructions}]}}:{}),generationConfig:{maxOutputTokens:4096}};
+    } else if(provider==='anthropic') {
+      url=credential.baseUrl+'/messages';
+      body={model,max_tokens:4096,messages:[{role:'user',content:userPrompt}],...(task.instructions?{system:task.instructions}:{})};
+    } else {
+      url=credential.baseUrl+'/chat/completions';
+      body={model,max_tokens:4096,messages:[...(task.instructions?[{role:'system',content:task.instructions}]:[]),{role:'user',content:userPrompt}]};
+    }
+    const startedAt=Date.now();
+    let response,data;
+    try {
+      response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+      if(response.status===429) throw providerError('PROVIDER_RATE_LIMITED');
+      if(response.status>=500) throw providerError('PROVIDER_UPSTREAM_ERROR');
+      if(!response.ok) {
+        const error=new Error('Provider rejected the task request. Check the selected model and provider settings.');
+        error.code='PROVIDER_REQUEST_REJECTED';throw error;
+      }
+      data=await readJson(response);
+    } catch(error) {
+      if(error?.code) throw error;
+      if(error?.name==='TimeoutError'||error?.name==='AbortError') throw providerError('PROVIDER_TIMEOUT');
+      throw providerError('PROVIDER_UPSTREAM_ERROR');
+    }
+    const text=extractText(provider,data);
+    if(typeof text!=='string'||!text.trim()) throw providerError();
+    return {provider,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt};
+  };
+}
