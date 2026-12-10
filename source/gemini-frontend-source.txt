@@ -1,0 +1,6410 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import {
+  Command,
+  Folder,
+  Bot,
+  Server,
+  Database,
+  Activity,
+  TrendingUp,
+  Network,
+  Settings,
+  Plus,
+  Send,
+  Paperclip,
+  X,
+  Check,
+  AlertCircle,
+  Shield,
+  ShieldCheck,
+  Key,
+  Search,
+  ChevronRight,
+  ChevronDown,
+  ChevronLeft,
+  Sliders,
+  Sparkles,
+  Copy,
+  Trash2,
+  RefreshCw,
+  FileText,
+  Menu,
+  MessageSquare,
+  MessageSquarePlus,
+  History,
+  ArrowUpRight,
+  UserCheck,
+  Lock,
+  LogOut,
+  Box,
+  Play,
+  Code2,
+  Eye,
+  Download,
+  Smartphone,
+  Tablet,
+  Monitor,
+  Info,
+  Square,
+  Scale,
+  CreditCard,
+  Users
+} from 'lucide-react';
+
+// ============================================================================
+// 1. ERROR BOUNDARY
+// ============================================================================
+
+class RavenXErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'An unexpected UI runtime error occurred.'
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('[RavenXErrorBoundary]', error, info?.componentStack);
+  }
+
+  handleResetStorage = () => {
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('ravenx_'))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
+    this.setState({ hasError: false, errorMessage: '' });
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex items-center gap-3 text-rose-600">
+              <AlertCircle className="w-6 h-6 shrink-0" />
+              <h1 className="text-base font-semibold text-slate-900">RavenX OS Recovery Mode</h1>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              A workspace component encountered an unexpected exception. Your encrypted Vault keys remain safe.
+            </p>
+            <div className="p-3 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-700 break-words">
+              {this.state.errorMessage}
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+                className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+              >
+                Retry Render
+              </button>
+              <button
+                type="button"
+                onClick={this.handleResetStorage}
+                className="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium"
+              >
+                Reset Local Snapshot
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ============================================================================
+// 2. BYOK WEB CRYPTO VAULT (AES-GCM-256 CLIENT-SIDE ENCRYPTION)
+// ============================================================================
+
+const VaultCrypto = {
+  STORAGE_KEY: 'ravenx_vault_master_jwk_v1',
+
+  async getMasterKey() {
+    if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
+    try {
+      const saved = localStorage.getItem(this.STORAGE_KEY);
+      if (saved) {
+        return await window.crypto.subtle.importKey(
+          'jwk',
+          JSON.parse(saved),
+          { name: 'AES-GCM', length: 256 },
+          true,
+          ['encrypt', 'decrypt']
+        );
+      }
+      const key = await window.crypto.subtle.generateKey(
+        { name: 'AES-GCM', length: 256 },
+        true,
+        ['encrypt', 'decrypt']
+      );
+      const exported = await window.crypto.subtle.exportKey('jwk', key);
+      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(exported));
+      return key;
+    } catch {
+      return null;
+    }
+  },
+
+  async encryptSecret(plainText) {
+    if (!plainText) return null;
+    const key = await this.getMasterKey();
+    if (!key) {
+      return { alg: 'obfuscated-fallback', data: btoa(unescape(encodeURIComponent(plainText))) };
+    }
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const encoded = new TextEncoder().encode(plainText);
+    const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+    return {
+      alg: 'AES-GCM-256',
+      iv: Array.from(iv),
+      cipher: Array.from(new Uint8Array(cipherBuf))
+    };
+  },
+
+  async decryptSecret(payload) {
+    if (!payload) return '';
+    if (typeof payload === 'string') return payload;
+    if (payload.alg === 'obfuscated-fallback') {
+      try {
+        return decodeURIComponent(escape(atob(payload.data)));
+      } catch {
+        return '';
+      }
+    }
+    try {
+      const key = await this.getMasterKey();
+      if (!key) return '';
+      const iv = new Uint8Array(payload.iv);
+      const cipher = new Uint8Array(payload.cipher);
+      const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+      return new TextDecoder().decode(plainBuf);
+    } catch {
+      return '';
+    }
+  },
+
+  maskSecret(secret) {
+    if (!secret || secret.length < 8) return '••••••••';
+    return `${secret.slice(0, 4)}••••${secret.slice(-4)}`;
+  }
+};
+
+// ============================================================================
+// 3. PROVIDER & INTEGRATION CATALOG + DEFAULT STATE SEEDS
+// ============================================================================
+
+const PROVIDER_TEMPLATES = {
+  gemini: {
+    id: 'gemini',
+    name: 'Google Gemini',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'gemini-generate',
+    docsUrl: 'https://ai.google.dev/gemini-api/docs',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: true,
+    description: 'Multimodal reasoning & fast orchestration models. Supports platform runtime key or BYOK.',
+    models: [
+      {
+        id: 'gemini-3-flash-preview',
+        name: 'Gemini 3 Flash Preview',
+        tier: 'balanced',
+        capabilities: ['planning', 'reasoning', 'coding', 'synthesis', 'verification', 'analysis'],
+        contextWindow: 1048576,
+        inputCostPer1M: 0.10,
+        outputCostPer1M: 0.40
+      },
+      {
+        id: 'gemini-2.5-pro',
+        name: 'Gemini 2.5 Pro',
+        tier: 'frontier',
+        capabilities: ['architecture', 'reasoning', 'coding', 'verification', 'synthesis'],
+        contextWindow: 2097152,
+        inputCostPer1M: 1.25,
+        outputCostPer1M: 5.00
+      },
+      {
+        id: 'gemini-2.5-flash-lite',
+        name: 'Gemini 2.5 Flash-Lite',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'summarization', 'extraction'],
+        contextWindow: 1048576,
+        inputCostPer1M: 0.05,
+        outputCostPer1M: 0.20
+      }
+    ]
+  },
+  openai: {
+    id: 'openai',
+    name: 'OpenAI',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://platform.openai.com/docs',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'GPT-4o, o3-mini, and GPT-4.1 reasoning and execution models.',
+    models: [
+      {
+        id: 'gpt-4o',
+        name: 'GPT-4o',
+        tier: 'frontier',
+        capabilities: ['planning', 'architecture', 'reasoning', 'coding', 'synthesis', 'verification'],
+        contextWindow: 128000,
+        inputCostPer1M: 2.50,
+        outputCostPer1M: 10.00
+      },
+      {
+        id: 'gpt-4o-mini',
+        name: 'GPT-4o Mini',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'summarization', 'coding', 'analysis'],
+        contextWindow: 128000,
+        inputCostPer1M: 0.15,
+        outputCostPer1M: 0.60
+      },
+      {
+        id: 'o3-mini',
+        name: 'o3-mini',
+        tier: 'frontier',
+        capabilities: ['reasoning', 'architecture', 'coding', 'verification'],
+        contextWindow: 200000,
+        inputCostPer1M: 1.10,
+        outputCostPer1M: 4.40
+      }
+    ]
+  },
+  anthropic: {
+    id: 'anthropic',
+    name: 'Anthropic',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'anthropic-messages',
+    docsUrl: 'https://docs.anthropic.com',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: false,
+    description: 'Claude Sonnet & Haiku models with direct browser CORS header support.',
+    models: [
+      {
+        id: 'claude-3-7-sonnet-latest',
+        name: 'Claude 3.7 Sonnet',
+        tier: 'frontier',
+        capabilities: ['architecture', 'coding', 'reasoning', 'synthesis', 'verification'],
+        contextWindow: 200000,
+        inputCostPer1M: 3.00,
+        outputCostPer1M: 15.00
+      },
+      {
+        id: 'claude-3-5-haiku-latest',
+        name: 'Claude 3.5 Haiku',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'summarization', 'coding'],
+        contextWindow: 200000,
+        inputCostPer1M: 0.80,
+        outputCostPer1M: 4.00
+      }
+    ]
+  },
+  deepseek: {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://api-docs.deepseek.com',
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'DeepSeek-V3 and DeepSeek-R1 high-efficiency reasoning and code engines.',
+    models: [
+      {
+        id: 'deepseek-chat',
+        name: 'DeepSeek V3',
+        tier: 'balanced',
+        capabilities: ['coding', 'reasoning', 'analysis', 'synthesis', 'summarization'],
+        contextWindow: 64000,
+        inputCostPer1M: 0.27,
+        outputCostPer1M: 1.10
+      },
+      {
+        id: 'deepseek-reasoner',
+        name: 'DeepSeek R1',
+        tier: 'frontier',
+        capabilities: ['architecture', 'reasoning', 'verification', 'coding'],
+        contextWindow: 64000,
+        inputCostPer1M: 0.55,
+        outputCostPer1M: 2.19
+      }
+    ]
+  },
+  groq: {
+    id: 'groq',
+    name: 'Groq LPU',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://console.groq.com/docs',
+    defaultBaseUrl: 'https://api.groq.com/openai/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'Ultra-low-latency LPU inference for rapid sub-tasks and formatting.',
+    models: [
+      {
+        id: 'llama-3.3-70b-versatile',
+        name: 'Llama 3.3 70B',
+        tier: 'balanced',
+        capabilities: ['reasoning', 'coding', 'analysis', 'summarization', 'formatting'],
+        contextWindow: 128000,
+        inputCostPer1M: 0.59,
+        outputCostPer1M: 0.79
+      },
+      {
+        id: 'llama-3.1-8b-instant',
+        name: 'Llama 3.1 8B Instant',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'extraction', 'summarization'],
+        contextWindow: 128000,
+        inputCostPer1M: 0.05,
+        outputCostPer1M: 0.08
+      }
+    ]
+  },
+  xai: {
+    id: 'xai',
+    name: 'xAI (Grok)',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://docs.x.ai',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'Grok reasoning and long-context models via OpenAI-compatible REST API.',
+    models: [
+      {
+        id: 'grok-2-latest',
+        name: 'Grok 2',
+        tier: 'frontier',
+        capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
+        contextWindow: 131072,
+        inputCostPer1M: 2.00,
+        outputCostPer1M: 10.00
+      }
+    ]
+  },
+  mistral: {
+    id: 'mistral',
+    name: 'Mistral AI',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://docs.mistral.ai',
+    defaultBaseUrl: 'https://api.mistral.ai/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'Mistral Large, Codestral, and Small models hosted in Europe.',
+    models: [
+      {
+        id: 'mistral-large-latest',
+        name: 'Mistral Large',
+        tier: 'frontier',
+        capabilities: ['architecture', 'coding', 'reasoning', 'synthesis'],
+        contextWindow: 128000,
+        inputCostPer1M: 2.00,
+        outputCostPer1M: 6.00
+      },
+      {
+        id: 'mistral-small-latest',
+        name: 'Mistral Small',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'summarization'],
+        contextWindow: 128000,
+        inputCostPer1M: 0.10,
+        outputCostPer1M: 0.30
+      }
+    ]
+  },
+  perplexity: {
+    id: 'perplexity',
+    name: 'Perplexity Sonar',
+    type: 'cloud',
+    category: 'research_service',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://docs.perplexity.ai',
+    defaultBaseUrl: 'https://api.perplexity.ai',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: false,
+    description: 'Web-grounded research and real-time citation synthesis API.',
+    models: [
+      {
+        id: 'sonar-pro',
+        name: 'Sonar Pro (Grounded Research)',
+        tier: 'frontier',
+        capabilities: ['analysis', 'summarization', 'verification'],
+        contextWindow: 200000,
+        inputCostPer1M: 3.00,
+        outputCostPer1M: 15.00
+      }
+    ]
+  },
+  openrouter: {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    type: 'cloud',
+    category: 'model_provider',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://openrouter.ai/docs',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    supportsZeroKeyRuntime: false,
+    supportsDiscovery: true,
+    description: 'Unified multi-model gateway across 200+ upstream AI providers.',
+    models: [
+      {
+        id: 'anthropic/claude-3.7-sonnet',
+        name: 'Claude 3.7 Sonnet (OpenRouter)',
+        tier: 'frontier',
+        capabilities: ['architecture', 'coding', 'reasoning', 'synthesis'],
+        contextWindow: 200000,
+        inputCostPer1M: 3.00,
+        outputCostPer1M: 15.00
+      },
+      {
+        id: 'openai/gpt-4o-mini',
+        name: 'GPT-4o Mini (OpenRouter)',
+        tier: 'fast',
+        capabilities: ['classification', 'formatting', 'summarization'],
+        contextWindow: 128000,
+        inputCostPer1M: 0.15,
+        outputCostPer1M: 0.60
+      }
+    ]
+  },
+  ollama: {
+    id: 'ollama',
+    name: 'Ollama',
+    type: 'local',
+    category: 'local_model',
+    authType: 'none_or_token',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://github.com/ollama/ollama/blob/main/docs/openai.md',
+    defaultBaseUrl: 'http://localhost:11434/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: true,
+    description: 'Local open-weight models running on your machine via Ollama.',
+    models: [
+      {
+        id: 'qwen2.5-coder:latest',
+        name: 'Qwen 2.5 Coder (Ollama)',
+        tier: 'balanced',
+        capabilities: ['coding', 'reasoning', 'analysis', 'formatting'],
+        contextWindow: 32768,
+        inputCostPer1M: 0,
+        outputCostPer1M: 0
+      },
+      {
+        id: 'llama3.2:latest',
+        name: 'Llama 3.2 (Ollama)',
+        tier: 'fast',
+        capabilities: ['classification', 'summarization', 'formatting'],
+        contextWindow: 32768,
+        inputCostPer1M: 0,
+        outputCostPer1M: 0
+      }
+    ]
+  },
+  lmstudio: {
+    id: 'lmstudio',
+    name: 'LM Studio',
+    type: 'local',
+    category: 'local_model',
+    authType: 'none_or_token',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://lmstudio.ai/docs/api',
+    defaultBaseUrl: 'http://localhost:1234/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: true,
+    description: 'Desktop local LLM inference server with automatic GGUF/MLX model discovery.',
+    models: [
+      {
+        id: 'local-model',
+        name: 'LM Studio Loaded Model',
+        tier: 'balanced',
+        capabilities: ['reasoning', 'coding', 'analysis', 'summarization'],
+        contextWindow: 32768,
+        inputCostPer1M: 0,
+        outputCostPer1M: 0
+      }
+    ]
+  },
+  'claude-code': {
+    id: 'claude-code',
+    name: 'Claude Code CLI',
+    type: 'agent_runtime',
+    category: 'coding_agent',
+    authType: 'local_cli',
+    protocol: 'local-cli-bridge',
+    docsUrl: 'https://docs.anthropic.com/en/docs/claude-code',
+    defaultBaseUrl: 'http://localhost:8788/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: false,
+    description: 'External terminal coding agent runtime. Requires local CLI bridge & Anthropic auth.',
+    models: [
+      {
+        id: 'claude-code-agent',
+        name: 'Claude Code Local Bridge',
+        tier: 'frontier',
+        capabilities: ['coding', 'architecture', 'verification'],
+        contextWindow: 200000,
+        inputCostPer1M: null,
+        outputCostPer1M: null
+      }
+    ]
+  },
+  'openai-codex': {
+    id: 'openai-codex',
+    name: 'OpenAI Codex CLI',
+    type: 'agent_runtime',
+    category: 'coding_agent',
+    authType: 'local_cli',
+    protocol: 'local-cli-bridge',
+    docsUrl: 'https://github.com/openai/codex',
+    defaultBaseUrl: 'http://localhost:8789/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: false,
+    description: 'Local sandboxed coding agent runtime bridged over OpenAI-compatible adapter.',
+    models: [
+      {
+        id: 'codex-cli-agent',
+        name: 'Codex CLI Bridge',
+        tier: 'frontier',
+        capabilities: ['coding', 'architecture', 'verification'],
+        contextWindow: 200000,
+        inputCostPer1M: null,
+        outputCostPer1M: null
+      }
+    ]
+  },
+  langgraph: {
+    id: 'langgraph',
+    name: 'LangGraph Server',
+    type: 'agent_runtime',
+    category: 'agent_platform',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://langchain-ai.github.io/langgraph/',
+    defaultBaseUrl: 'http://localhost:8123/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: false,
+    description: 'Stateful graph-based external agent deployment endpoint.',
+    models: [
+      {
+        id: 'langgraph-agent',
+        name: 'LangGraph Deployed Graph',
+        tier: 'frontier',
+        capabilities: ['reasoning', 'analysis', 'planning'],
+        contextWindow: 128000,
+        inputCostPer1M: null,
+        outputCostPer1M: null
+      }
+    ]
+  },
+  crewai: {
+    id: 'crewai',
+    name: 'CrewAI Bridge',
+    type: 'agent_runtime',
+    category: 'agent_platform',
+    authType: 'api_key',
+    protocol: 'openai-compatible',
+    docsUrl: 'https://docs.crewai.com',
+    defaultBaseUrl: 'http://localhost:8090/v1',
+    supportsZeroKeyRuntime: true,
+    supportsDiscovery: false,
+    description: 'Multi-agent crew execution endpoint exposed via compatible API adapter.',
+    models: [
+      {
+        id: 'crewai-crew',
+        name: 'CrewAI Workflow Endpoint',
+        tier: 'balanced',
+        capabilities: ['analysis', 'synthesis', 'planning'],
+        contextWindow: 128000,
+        inputCostPer1M: null,
+        outputCostPer1M: null
+      }
+    ]
+  }
+};
+
+const DEFAULT_PROJECTS = [
+  {
+    id: 'proj-default',
+    name: 'Core Platform Workspace',
+    description: 'Default multi-agent engineering, research, and system architecture workspace.',
+    createdAt: new Date().toISOString()
+  }
+];
+
+const DEFAULT_PROVIDERS = [
+  {
+    id: 'prov-gemini-default',
+    typeId: 'gemini',
+    name: 'Google Gemini',
+    baseUrl: PROVIDER_TEMPLATES.gemini.defaultBaseUrl,
+    organizationId: null,
+    encryptedKey: null,
+    maskedKey: 'Runtime / BYOK Ready',
+    enabled: true,
+    status: 'connected',
+    lastTestedAt: null,
+    lastLatencyMs: null,
+    lastError: null,
+    models: PROVIDER_TEMPLATES.gemini.models.map((m) => ({ ...m, enabled: true }))
+  }
+];
+
+const DEFAULT_AGENTS = [
+  {
+    id: 'agent-planner',
+    name: 'Task Architect',
+    role: 'planner',
+    runtimeType: 'native',
+    description: 'Decomposes objectives into minimal, dependency-ordered execution DAGs.',
+    capabilities: ['planning', 'architecture', 'reasoning'],
+    preferredProviderId: 'auto',
+    preferredModelId: 'auto',
+    enabled: true,
+    systemPrompt:
+      'You are the RavenX Task Architect. Decompose objectives into clean, non-overlapping DAG sub-tasks with clear dependencies and capabilities.'
+  },
+  {
+    id: 'agent-researcher',
+    name: 'Domain Analyst',
+    role: 'researcher',
+    runtimeType: 'native',
+    description: 'Investigates requirements, edge cases, constraints, and technical trade-offs.',
+    capabilities: ['analysis', 'reasoning', 'summarization'],
+    preferredProviderId: 'auto',
+    preferredModelId: 'auto',
+    enabled: true,
+    systemPrompt:
+      'You are the RavenX Domain Analyst. Provide structured, evidence-backed technical analysis, edge cases, and architectural constraints.'
+  },
+  {
+    id: 'agent-engineer',
+    name: 'Systems Engineer',
+    role: 'engineer',
+    runtimeType: 'native',
+    description: 'Produces production code, schemas, API contracts, and implementation artifacts.',
+    capabilities: ['coding', 'architecture', 'reasoning'],
+    preferredProviderId: 'auto',
+    preferredModelId: 'auto',
+    enabled: true,
+    systemPrompt:
+      'You are the RavenX Systems Engineer. Write clean, secure, production-ready code, APIs, and technical specifications. When asked to build a web app, calculator, widget, or interactive UI, ALWAYS include a complete, self-contained runnable single-file HTML document (with embedded <style> and <script> inside ```html ... ```) so it can be rendered immediately in a sandboxed preview.'
+  },
+  {
+    id: 'agent-verifier',
+    name: 'Quality Verifier',
+    role: 'verifier',
+    runtimeType: 'native',
+    description: 'Audits outputs against acceptance criteria, security policies, and edge cases.',
+    capabilities: ['verification', 'reasoning', 'analysis'],
+    preferredProviderId: 'auto',
+    preferredModelId: 'auto',
+    enabled: true,
+    systemPrompt:
+      'You are the RavenX Quality Verifier. Rigorously inspect upstream outputs for correctness, security flaws, and missing requirements.'
+  },
+  {
+    id: 'agent-synthesizer',
+    name: 'Supervisor Synthesizer',
+    role: 'synthesizer',
+    runtimeType: 'native',
+    description: 'Combines verified sub-task deliverables into one coherent executive output.',
+    capabilities: ['synthesis', 'summarization', 'formatting'],
+    preferredProviderId: 'auto',
+    preferredModelId: 'auto',
+    enabled: true,
+    systemPrompt:
+      'You are the RavenX Supervisor Synthesizer. Combine verified specialist outputs into a cohesive, clear, well-structured final deliverable. If the user asked to build an application, calculator, or interactive tool, preserve the complete, self-contained runnable ```html ... ``` code block intact in your final response so RavenX OS can render the live preview.'
+  }
+];
+
+// ============================================================================
+// 3.5 SANDBOX HTML SANITIZER & RUNNABLE ARTIFACT COMPILER
+// ============================================================================
+
+function sanitizeSandboxHtml(rawHtml) {
+  let html = String(rawHtml || '');
+  html = html
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi, '')
+    .replace(/<(object|embed|applet)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(object|embed|applet)\b[^>]*\/?>/gi, '')
+    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<iframe\b[^>]*\/?>/gi, '');
+
+  html = html.replace(
+    /\b(href|src|action|formaction)\s*=\s*(["'])\s*(?:javascript|vbscript|data:text\/html)[^"']*\2/gi,
+    '$1=$2#$2'
+  );
+
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com; style-src 'unsafe-inline' https://cdn.tailwindcss.com; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'; connect-src 'none';">`;
+
+  if (/<head\b[^>]*>/i.test(html)) {
+    html = html.replace(/<head\b[^>]*>/i, (match) => `${match}\n  ${cspMeta}`);
+  } else {
+    html = `<!DOCTYPE html><html><head>${cspMeta}</head><body>${html}</body></html>`;
+  }
+  return html;
+}
+
+function isBuildIntentObjective(text) {
+  return /\b(build|create|make|develop|generate|code)\b.*\b(app|calculator|game|dashboard|website|web|tool|widget|form|tracker|timer|todo|converter|page|ui|interface|component)\b/i.test(
+    text || ''
+  );
+}
+
+function extractRunnableBuildArtifact({ objective, runId, projectId, markdownText, taskOutputs = [] }) {
+  const combinedSources = [markdownText || '', ...taskOutputs].join('\n\n');
+  const codeBlockRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  const blocks = [];
+  let match;
+  while ((match = codeBlockRegex.exec(combinedSources)) !== null) {
+    blocks.push({
+      lang: (match[1] || '').toLowerCase().trim(),
+      code: (match[2] || '').trim()
+    });
+  }
+
+  let htmlDoc = '';
+  let language = 'html';
+
+  const fullHtmlBlock = blocks.find(
+    (b) =>
+      (b.lang === 'html' || b.lang === 'htm') &&
+      (/<!doctype html/i.test(b.code) || /<html/i.test(b.code) || /<body/i.test(b.code) || /<script/i.test(b.code))
+  );
+
+  const jsxBlock = blocks.find(
+    (b) =>
+      ['jsx', 'tsx', 'react', 'javascript', 'js'].includes(b.lang) &&
+      (/export\s+default\s+function/i.test(b.code) || /ReactDOM|useState|return\s*\(/i.test(b.code))
+  );
+
+  if (fullHtmlBlock) {
+    language = 'html';
+    htmlDoc = /<!doctype html|<html/i.test(fullHtmlBlock.code)
+      ? fullHtmlBlock.code
+      : `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+${fullHtmlBlock.code}
+</body>
+</html>`;
+  } else if (jsxBlock) {
+    language = 'react';
+    const sanitizedJsx = jsxBlock.code
+      .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"];?/g, '')
+      .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/g, 'function $1')
+      .replace(/export\s+default\s+/g, 'const App = ');
+    const componentMatch = sanitizedJsx.match(/function\s+([A-Z][A-Za-z0-9_]*)\s*\(/);
+    const rootCompName = componentMatch ? componentMatch[1] : 'App';
+
+    htmlDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+    ${sanitizedJsx}
+    const RootComponent = typeof ${rootCompName} !== 'undefined' ? ${rootCompName} : App;
+    ReactDOM.createRoot(document.getElementById('root')).render(<RootComponent />);
+  </script>
+</body>
+</html>`;
+  } else {
+    const htmlPart = blocks.find((b) => b.lang === 'html' || b.lang === 'htm')?.code || '';
+    const cssPart = blocks.find((b) => b.lang === 'css')?.code || '';
+    const jsPart = blocks.find((b) => b.lang === 'js' || b.lang === 'javascript')?.code || '';
+
+    if (htmlPart || (cssPart && jsPart)) {
+      language = 'html';
+      htmlDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>${cssPart}</style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen">
+  ${htmlPart || '<div id="app"></div>'}
+  <script>${jsPart}</script>
+</body>
+</html>`;
+    }
+  }
+
+  if (!htmlDoc) return null;
+
+  const cleanTitle = (objective || 'Generated Application')
+    .replace(/^(please\s+)?(build|create|make|develop|generate)\s+(a|an|me\s+a|me\s+an)?\s*/i, '')
+    .trim();
+  const title = cleanTitle
+    ? cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1, 58)
+    : 'Orchestrated Web App';
+
+  return {
+    id: `build-${Date.now().toString(36)}`,
+    runId,
+    projectId,
+    title,
+    objective,
+    language,
+    htmlDoc: sanitizeSandboxHtml(htmlDoc),
+    createdAt: new Date().toISOString()
+  };
+}
+
+function ProviderBrandLogo({ typeId, size = 'md' }) {
+  const box = size === 'sm' ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl';
+  const iconDim = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
+
+  switch (typeId) {
+    case 'openai':
+    case 'openai-codex':
+      return (
+        <div className={`${box} bg-slate-900 border border-slate-700/80 text-white flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="none" className={iconDim} stroke="currentColor" strokeWidth="1.75">
+            <path d="M12 3.2c2.3 0 4.3 1.4 5.1 3.5 2.1.5 3.7 2.4 3.7 4.7 0 1.8-.9 3.4-2.4 4.2.1 2.2-1.1 4.3-3.2 5.1-1.7.7-3.6.4-5-.7-2 .9-4.4.4-5.8-1.3-1.2-1.4-1.5-3.4-.8-5.1-1.5-1.5-1.9-3.9-.9-5.8 1-1.7 2.8-2.6 4.7-2.4C8.2 4.1 10 3.2 12 3.2Z" />
+            <circle cx="12" cy="12" r="2.75" />
+          </svg>
+        </div>
+      );
+    case 'anthropic':
+    case 'claude-code':
+      return (
+        <div className={`${box} bg-amber-950/90 border border-amber-700/60 text-amber-200 flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
+            <path d="M14.6 4h2.5L22 20h-2.5l-1.1-3.7h-4.7L12.6 20h-2.4L14.6 4Zm.2 10.1h3l-1.5-5.2-1.5 5.2ZM7.4 4h2.5l4.9 16h-2.5L7.4 4ZM2 20l4.9-16h2.4L4.4 20H2Z" />
+          </svg>
+        </div>
+      );
+    case 'gemini':
+    case 'gemini-cli':
+      return (
+        <div className={`${box} bg-blue-950/90 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
+            <path d="M12 2c.6 5.1 4.9 9.4 10 10-5.1.6-9.4 4.9-10 10-.6-5.1-4.9-9.4-10-10 5.1-.6 9.4-4.9 10-10Z" />
+          </svg>
+        </div>
+      );
+    case 'deepseek':
+      return (
+        <div className={`${box} bg-indigo-950/90 border border-indigo-500/40 text-indigo-300 flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={iconDim}>
+            <path d="M3 13c2.5-4.5 7.5-7 13-6 2.2.4 4 1.6 5 3.2-1.6.6-3 .6-4.5.2 1 1.6 1.2 3.5.3 5.2-2.6 2.8-7.4 3.4-11.3 1.4C3.8 16.1 3 14.6 3 13Z" />
+            <circle cx="15.5" cy="10.5" r="1" fill="currentColor" />
+          </svg>
+        </div>
+      );
+    case 'groq':
+      return (
+        <div className={`${box} bg-sky-950/90 border border-sky-500/40 text-sky-300 flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={iconDim}>
+            <path d="M6.5 16.5c-2.2 0-3.5-1.6-3.5-3.8 0-2.8 2.1-5.2 4.5-5.2 1.8 0 3.1 1.1 4.5 3.2 1.4-2.1 2.7-3.2 4.5-3.2 2.4 0 4.5 2.4 4.5 5.2 0 2.2-1.3 3.8-3.5 3.8-1.7 0-2.9-1-4.3-3l-1.2-1.8-1.2 1.8c-1.4 2-2.6 3-4.3 3Z" />
+          </svg>
+        </div>
+      );
+    case 'mistral':
+      return (
+        <div className={`${box} bg-orange-950/90 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0`}>
+          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
+            <rect x="3" y="4" width="3.5" height="3.5" />
+            <rect x="17.5" y="4" width="3.5" height="3.5" />
+            <rect x="3" y="8.5" width="7" height="3.5" />
+            <rect x="14" y="8.5" width="7" height="3.5" />
+            <rect x="3" y="13" width="18" height="3.5" />
+            <rect x="3" y="17.5" width="3.5" height="3.5" />
+            <rect x="10.25" y="17.5" width="3.5" height="3.5" />
+            <rect x="17.5" y="17.5" width="3.5" height="3.5" />
+          </svg>
+        </div>
+      );
+    default:
+      return (
+        <div className={`${box} bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[10px] font-bold flex items-center justify-center shrink-0`}>
+          {(typeId || 'AI').slice(0, 3).toUpperCase()}
+        </div>
+      );
+  }
+}
+
+// ============================================================================
+// 4. PROVIDER ADAPTER, MODEL ROUTER & SELECTIVE SHARED CONTEXT ENGINE
+// ============================================================================
+
+async function fetchWithBackoff(url, options, retries = 2) {
+  let delay = 800;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (options?.signal?.aborted) {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
+    try {
+      const res = await fetch(url, options);
+      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+        const retryAfter = res.headers?.get('Retry-After');
+        const waitMs = retryAfter ? Math.min(Number(retryAfter) * 1000, 8000) || delay : delay;
+        await new Promise((r) => setTimeout(r, waitMs));
+        delay *= 2;
+        continue;
+      }
+      return res;
+    } catch (err) {
+      if (err.name === 'AbortError' || attempt === retries) throw err;      await new Promise((r) => setTimeout(r, delay));
+      delay *= 2;
+    }
+  }
+  throw new Error('Network request failed after retries.');
+}
+
+const ProviderAdapter = {
+  async testConnection(provider) {
+    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
+    const tpl = PROVIDER_TEMPLATES[provider.typeId];
+    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
+      throw new Error('No API key configured for this provider.');
+    }
+
+    const startedAt = performance.now();
+    try {
+      const proxyRes = await fetch('/api/validate-key', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { 'x-byok-key': apiKey } : {})
+        },
+        body: JSON.stringify({
+          providerId: provider.typeId,
+          modelId: provider.models?.[0]?.id,
+          baseUrl: provider.baseUrl,
+          organizationId: provider.organizationId
+        })
+      });
+      if (proxyRes.ok) {
+        const data = await proxyRes.json();
+        return { ok: true, latencyMs: data.latencyMs || Math.round(performance.now() - startedAt) };
+      }
+      if (proxyRes.status === 422 || proxyRes.status === 400 || proxyRes.status === 403) {
+        const errData = await proxyRes.json().catch(() => ({}));
+        throw new Error(errData.message || 'Key validation failed.');
+      }
+    } catch (err) {
+      if (err.message && !err.message.includes('Failed to fetch')) {
+        throw err;
+      }
+    }
+
+    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
+    const probeModel = provider.models?.[0]?.id || 'gemini-3-flash-preview';
+
+    if (provider.typeId === 'gemini') {
+      const url = `${cleanBase}/models/${encodeURIComponent(probeModel)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
+      const res = await fetchWithBackoff(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+          generationConfig: { maxOutputTokens: 1, temperature: 0 }
+        })
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`Gemini HTTP ${res.status}: ${txt.slice(0, 140)}`);
+      }
+      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+    }
+
+    if (provider.typeId === 'anthropic') {
+      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: probeModel,
+          max_tokens: 1,
+          messages: [{ role: 'user', content: 'ping' }]
+        })
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`Anthropic HTTP ${res.status}: ${txt.slice(0, 140)}`);
+      }
+      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+    }
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+    if (provider.organizationId && provider.typeId === 'openai') {
+      headers['OpenAI-Organization'] = provider.organizationId;
+    }
+
+    const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: probeModel,
+        max_tokens: 1,
+        messages: [{ role: 'user', content: 'ping' }]
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`HTTP ${res.status}: ${txt.slice(0, 140)}`);
+    }
+    return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+  },
+
+  async discoverModels(provider) {
+    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
+    const tpl = PROVIDER_TEMPLATES[provider.typeId];
+    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
+
+    if (provider.typeId === 'gemini') {
+      const res = await fetchWithBackoff(`${cleanBase}/models?key=${encodeURIComponent(apiKey || '')}`, {
+        method: 'GET'
+      });
+      if (!res.ok) throw new Error(`Gemini model discovery failed (HTTP ${res.status})`);
+      const data = await res.json();
+      return (data.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .slice(0, 18)
+        .map((m) => {
+          const id = m.name.replace(/^models\//, '');
+          return {
+            id,
+            name: m.displayName || id,
+            tier: id.includes('pro') ? 'frontier' : id.includes('lite') ? 'fast' : 'balanced',
+            capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
+            contextWindow: m.inputTokenLimit || 128000,
+            inputCostPer1M: null,
+            outputCostPer1M: null,
+            enabled: true
+          };
+        });
+    }
+
+    const headers = {};
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+    const res = await fetchWithBackoff(`${cleanBase}/models`, { method: 'GET', headers });
+    if (!res.ok) throw new Error(`Endpoint discovery failed (HTTP ${res.status})`);
+    const data = await res.json();
+    return (data.data || []).slice(0, 24).map((m) => ({
+      id: m.id,
+      name: m.id,
+      tier: /o3|pro|sonnet|opus|large|r1|70b/i.test(m.id)
+        ? 'frontier'
+        : /mini|haiku|flash|8b|small/i.test(m.id)
+          ? 'fast'
+          : 'balanced',
+      capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
+      contextWindow: m.context_length || 128000,
+      inputCostPer1M: null,
+      outputCostPer1M: null,
+      enabled: true
+    }));
+  },
+
+  async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
+    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
+    const tpl = PROVIDER_TEMPLATES[provider.typeId];
+    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
+      throw new Error(`Provider "${provider.name}" requires an API key.`);
+    }
+
+    const startedAt = performance.now();
+
+    try {
+      const proxyRes = await fetch('/api/proxy/chat', {
+        method: 'POST',
+        credentials: 'include',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { 'x-byok-key': apiKey } : {})
+        },
+        body: JSON.stringify({
+          providerId: provider.typeId,
+          modelId: model.id,
+          systemPrompt,
+          userPrompt,
+          jsonMode,
+          baseUrl: provider.baseUrl
+        })
+      });
+      if (proxyRes.ok) {
+        const data = await proxyRes.json();
+        const inputTokens =
+          typeof data.inputTokens === 'number'
+            ? data.inputTokens
+            : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
+        const outputTokens =
+          typeof data.outputTokens === 'number' ? data.outputTokens : Math.ceil((data.text || '').length / 4);
+        const estimatedCost =
+          model.inputCostPer1M != null && model.outputCostPer1M != null
+            ? (inputTokens / 1_000_000) * model.inputCostPer1M + (outputTokens / 1_000_000) * model.outputCostPer1M
+            : 0;
+        return {
+          text: data.text,
+          latencyMs: data.latencyMs || Math.round(performance.now() - startedAt),
+          inputTokens,
+          outputTokens,
+          tokensReported: Boolean(data.tokensReported),
+          estimatedCost
+        };
+      }
+      if (proxyRes.status === 403 || proxyRes.status === 401 || proxyRes.status === 422) {
+        const errData = await proxyRes.json().catch(() => ({}));
+        throw new Error(errData.message || `Proxy rejected request (${proxyRes.status})`);
+      }
+    } catch (err) {
+      if (err.name === 'AbortError' || (err.message && !err.message.includes('Failed to fetch'))) {
+        throw err;
+      }
+    }
+
+    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
+    let text = '';
+    let inputTokens = null;
+    let outputTokens = null;
+
+    if (provider.typeId === 'gemini') {
+      const url = `${cleanBase}/models/${encodeURIComponent(model.id)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
+      const res = await fetchWithBackoff(url, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
+          ...(jsonMode ? { generationConfig: { responseMimeType: 'application/json' } } : {})
+        })
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini error (${res.status}): ${errText.slice(0, 180)}`);
+      }
+      const data = await res.json();
+      text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      inputTokens = data?.usageMetadata?.promptTokenCount ?? null;
+      outputTokens = data?.usageMetadata?.candidatesTokenCount ?? null;
+    } else if (provider.typeId === 'anthropic') {
+      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: model.id,
+          max_tokens: 4096,
+          ...(systemPrompt ? { system: systemPrompt } : {}),
+          messages: [{ role: 'user', content: userPrompt }]
+        })
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Anthropic error (${res.status}): ${errText.slice(0, 180)}`);
+      }
+      const data = await res.json();
+      text = data?.content?.map((b) => b.text || '').join('') || '';
+      inputTokens = data?.usage?.input_tokens ?? null;
+      outputTokens = data?.usage?.output_tokens ?? null;
+    } else {
+      const messages = [];
+      if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
+      messages.push({ role: 'user', content: userPrompt });
+
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+      if (provider.organizationId && provider.typeId === 'openai') {
+        headers['OpenAI-Organization'] = provider.organizationId;
+      }
+
+      const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
+        method: 'POST',
+        signal,
+        headers,
+        body: JSON.stringify({
+          model: model.id,
+          messages,
+          ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
+        })
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`${provider.name} error (${res.status}): ${errText.slice(0, 180)}`);
+      }
+      const data = await res.json();
+      text = data?.choices?.[0]?.message?.content || '';
+      inputTokens = data?.usage?.prompt_tokens ?? null;
+      outputTokens = data?.usage?.completion_tokens ?? null;
+    }
+
+    const latencyMs = Math.round(performance.now() - startedAt);
+    const tokensReported = typeof inputTokens === 'number' && typeof outputTokens === 'number';
+    const finalIn = tokensReported ? inputTokens : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
+    const finalOut = tokensReported ? outputTokens : Math.ceil(text.length / 4);
+    const estimatedCost =
+      model.inputCostPer1M != null && model.outputCostPer1M != null
+        ? (finalIn / 1_000_000) * model.inputCostPer1M + (finalOut / 1_000_000) * model.outputCostPer1M
+        : 0;
+
+    return {
+      text,
+      latencyMs,
+      inputTokens: finalIn,
+      outputTokens: finalOut,
+      tokensReported,
+      estimatedCost
+    };
+  }
+};
+
+const ModelRouter = {
+  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
+    const eligibleProviders = providers.filter(
+      (p) =>
+        p.enabled &&
+        !excludeProviderIds.includes(p.id) &&
+        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
+        (p.models || []).some((m) => m.enabled !== false)
+    );
+
+    if (eligibleProviders.length === 0) return null;
+
+    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
+      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
+      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
+      if (prefProv && prefModel) {
+        return {
+          provider: prefProv,
+          model: prefModel,
+          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
+        };
+      }
+    }
+
+    const candidates = [];
+    for (const prov of eligibleProviders) {
+      for (const model of prov.models || []) {
+        if (model.enabled === false) continue;
+        let score = 50;
+
+        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
+        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
+        score += matchedCaps * 12;
+
+        if (prov.status === 'tested') score += 15;
+
+        if (routingStrategy === 'cost') {
+          if (model.tier === 'fast') score += 30;
+          if (model.tier === 'balanced') score += 18;
+          if (model.inputCostPer1M === 0) score += 25;
+        } else if (routingStrategy === 'quality') {
+          if (model.tier === 'frontier') score += 35;
+          if (model.tier === 'balanced') score += 15;
+        } else {
+          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
+          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
+          else if (model.tier === 'balanced') score += 24;
+        }
+
+        candidates.push({ provider: prov, model, score });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0];
+    if (!best) return null;
+
+    return {
+      provider: best.provider,
+      model: best.model,
+      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
+    };
+  }
+};
+
+const SharedContextEngine = {
+  assembleTaskContext({ project, task, completedTasks, projectMemories, attachments }) {
+    const sections = [];
+
+    if (project?.description) {
+      sections.push(`Project Scope — ${project.name}:\n${project.description}`);
+    }
+
+    const decisions = projectMemories.filter((m) => m.category === 'decision').slice(0, 6);
+    if (decisions.length > 0) {
+      sections.push(
+        `Architectural & Project Decisions:\n` +
+          decisions.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
+      );
+    }
+
+    const upstreamDeps = (task.dependencies || [])
+      .map((depId) => completedTasks.find((t) => t.id === depId))
+      .filter(Boolean);
+    if (upstreamDeps.length > 0) {
+      sections.push(
+        `Upstream Agent Handoffs:\n` +
+          upstreamDeps
+            .map((u) => `[${u.id}] ${u.title} (${u.assignedAgentName}):\n${(u.output || '').slice(0, 2200)}`)
+            .join('\n\n')
+      );
+    }
+
+    const keywords = `${task.title} ${task.description}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 4);
+    const relevantDiscoveries = projectMemories
+      .filter((m) => m.category !== 'decision')
+      .filter((m) => {
+        const hay = `${m.title} ${m.summary}`.toLowerCase();
+        return keywords.some((kw) => hay.includes(kw));
+      })
+      .slice(0, 4);
+
+    if (relevantDiscoveries.length > 0) {
+      sections.push(
+        `Relevant Shared Discoveries:\n` +
+          relevantDiscoveries.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
+      );
+    }
+
+    if (attachments && attachments.length > 0) {
+      sections.push(
+        `Attached Reference Files:\n` +
+          attachments
+            .map((att) => `File: ${att.name}\n\`\`\`\n${(att.content || '').slice(0, 3000)}\n\`\`\``)
+            .join('\n\n')
+      );
+    }
+
+    return sections.length > 0
+      ? sections.join('\n\n')
+      : 'No prior dependencies or stored project memory entries matched this task.';
+  }
+};
+
+// ============================================================================
+// 5. SHARED UI PRIMITIVES
+// ============================================================================
+
+function SectionHeader({ title, subtitle, action }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200/80">
+      <div className="min-w-0">
+        <h1 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">{title}</h1>
+        {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+function RunStatusBadge({ status }) {
+  const styles = {
+    planning: 'bg-blue-50 text-blue-700 border-blue-200',
+    running: 'bg-blue-50 text-blue-700 border-blue-200',
+    completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    failed: 'bg-rose-50 text-rose-700 border-rose-200',
+    cancelled: 'bg-amber-50 text-amber-700 border-amber-200'
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-medium capitalize ${
+        styles[status] || 'bg-slate-100 text-slate-600 border-slate-200'
+      }`}
+    >
+      <span
+        className={`w-1.5 h-1.5 rounded-full ${
+          status === 'completed'
+            ? 'bg-emerald-500'
+            : status === 'failed'
+              ? 'bg-rose-500'
+              : status === 'cancelled'
+                ? 'bg-amber-500'
+                : 'bg-blue-500 animate-pulse'
+        }`}
+      />
+      <span>{status}</span>
+    </span>
+  );
+}
+
+function TaskStatusBadge({ status }) {
+  const styles = {
+    pending: 'bg-slate-100 text-slate-600',
+    running: 'bg-blue-100 text-blue-700',
+    completed: 'bg-emerald-100 text-emerald-700',
+    failed: 'bg-rose-100 text-rose-700',
+    cancelled: 'bg-amber-100 text-amber-700',
+    blocked: 'bg-amber-100 text-amber-700'
+  };
+  return (
+    <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium capitalize ${styles[status] || styles.pending}`}>
+      {status}
+    </span>
+  );
+}
+
+function CodeBlock({ language, code }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    navigator.clipboard?.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <div className="my-2.5 rounded-xl border border-slate-200 bg-slate-950 text-slate-100 overflow-hidden max-w-full">
+      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10.5px] text-slate-400">
+        <span className="font-mono uppercase">{language || 'code'}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition"
+        >
+          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <pre className="p-3 text-[11.5px] font-mono overflow-x-auto leading-relaxed">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function RichMarkdownRenderer({ content }) {
+  if (!content) return null;
+  const segments = content.split(/(```[\s\S]*?```)/g);
+
+  return (
+    <div className="space-y-2.5 text-[13.5px] text-slate-800 leading-relaxed break-words">
+      {segments.map((seg, idx) => {
+        if (seg.startsWith('```') && seg.endsWith('```')) {
+          const inner = seg.slice(3, -3);
+          const firstNl = inner.indexOf('\n');
+          const lang = firstNl > -1 ? inner.slice(0, firstNl).trim() : '';
+          const code = firstNl > -1 ? inner.slice(firstNl + 1) : inner;
+          return <CodeBlock key={idx} language={lang} code={code} />;
+        }
+
+        const lines = seg.split('\n');
+        return (
+          <div key={idx} className="space-y-1.5">
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim();
+              if (!trimmed) return null;
+              if (trimmed.startsWith('### ')) {
+                return (
+                  <h4 key={lIdx} className="text-[13.5px] font-semibold text-slate-900 pt-1.5">
+                    {trimmed.slice(4)}
+                  </h4>
+                );
+              }
+              if (trimmed.startsWith('## ')) {
+                return (
+                  <h3 key={lIdx} className="text-[15px] font-semibold text-slate-900 pt-2 border-b border-slate-100 pb-1">
+                    {trimmed.slice(3)}
+                  </h3>
+                );
+              }
+              if (trimmed.startsWith('# ')) {
+                return (
+                  <h2 key={lIdx} className="text-[17px] font-bold text-slate-900 pt-2">
+                    {trimmed.slice(2)}
+                  </h2>
+                );
+              }
+              if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+                return (
+                  <div key={lIdx} className="flex items-start gap-2 pl-1">
+                    <span className="text-blue-600 mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                    <span>{renderInlineFormatting(trimmed.slice(2))}</span>
+                  </div>
+                );
+              }
+              return <p key={lIdx}>{renderInlineFormatting(line)}</p>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function renderInlineFormatting(text) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((p, i) => {
+    if (p.startsWith('`') && p.endsWith('`')) {
+      return (
+        <code key={i} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[12px]">
+          {p.slice(1, -1)}
+        </code>
+      );
+    }
+    if (p.startsWith('**') && p.endsWith('**')) {
+      return (
+        <strong key={i} className="font-semibold text-slate-900">
+          {p.slice(2, -2)}
+        </strong>
+      );
+    }
+    return p;
+  });
+}
+
+// ============================================================================
+// 6. ORCHESTRATOR WORKSPACE
+// ============================================================================
+
+function OrchestratorWorkspace({
+  activeProject,
+  runs,
+  builds,
+  onOpenBuild,
+  onSubmitObjective,
+  onCancelRun,
+  routingStrategy,
+  setRoutingStrategy,
+  executionMode,
+  setExecutionMode,
+  projectMemoriesCount,
+  eligibleModelCount,
+  sessionTokensTotal,
+  onInspectTask,
+  onOpenVault
+}) {
+  const [prompt, setPrompt] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const [routingPopoverOpen, setRoutingPopoverOpen] = useState(false);
+  const [expandedTimelineIds, setExpandedTimelineIds] = useState({});
+  const fileInputRef = useRef(null);
+  const bottomRef = useRef(null);
+
+  const orderedRuns = useMemo(() => [...runs].reverse(), [runs]);
+  const isBusy = runs.some((r) => r.status === 'planning' || r.status === 'running');
+  const draftTokens = useMemo(() => {
+    const attachChars = attachments.reduce((sum, a) => sum + (a.content?.length || 0), 0);
+    return Math.ceil((prompt.length + attachChars) / 4);
+  }, [prompt, attachments]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [orderedRuns.length, isBusy]);
+
+  const handleFileAttach = async (e) => {
+    const files = Array.from(e.target.files || []);
+    for (const file of files.slice(0, 4)) {
+      const content = await file.text().catch(() => '');
+      setAttachments((prev) => [
+        ...prev,
+        { id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, name: file.name, content }
+      ]);
+    }
+    e.target.value = '';
+  };
+
+  const handleDispatch = (e) => {
+    e?.preventDefault();
+    const clean = prompt.trim();
+    if (!clean || isBusy) return;
+    onSubmitObjective({ objective: clean, attachments });
+    setPrompt('');
+    setAttachments([]);
+    setRoutingPopoverOpen(false);
+  };
+
+  const starterWorkflows = [
+    {
+      label: 'Build a scientific calculator app',
+      prompt: 'Build a sleek, fully functional scientific calculator web app with keyboard support, calculation history tape, and clean responsive design.'
+    },
+    {
+      label: 'Design resilient API architecture',
+      prompt: 'Design a multi-tenant REST & SSE orchestration API with rate limiting, idempotency keys, and PostgreSQL schema migrations.'
+    },
+    {
+      label: 'Security & BYOK threat audit',
+      prompt: 'Audit a local-first AI application for SSRF, XSS, credential leakage, and session fixation vulnerabilities with concrete mitigations.'
+    }
+  ];
+
+  if (orderedRuns.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
+        <div className="w-full max-w-2xl space-y-6">
+          <div className="text-center space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-medium">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{activeProject?.name || 'Core Workspace'} · {eligibleModelCount} Active Models</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
+              What should RavenX orchestrate?
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
+              Describe a complex objective. RavenX decomposes it into a verified multi-agent DAG, shares selective context, and synthesizes the deliverable.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleDispatch}
+            className="bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
+          >
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {attachments.map((att) => (
+                  <span
+                    key={att.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs text-slate-700"
+                  >
+                    <FileText className="w-3 h-3 text-blue-600" />
+                    <span className="truncate max-w-[160px]">{att.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                      className="text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              rows={3}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleDispatch();
+                }
+              }}
+              placeholder="Give RavenX an engineering, research, or architecture objective..."
+              className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  onChange={handleFileAttach}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+                  title="Attach reference files"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 text-[11px]">
+                  {[
+                    { id: 'cost', label: 'Fast' },
+                    { id: 'balanced', label: 'Balanced' },
+                    { id: 'quality', label: 'Max Quality' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setRoutingStrategy(opt.id)}
+                      className={`px-2.5 py-1 rounded-md font-medium transition ${
+                        routingStrategy === opt.id
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {projectMemoriesCount > 0 && (
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 text-blue-700 text-[11px] font-medium tabular-nums">
+                    <Database className="w-3 h-3" />
+                    {projectMemoriesCount} memory items
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">~{draftTokens} tok</span>
+                {eligibleModelCount === 0 ? (
+                  <button
+                    type="button"
+                    onClick={onOpenVault}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium"
+                  >
+                    Connect Key
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!prompt.trim()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-medium transition"
+                  >
+                    <span>Orchestrate</span>
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
+
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {starterWorkflows.map((sw, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setPrompt(sw.prompt)}
+                className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 border border-slate-200/80 text-xs text-slate-600 hover:text-slate-900 transition"
+              >
+                {sw.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
+        <div className="max-w-3xl mx-auto space-y-6">
+          {orderedRuns.map((run) => {
+            const isActiveRun = run.status === 'planning' || run.status === 'running';
+            const timelineOpen = expandedTimelineIds[run.id] ?? isActiveRun;
+            const verifiedCount = (run.tasks || []).filter((t) => t.verified).length;
+
+            return (
+              <div key={run.id} className="space-y-3">
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-slate-900 text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-2xs">
+                    {run.objective}
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-white border border-slate-200/80 overflow-hidden">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedTimelineIds((prev) => ({ ...prev, [run.id]: !timelineOpen }))
+                      }
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-80"
+                    >
+                      <RunStatusBadge status={run.status} />
+                      <span className="font-medium text-slate-800 truncate">
+                        {run.tasks?.length || 0} specialist tasks · {verifiedCount} verified
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-2.5 shrink-0 text-[11px] text-slate-400 tabular-nums">
+                      {isActiveRun && (
+                        <button
+                          type="button"
+                          onClick={() => onCancelRun(run.id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition"
+                        >
+                          <Square className="w-2.5 h-2.5 fill-current" />
+                          <span>Cancel</span>
+                        </button>
+                      )}
+                      {run.totalTokens > 0 && (
+                        <span className="font-mono">{run.totalTokens.toLocaleString()} tok</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedTimelineIds((prev) => ({ ...prev, [run.id]: !timelineOpen }))
+                        }
+                      >
+                        {timelineOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {timelineOpen && (
+                    <div className="px-3.5 pb-3 pt-1 border-t border-slate-100 space-y-1.5">
+                      {(run.tasks || []).length === 0 ? (
+                        <div className="text-xs text-slate-500 py-1.5 flex items-center gap-2">
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                          <span>Task Architect decomposing objective into dependency DAG...</span>
+                        </div>
+                      ) : (
+                        run.tasks.map((task) => (
+                          <button
+                            key={task.id}
+                            type="button"
+                            onClick={() => onInspectTask(task)}
+                            className="w-full text-left p-2 rounded-lg hover:bg-slate-50 border border-transparent hover:border-slate-200/70 flex items-center justify-between gap-2 text-xs transition"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                                {task.id}
+                              </span>
+                              <span className="font-medium text-slate-800 truncate">{task.title}</span>
+                              <span className="hidden sm:inline text-[11px] text-slate-400 truncate">
+                                · {task.assignedAgentName}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {task.latencyMs != null && (
+                                <span className="font-mono text-[10.5px] text-slate-400 tabular-nums">
+                                  {task.latencyMs}ms
+                                </span>
+                              )}
+                              <TaskStatusBadge status={task.status} />
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {run.error && (
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div>{run.error}</div>
+                  </div>
+                )}
+
+                {run.finalOutput && (() => {
+                  const linkedBuild = (builds || []).find((b) => b.runId === run.id);
+                  return (
+                    <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
+                          Synthesized Deliverable · {verifiedCount}/{run.tasks?.length || 0} Tasks Verified
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {linkedBuild && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenBuild(linkedBuild.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-medium transition shadow-2xs"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>Preview in My Builds</span>
+                            </button>
+                          )}
+                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                            ${(run.totalCost || 0).toFixed(4)}
+                          </span>
+                        </div>
+                      </div>
+                      <RichMarkdownRenderer content={run.finalOutput} />
+                    </div>
+                  );
+                })()}
+              </div>
+            );
+          })}
+          <div ref={bottomRef} />
+        </div>
+      </div>
+
+      <div className="px-4 sm:px-6 pb-3 pt-1.5 shrink-0">
+        <form
+          onSubmit={handleDispatch}
+          className="max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
+        >
+          {routingPopoverOpen && (
+            <div className="absolute bottom-full left-2 mb-2 w-64 rounded-xl bg-white border border-slate-200 shadow-lg p-3 space-y-2.5 z-30 text-xs">
+              <div className="font-semibold text-slate-800">Routing & Execution</div>
+              <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100">
+                {[
+                  { id: 'cost', label: 'Fast' },
+                  { id: 'balanced', label: 'Balanced' },
+                  { id: 'quality', label: 'Quality' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRoutingStrategy(opt.id)}
+                    className={`py-1 rounded-md text-[11px] font-medium ${
+                      routingStrategy === opt.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-slate-500">DAG Mode</span>
+                <button                  type="button"
+                  onClick={() => setExecutionMode((m) => (m === 'auto' ? 'manual' : 'auto'))}
+                  className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-slate-700 uppercase"
+                >
+                  {executionMode}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pb-1.5">
+              {attachments.map((att) => (
+                <span
+                  key={att.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[11px] text-slate-700"
+                >
+                  <span className="truncate max-w-[120px]">{att.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                  >
+                    <X className="w-3 h-3 text-slate-400" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              onChange={handleFileAttach}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
+              title="Attach file"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRoutingPopoverOpen((o) => !o)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
+              title="Routing & mode options"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+            </button>
+
+            <textarea
+              rows={1}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleDispatch();
+                }
+              }}
+              placeholder="Send a follow-up objective..."
+              className="flex-1 min-w-0 resize-none bg-transparent text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none py-1"
+            />
+
+            <span className="hidden sm:inline font-mono text-[10.5px] text-slate-400 tabular-nums shrink-0">
+              ~{draftTokens} · {sessionTokensTotal.toLocaleString()} tok
+            </span>
+
+            <button
+              type="submit"
+              disabled={!prompt.trim() || isBusy}
+              className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition"
+              title="Send objective"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 7. TASKS, AGENTS, MEMORY, HISTORY, USAGE, PROJECTS & SETTINGS WORKSPACES
+// ============================================================================
+
+function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask }) {
+  const [viewMode, setViewMode] = useState('topology');
+  const tasks = activeRun?.tasks || [];
+
+  return (
+    <div className="space-y-4 min-w-0">
+      <SectionHeader
+        title="Tasks & Live Agent Topology"
+        subtitle={
+          activeRun
+            ? `Active Run: ${activeRun.objective.slice(0, 72)}`
+            : 'Submit an objective in Orchestrator to inspect live agent routing and task dependencies.'
+        }
+        action={
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/70 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('topology')}
+              className={`px-3 py-1 rounded-md font-medium transition ${
+                viewMode === 'topology' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              Topology Graph
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`px-3 py-1 rounded-md font-medium transition ${
+                viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              Task Queue ({tasks.length})
+            </button>
+          </div>
+        }
+      />
+
+      {viewMode === 'topology' ? (
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-900 text-white">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-mono text-xs font-bold">
+                SUP
+              </div>
+              <div>
+                <div className="text-xs font-semibold">Supervisor Core & Context Router</div>
+                <div className="text-[11px] text-slate-400">
+                  Coordinates {agents.filter((a) => a.enabled).length} active agents across{' '}
+                  {providers.filter((p) => p.enabled).length} providers
+                </div>
+              </div>
+            </div>
+            {activeRun && <RunStatusBadge status={activeRun.status} />}
+          </div>
+
+          {tasks.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {agents.map((ag) => (
+                <div
+                  key={ag.id}
+                  className={`p-3.5 rounded-xl border transition ${
+                    ag.enabled
+                      ? 'bg-slate-50/70 border-slate-200/80'
+                      : 'bg-slate-50/40 border-slate-200/50 opacity-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900">{ag.name}</span>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                      {ag.role}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-500 mt-1.5">{ag.description}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {tasks.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => onInspectTask(task)}
+                  className="text-left p-4 rounded-xl bg-slate-50/70 hover:bg-white border border-slate-200/80 hover:border-blue-300 transition space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-blue-700">{task.id}</span>
+                    <TaskStatusBadge status={task.status} />
+                  </div>
+                  <div className="text-xs font-semibold text-slate-900">{task.title}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
+                    <span>Agent: {task.assignedAgentName}</span>
+                    <span className="font-mono">{task.modelId || 'auto-route'}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden">
+          {tasks.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">No tasks in the active run yet.</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {tasks.map((task) => (
+                <div
+                  key={task.id}
+                  onClick={() => onInspectTask(task)}
+                  className="p-4 hover:bg-slate-50 cursor-pointer flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-700">{task.id}</span>
+                      <span className="text-xs font-semibold text-slate-900 truncate">{task.title}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 truncate">{task.description}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-slate-500">{task.modelId || 'pending'}</span>
+                    <TaskStatusBadge status={task.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) {
+  const [newName, setNewName] = useState('');
+  const [newRole, setNewRole] = useState('specialist');
+  const [newPrompt, setNewPrompt] = useState('');
+
+  const handleCreateAgent = (e) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setAgents((prev) => [
+      ...prev,
+      {
+        id: `agent-${Date.now()}`,
+        name: newName.trim(),
+        role: newRole.trim() || 'specialist',
+        runtimeType: 'native',
+        description: 'Custom user-configured specialist agent.',
+        capabilities: ['reasoning', 'analysis', 'coding'],
+        preferredProviderId: 'auto',
+        preferredModelId: 'auto',
+        enabled: true,
+        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized RavenX OS agent.`
+      }
+    ]);
+    setNewName('');
+    setNewPrompt('');
+    showToast('Added specialist agent to workforce.', 'success');
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="AI Workforce & Specialist Agents"
+        subtitle="Configure agent roles, system instructions, and optional pinned model bindings."
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        {agents.map((agent) => (
+          <div
+            key={agent.id}
+            className={`rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${
+              agent.enabled ? '' : 'opacity-60'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold text-slate-900">{agent.name}</h3>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                    {agent.role}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">{agent.description}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setAgents((prev) =>
+                    prev.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a))
+                  )
+                }
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
+                  agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {agent.enabled ? 'Active' : 'Disabled'}
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500">Model Binding</span>
+              <select
+                value={
+                  agent.preferredModelId === 'auto'
+                    ? 'auto'
+                    : `${agent.preferredProviderId}::${agent.preferredModelId}`
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'auto') {
+                    setAgents((prev) =>
+                      prev.map((a) =>
+                        a.id === agent.id
+                          ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' }
+                          : a
+                      )
+                    );
+                  } else {
+                    const [pId, mId] = val.split('::');
+                    setAgents((prev) =>
+                      prev.map((a) =>
+                        a.id === agent.id
+                          ? { ...a, preferredProviderId: pId, preferredModelId: mId }
+                          : a
+                      )
+                    );
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
+              >
+                <option value="auto">Auto Router</option>
+                {providers
+                  .filter((p) => p.enabled)
+                  .flatMap((p) =>
+                    (p.models || [])
+                      .filter((m) => m.enabled !== false)
+                      .map((m) => (
+                        <option key={`${p.id}::${m.id}`} value={`${p.id}::${m.id}`}>
+                          {p.name}: {m.id}
+                        </option>
+                      ))
+                  )}
+              </select>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <form
+        onSubmit={handleCreateAgent}
+        className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs"
+      >
+        <div className="font-semibold text-slate-900">Register Custom Specialist Agent</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            required
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Agent Name (e.g. Security Auditor)"
+            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value)}
+            placeholder="Role tag (e.g. security, docs)"
+            className="px-3 py-2 rounded-lg border border-slate-200 font-mono focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+        <textarea
+          rows={2}
+          value={newPrompt}
+          onChange={(e) => setNewPrompt(e.target.value)}
+          placeholder="System instructions for this agent role..."
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+        />
+        <button
+          type="submit"
+          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
+        >
+          Add Agent
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onDeleteMemory }) {
+  const [title, setTitle] = useState('');
+  const [summary, setSummary] = useState('');
+  const [category, setCategory] = useState('decision');
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    if (!title.trim() || !summary.trim()) return;
+    onAddMemory({
+      id: `mem-${Date.now()}`,
+      projectId: activeProjectId,
+      category,
+      title: title.trim(),
+      summary: summary.trim(),
+      source: 'Manual Project Decision',
+      createdAt: new Date().toISOString()
+    });
+    setTitle('');
+    setSummary('');
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Shared Project Memory & Context"
+        subtitle="Persistent architectural decisions and discoveries selectively retrieved by agents."
+      />
+
+      <form onSubmit={handleSave} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Decision or fact title..."
+            className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+          />
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
+          >
+            <option value="decision">Architectural Decision</option>
+            <option value="discovery">Shared Discovery</option>
+          </select>
+        </div>
+        <textarea
+          rows={2}
+          required
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          placeholder="Concise context summary injected into relevant downstream tasks..."
+          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+        />
+        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
+          Store Context Entry
+        </button>
+      </form>
+
+      <div className="space-y-2.5">
+        {memories.length === 0 ? (
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
+            No stored project decisions or discoveries yet.
+          </div>
+        ) : (
+          memories.map((m) => (
+            <div
+              key={m.id}
+              className="rounded-xl bg-white border border-slate-200/80 p-4 flex items-start justify-between gap-3"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] uppercase">
+                    {m.category}
+                  </span>
+                  <h3 className="text-xs font-semibold text-slate-900 truncate">{m.title}</h3>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">{m.summary}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onDeleteMemory(m.id)}
+                className="p-1.5 text-slate-400 hover:text-rose-600 shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SessionsAndHistoryWorkspace({
+  sessions,
+  runs,
+  events,
+  projects,
+  onOpenSession,
+  onNewChat,
+  onDeleteSession
+}) {
+  const [search, setSearch] = useState('');
+
+  const filteredSessions = useMemo(() => {
+    if (!search.trim()) return sessions;
+    const q = search.toLowerCase();
+    return sessions.filter((s) => s.title.toLowerCase().includes(q));
+  }, [sessions, search]);
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Chat History & Execution Stream"
+        subtitle="Resume previous multi-agent threads or inspect real-time orchestration telemetry."
+        action={
+          <button
+            type="button"
+            onClick={onNewChat}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>New Chat</span>
+          </button>
+        }
+      />
+
+      <div className="relative max-w-md">
+        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search conversation history..."
+          className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:border-blue-500 focus:outline-none"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 space-y-2">
+          {filteredSessions.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
+              No saved conversation threads yet.
+            </div>
+          ) : (
+            filteredSessions.map((sess) => {
+              const sessRuns = runs.filter((r) => (r.sessionId || 'default-session') === sess.id);
+              const proj = projects.find((p) => p.id === sess.projectId);
+              return (
+                <div
+                  key={sess.id}
+                  className="rounded-xl bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-3 hover:border-blue-300 transition"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenSession(sess.id, sess.projectId)}
+                    className="text-left min-w-0 flex-1"
+                  >
+                    <div className="text-xs font-semibold text-slate-900 truncate">{sess.title}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                      {proj?.name || 'Workspace'} · {sessRuns.length} run{sessRuns.length === 1 ? '' : 's'}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteSession(sess.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 shrink-0"
+                    title="Delete thread"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 p-4 space-y-2.5 max-h-[460px] overflow-y-auto">
+          <div className="text-xs font-semibold text-slate-900">Recent Orchestration Events</div>
+          {events.length === 0 ? (
+            <p className="text-xs text-slate-400">No events recorded yet.</p>
+          ) : (
+            events.slice(0, 25).map((evt) => (
+              <div key={evt.id} className="p-2.5 rounded-lg bg-slate-50 text-xs space-y-0.5">
+                <div className="font-medium text-slate-800">{evt.title}</div>
+                {evt.detail && <div className="text-[11px] text-slate-500 truncate">{evt.detail}</div>}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function UsageCostWorkspace({ runs }) {
+  const totals = useMemo(() => {
+    let input = 0;
+    let output = 0;
+    let cost = 0;
+    for (const r of runs) {
+      input += r.inputTokens || 0;
+      output += r.outputTokens || 0;
+      cost += r.totalCost || 0;
+    }
+    return { input, output, total: input + output, cost };
+  }, [runs]);
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Usage & Cost Intelligence"
+        subtitle="Token consumption and estimated BYOK spend across project orchestration runs."
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Total Tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.total.toLocaleString()}</div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Input / Output Split</div>
+          <div className="text-sm font-mono font-semibold text-slate-900 mt-2">
+            {totals.input.toLocaleString()} in · {totals.output.toLocaleString()} out
+          </div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreateProject }) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+
+  const handleAdd = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onCreateProject({
+      id: `proj-${Date.now().toString(36)}`,
+      name: name.trim(),
+      description: description.trim() || 'Dedicated multi-agent orchestration workspace.',
+      createdAt: new Date().toISOString()
+    });
+    setName('');
+    setDescription('');
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Projects & Isolated Workspaces"
+        subtitle="Each project maintains isolated runs, conversation threads, and shared agent memory."
+      />
+
+      <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="New Project Name..."
+            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Project scope & context..."
+            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
+          Create Project
+        </button>
+      </form>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {projects.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => onSelectProject(p.id)}
+            className={`text-left p-4 rounded-2xl border transition ${
+              p.id === activeProjectId
+                ? 'bg-blue-50/60 border-blue-300'
+                : 'bg-white border-slate-200/80 hover:border-slate-300'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-900">{p.name}</span>
+              {p.id === activeProjectId && (
+                <span className="text-[10.5px] font-medium text-blue-700">Active</span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-1">{p.description}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 8. PUBLIC LEGAL & PRIVACY CENTER (PHASE 3 — ACCESSIBLE WITHOUT LOGIN)
+// ============================================================================
+
+function LegalAndComplianceWorkspace({ authUser, showToast }) {
+  const [catalog, setCatalog] = useState(null);
+  const [selectedDocId, setSelectedDocId] = useState('privacy_policy');
+  const [consents, setConsents] = useState({});
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [analyticsOptIn, setAnalyticsOptIn] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/v1/legal')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.documents) setCatalog(data);
+      })
+      .catch(() => {});
+
+    if (authUser) {
+      fetch('/api/v1/account/consents', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.latest) {
+            setConsents(data.latest);
+            setMarketingOptIn(Boolean(data.latest.marketing_communications?.granted));
+            setAnalyticsOptIn(Boolean(data.latest.optional_telemetry?.granted));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [authUser]);
+
+  const docs = catalog?.documents || [];
+  const activeDoc = docs.find((d) => d.id === selectedDocId) || docs[0] || null;
+
+  const handleSaveConsent = async (documentType, granted, lawfulBasis = 'consent') => {
+    if (!authUser) {
+      localStorage.setItem(`ravenx_consent_${documentType}`, JSON.stringify({ granted, at: new Date().toISOString() }));
+      showToast('Saved local browser consent preference.', 'info');
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/account/consents', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentType,
+          documentVersion: catalog?.version || '2026.1.0',
+          granted,
+          lawfulBasis
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setConsents((prev) => ({ ...prev, [documentType]: data.consent }));
+        showToast(granted ? `Recorded acceptance for ${documentType}.` : `Withdrew consent for ${documentType}.`, 'success');
+      }
+    } catch {
+      showToast('Failed to record consent on server.', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Legal, Privacy & Compliance Center"
+        subtitle={`Public launch disclosures (Version ${catalog?.version || '2026.1.0'}) · Accessible without login.`}
+        action={
+          authUser && (
+            <button
+              type="button"
+              onClick={() => handleSaveConsent('terms_and_privacy_bundle', true, 'contract')}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+            >
+              {consents.terms_and_privacy_bundle?.granted ? 'Terms Accepted ✓' : 'Accept Terms & Privacy'}
+            </button>
+          )
+        }
+      />
+
+      {catalog?.legalReviewNotice && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+          {catalog.legalReviewNotice}
+        </div>
+      )}
+
+      {/* Granular Consent Controls (Cookie/Telemetry + Unbundled Marketing Opt-In) */}
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+          <div>
+            <div className="font-semibold text-slate-900">Marketing Communications (Opt-In Only)</div>
+            <p className="text-slate-500 mt-0.5">
+              Separate, unbundled consent for product release announcements. You may withdraw at any time.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !marketingOptIn;
+              setMarketingOptIn(next);
+              handleSaveConsent('marketing_communications', next, 'consent');
+            }}
+            className={`px-3 py-1.5 rounded-lg font-medium shrink-0 ${
+              marketingOptIn ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            {marketingOptIn ? 'Opted In' : 'Opted Out'}
+          </button>
+        </div>
+
+        <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+          <div>
+            <div className="font-semibold text-slate-900">Optional Diagnostics & Analytics</div>
+            <p className="text-slate-500 mt-0.5">
+              Strictly necessary session cookies are always active; non-essential telemetry requires explicit consent.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !analyticsOptIn;
+              setAnalyticsOptIn(next);
+              handleSaveConsent('optional_telemetry', next, 'consent');
+            }}
+            className={`px-3 py-1.5 rounded-lg font-medium shrink-0 ${
+              analyticsOptIn ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            {analyticsOptIn ? 'Enabled' : 'Disabled'}
+          </button>
+        </div>
+      </div>
+
+      {/* 15 Launch Compliance Documents Master-Detail */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-4 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1 max-h-[540px] overflow-y-auto">
+          {docs.length === 0 ? (
+            <div className="p-4 text-xs text-slate-500">
+              Start the RavenX backend server (`npm start`) to load the 15 versioned legal policies.
+            </div>
+          ) : (
+            docs.map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => setSelectedDocId(doc.id)}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs transition flex items-center gap-2 ${
+                  activeDoc?.id === doc.id
+                    ? 'bg-blue-50 text-blue-800 font-semibold'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <span className="font-mono text-[10.5px] text-slate-400 w-5 shrink-0">
+                  {String(doc.number).padStart(2, '0')}
+                </span>
+                <span className="truncate">{doc.title}</span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="lg:col-span-8 rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3 min-h-[360px]">
+          {activeDoc ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  {activeDoc.number}. {activeDoc.title}
+                </h2>
+                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                  v{activeDoc.version}
+                </span>
+              </div>
+              <p className="text-xs font-medium text-slate-600">{activeDoc.summary}</p>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                {activeDoc.body}
+              </div>
+            </>
+          ) : (
+            <div className="text-xs text-slate-500">Select a policy document to inspect.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 9. COMMERCIAL BILLING & SUBSCRIPTIONS WORKSPACE (PHASE 6)
+// ============================================================================
+
+function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
+  const [billing, setBilling] = useState(null);
+  const [plans, setPlans] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const loadBilling = useCallback(async () => {
+    try {
+      const plansRes = await fetch('/api/v1/billing/plans');
+      if (plansRes.ok) {
+        const pd = await plansRes.json();
+        setPlans(pd.plans || []);
+      }
+      if (authUser) {
+        const stRes = await fetch('/api/v1/billing/status', {
+          credentials: 'include',
+          headers: { 'x-workspace-id': workspaceId }
+        });
+        if (stRes.ok) {
+          setBilling(await stRes.json());
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [authUser, workspaceId]);
+
+  useEffect(() => {
+    loadBilling();
+  }, [loadBilling]);
+
+  const handleCheckout = async (planId) => {
+    if (!authUser) {
+      showToast('Sign in to manage workspace subscriptions.', 'info');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/billing/checkout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': workspaceId
+        },
+        body: JSON.stringify({ planId })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Payment provider checkout unavailable.', 'error');
+        return;
+      }
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl);
+      }
+    } catch {
+      showToast('Unable to reach billing service.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancelSubscription = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/billing/cancel', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-workspace-id': workspaceId }
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.message || 'Cancellation failed.', 'error');
+      } else {
+        showToast('Subscription set to cancel at period end.', 'info');
+        loadBilling();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="Plans, Entitlements & Billing"
+        subtitle="Server-enforced workspace run quotas, concurrency tiers, and verified payment webhooks."
+        action={
+          billing?.plan?.id && billing.plan.id !== 'free' && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleCancelSubscription}
+              className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium"
+            >
+              Cancel Subscription
+            </button>
+          )
+        }
+      />
+
+      {billing && !billing.providerConfigured && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+          Live Stripe checkout keys (`STRIPE_SECRET_KEY`) are not configured on this server. Paid upgrades remain disabled until verified payment credentials are set.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {plans.map((plan) => {
+          const isCurrent = (billing?.plan?.id || 'free') === plan.id;
+          return (
+            <div
+              key={plan.id}
+              className={`rounded-2xl bg-white border p-5 flex flex-col justify-between space-y-4 ${
+                isCurrent ? 'border-blue-400 ring-1 ring-blue-200' : 'border-slate-200/80'
+              }`}
+            >
+              <div className="space-y-2">                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-900">{plan.name}</span>
+                  {isCurrent && (
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10.5px] font-medium">
+                      Current Plan
+                    </span>
+                  )}
+                </div>
+                <div className="text-2xl font-bold text-slate-900 tabular-nums">
+                  ${plan.priceMonthlyUsd}
+                  <span className="text-xs font-normal text-slate-500"> / mo</span>
+                </div>
+                <ul className="space-y-1.5 pt-2 text-xs text-slate-600">
+                  {(plan.features || []).map((f, i) => (
+                    <li key={i} className="flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {plan.id !== 'free' && !isCurrent && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleCheckout(plan.id)}
+                  className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium transition"
+                >
+                  Upgrade to {plan.name}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {billing?.invoices?.length > 0 && (
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-2.5 text-xs">
+          <div className="font-semibold text-slate-900">Invoice History</div>
+          <div className="divide-y divide-slate-100">
+            {billing.invoices.map((inv) => (
+              <div key={inv.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono font-medium text-slate-800">
+                    {inv.external_invoice_id || inv.id} · ${(inv.amount_cents / 100).toFixed(2)} {inv.currency}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Status: {inv.status} {inv.refund_status ? `· Refund: ${inv.refund_status}` : ''}
+                  </div>
+                </div>
+                {inv.status === 'paid' && !inv.refund_status && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(inv.id)}/refund`, {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { 'x-workspace-id': workspaceId }
+                      });
+                      if (res.ok) {
+                        showToast('Refund request recorded.', 'info');
+                        loadBilling();
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
+                  >
+                    Request Refund
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 10. SRE OBSERVABILITY, TEAM RBAC & SETTINGS WORKSPACES
+// ============================================================================
+
+function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs, providers, showToast }) {
+  const [metricsSnapshot, setMetricsSnapshot] = useState(null);
+  const [loadingMetrics, setLoadingMetrics] = useState(false);
+
+  const fetchMetrics = useCallback(async () => {
+    if (!authUser) {
+      setMetricsSnapshot(null);
+      return;
+    }
+    setLoadingMetrics(true);
+    try {
+      const res = await fetch('/api/v1/metrics', {
+        credentials: 'include',
+        headers: { 'x-workspace-id': workspaceId }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMetricsSnapshot(data);
+      } else {
+        setMetricsSnapshot(null);
+      }
+    } catch {
+      setMetricsSnapshot(null);
+    } finally {
+      setLoadingMetrics(false);
+    }
+  }, [workspaceId, authUser]);
+
+  useEffect(() => {
+    fetchMetrics();
+  }, [fetchMetrics]);
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="SRE Telemetry, Durable Job Queue & Circuit Breakers"
+        subtitle="Tenant-isolated backend metrics, relational queue depth, and provider circuit states."
+        action={
+          <button
+            type="button"
+            onClick={() => {
+              fetchMetrics();
+              showToast('Refreshed backend SRE telemetry.', 'info');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingMetrics ? 'animate-spin' : ''}`} />
+            <span>Refresh Telemetry</span>
+          </button>
+        }
+      />
+
+      {!authUser && backendOnline && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+          Sign in (18+) to view authenticated workspace SRE metrics and sync encrypted BYOK credentials across sessions.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Backend Runtime</div>
+          <div className="text-base font-semibold text-slate-900 mt-1 flex items-center gap-2">
+            <span className={`w-2 h-2 rounded-full ${backendOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+            <span>{backendOnline ? 'Node.js API Online' : 'Browser Standalone'}</span>
+          </div>
+          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
+            {metricsSnapshot?.uptimeSec != null ? `Uptime: ${metricsSnapshot.uptimeSec}s` : 'Port 8787'}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Durable Job Queue</div>
+          <div className="text-base font-semibold text-slate-900 mt-1">
+            {metricsSnapshot?.queue ? `${metricsSnapshot.queue.queued} queued · ${metricsSnapshot.queue.running} active` : 'In-Browser Worker'}
+          </div>
+          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
+            {metricsSnapshot?.queue ? `DLQ: ${metricsSnapshot.queue.deadLetter} · Lease TTL 30s` : 'PostgreSQL / SQLite WAL'}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">API Latency (p95 / avg)</div>
+          <div className="text-base font-semibold text-slate-900 mt-1">
+            {metricsSnapshot?.http ? `${metricsSnapshot.http.p95Ms} ms / ${metricsSnapshot.http.avgMs} ms` : '—'}
+          </div>
+          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
+            SLO Target: &lt; 200ms cached
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Quota & Plan Tier</div>
+          <div className="text-base font-semibold text-slate-900 mt-1">
+            {metricsSnapshot?.quota
+              ? `${metricsSnapshot.quota.runsToday} / ${metricsSnapshot.quota.dailyRunLimit} runs`
+              : `${runs.length} local runs`}
+          </div>
+          <div className="font-mono text-[10.5px] text-slate-400 mt-1 uppercase">
+            Plan: {metricsSnapshot?.quota?.planTier || 'free'}
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-slate-900">Provider Circuit Breakers & Health</h3>
+          <span className="font-mono text-[10.5px] text-slate-400">Trip threshold: 5 consecutive failures · 30s half-open</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          {providers.map((p) => {
+            const cb = metricsSnapshot?.circuitBreakers?.[p.typeId];
+            const state = cb?.state || (p.enabled ? 'CLOSED' : 'DISABLED');
+            return (
+              <div key={p.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 truncate">{p.name}</div>
+                  <div className="font-mono text-[10.5px] text-slate-400 truncate">
+                    {cb ? `Failures: ${cb.failures}` : p.status}
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                    state === 'OPEN'
+                      ? 'bg-rose-100 text-rose-700'
+                      : state === 'HALF_OPEN'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {state}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SettingsWorkspace({
+  maxConcurrency,
+  setMaxConcurrency,
+  backendOnline,
+  authUser,
+  onAuthCleared,
+  workspaceId,
+  onOpenVault,
+  showToast
+}) {
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('member');
+  const [invitations, setInvitations] = useState([]);
+  const [lastToken, setLastToken] = useState('');
+
+  useEffect(() => {
+    if (!authUser) return;
+    fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+      credentials: 'include',
+      headers: { 'x-workspace-id': workspaceId }
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.invitations) setInvitations(d.invitations);
+      })
+      .catch(() => {});
+  }, [authUser, workspaceId]);
+
+  const handleInviteMember = async (e) => {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-workspace-id': workspaceId
+      },
+      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setInviteEmail('');
+      setLastToken(data.inviteToken || '');
+      setInvitations((prev) => [data.invitation, ...prev]);
+      showToast('Workspace invitation created.', 'success');
+    } else {
+      showToast(data.message || 'Failed to create invitation.', 'error');
+    }
+  };
+
+  const handleExportPersonalData = async () => {
+    const res = await fetch('/api/v1/account/export', { credentials: 'include' });
+    if (!res.ok) {
+      showToast('Sign in to export personal data.', 'error');
+      return;
+    }
+    const data = await res.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ravenx-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported portable GDPR JSON archive.', 'success');
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!window.confirm('Permanently delete your account, owned workspaces, stored keys, and runs? This cannot be undone.')) {
+      return;
+    }
+    const res = await fetch('/api/v1/account', { method: 'DELETE', credentials: 'include' });
+    if (res.ok) {
+      onAuthCleared?.();
+      showToast('Account and owned workspace data permanently erased.', 'info');
+    } else {
+      showToast('Unable to delete account.', 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-5 min-w-0">
+      <SectionHeader
+        title="System Settings, Team RBAC & Data Rights"
+        subtitle="Configure DAG concurrency limits, workspace invitations, GDPR data export, and account erasure."
+      />
+
+      <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-4 text-xs">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="font-semibold text-slate-900">Parallel DAG Worker Concurrency</div>
+            <div className="text-slate-500">Maximum independent tasks executed simultaneously per run.</div>
+          </div>
+          <select
+            value={maxConcurrency}
+            onChange={(e) => setMaxConcurrency(Number(e.target.value))}
+            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono"
+          >
+            <option value={1}>1 (Sequential)</option>
+            <option value={2}>2 Workers</option>
+            <option value={3}>3 Workers</option>
+            <option value={4}>4 Workers</option>
+          </select>
+        </div>
+
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-semibold text-slate-900">Backend Persistence & Tenant-Scoped SSE Stream</div>
+            <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+              Workspace: {workspaceId} · Status: {backendOnline ? (authUser ? 'Authenticated Sync Active (/api/v1)' : 'Backend Online (Sign in to sync)') : 'Standalone Browser Mode'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenVault}
+            className="px-3.5 py-2 rounded-lg bg-slate-900 text-white font-medium"
+          >
+            Manage BYOK Vault
+          </button>
+        </div>
+      </div>
+
+      {authUser && (
+        <>
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-slate-900">
+              <Users className="w-4 h-4 text-blue-600" />
+              <span>Workspace Invitations & RBAC</span>
+            </div>
+            <form onSubmit={handleInviteMember} className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="teammate@company.com"
+                className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+              />
+              <select
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="viewer">Viewer</option>
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
+                Send Invite
+              </button>
+            </form>
+            {lastToken && (
+              <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 font-mono text-[11px] text-blue-900 break-all">
+                Invitation Token: {lastToken}
+              </div>
+            )}
+            {invitations.length > 0 && (
+              <div className="text-[11px] text-slate-500">
+                {invitations.length} invitation(s) issued in this workspace.
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <div className="font-semibold text-slate-900">GDPR Data Portability & Account Erasure</div>
+              <div className="text-slate-500">Export a complete JSON archive or permanently erase your account and owned workspaces.</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportPersonalData}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
+              >
+                Export Personal Data (.json)
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium"
+              >
+                Delete Account
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 11. MY BUILDS STUDIO
+// ============================================================================
+
+function MyBuildsWorkspace({
+  builds,
+  selectedBuildId,
+  onSelectBuild,
+  onDeleteBuild,
+  onGoToOrchestrator,
+  showToast
+}) {
+  const [viewMode, setViewMode] = useState('preview');
+  const [viewport, setViewport] = useState('desktop');
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const activeBuild = useMemo(
+    () => builds.find((b) => b.id === selectedBuildId) || builds[0] || null,
+    [builds, selectedBuildId]
+  );
+
+  const sanitizedBuildHtml = useMemo(
+    () => (activeBuild ? sanitizeSandboxHtml(activeBuild.htmlDoc) : ''),
+    [activeBuild]
+  );
+
+  const handleDownloadHtml = () => {
+    if (!activeBuild) return;
+    const blob = new Blob([sanitizedBuildHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'ravenx-build'}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Downloaded CSP-hardened standalone .html artifact.', 'success');
+  };
+
+  const handleCopySource = () => {
+    if (!activeBuild) return;
+    navigator.clipboard?.writeText(sanitizedBuildHtml);
+    showToast('Copied sanitized HTML source to clipboard.', 'success');
+  };
+
+  const viewportWidthClass =
+    viewport === 'mobile'
+      ? 'max-w-[390px]'
+      : viewport === 'tablet'
+        ? 'max-w-[768px]'
+        : 'w-full';
+
+  return (
+    <div className="space-y-4 min-w-0">
+      <SectionHeader
+        title="My Builds · Interactive Artifact Sandbox"
+        subtitle="CSP-hardened, origin-isolated apps, calculators, and dashboards generated by RavenX Orchestrator."
+        action={
+          <button
+            type="button"
+            onClick={onGoToOrchestrator}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Build New App</span>
+          </button>
+        }
+      />
+
+      {builds.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-10 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+            <Box className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="text-sm font-semibold text-slate-900">No builds generated yet</h2>
+            <p className="text-xs text-slate-500">
+              Ask the Orchestrator to build an app (for example, &ldquo;Build a scientific calculator&rdquo;) and RavenX will sanitize and publish the interactive preview here.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToOrchestrator}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+            <span>Open Orchestrator</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
+          <div className="lg:col-span-3 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1.5 min-w-0">
+            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+              Builds ({builds.length})
+            </div>
+            <div className="space-y-1 max-h-[560px] overflow-y-auto">
+              {builds.map((b) => {
+                const isSelected = activeBuild?.id === b.id;
+                return (
+                  <div
+                    key={b.id}
+                    className={`rounded-xl border p-2.5 transition flex items-start justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-blue-50/70 border-blue-300 text-slate-900'
+                        : 'bg-slate-50/60 border-transparent hover:bg-slate-100/70 text-slate-700'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectBuild(b.id)}
+                      className="text-left min-w-0 flex-1"
+                    >
+                      <div className="text-xs font-semibold truncate">{b.title}</div>
+                      <div className="flex items-center gap-1.5 mt-1 text-[10.5px] text-slate-400 font-mono">
+                        <span className="uppercase px-1.5 py-0.2 bg-white border border-slate-200 rounded text-slate-600">
+                          {b.language}
+                        </span>
+                        <span>{new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBuild(b.id)}
+                      className="p-1 rounded text-slate-400 hover:text-rose-600 shrink-0"
+                      title="Delete build"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {activeBuild && (
+            <div className="lg:col-span-9 rounded-2xl bg-white border border-slate-200/80 overflow-hidden flex flex-col min-w-0">
+              <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="inline-flex p-0.5 rounded-lg bg-slate-200/80 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('preview')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition ${
+                        viewMode === 'preview' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Live Preview</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('code')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition ${
+                        viewMode === 'code' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      <Code2 className="w-3.5 h-3.5" />
+                      <span>Source Code</span>
+                    </button>
+                  </div>
+
+                  {viewMode === 'preview' && (
+                    <div className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 text-slate-600">
+                      <button
+                        type="button"
+                        onClick={() => setViewport('desktop')}
+                        title="Desktop viewport"
+                        className={`p-1.5 rounded-md ${viewport === 'desktop' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
+                      >
+                        <Monitor className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewport('tablet')}
+                        title="Tablet viewport"
+                        className={`p-1.5 rounded-md ${viewport === 'tablet' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
+                      >
+                        <Tablet className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewport('mobile')}
+                        title="Mobile viewport"
+                        className={`p-1.5 rounded-md ${viewport === 'mobile' ? 'bg-white text-slate-900 shadow-2xs' : ''}`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRefreshKey((k) => k + 1)}
+                    className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 text-xs"
+                    title="Reload sandbox"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopySource}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Copy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadHtml}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export .html</span>
+                  </button>
+                </div>
+              </div>
+
+              {viewMode === 'preview' ? (
+                <div className="bg-slate-100/80 p-3 sm:p-4 flex justify-center min-h-[540px]">
+                  <div
+                    className={`${viewportWidthClass} w-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200`}
+                  >
+                    <iframe
+                      key={`${activeBuild.id}-${refreshKey}`}
+                      title={activeBuild.title}
+                      srcDoc={sanitizedBuildHtml}
+                      sandbox="allow-scripts allow-forms allow-modals"
+                      className="w-full h-[540px] border-0 bg-white block"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto max-h-[560px] leading-relaxed">
+                  <code>{sanitizedBuildHtml}</code>
+                </pre>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 12. PROVIDERS & MODELS STUDIO
+// ============================================================================
+
+function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault }) {
+  const catalogList = useMemo(() => Object.values(PROVIDER_TEMPLATES), []);
+  const [selectedTypeId, setSelectedTypeId] = useState('openai');
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [baseUrlInput, setBaseUrlInput] = useState('');
+  const [orgIdInput, setOrgIdInput] = useState('');
+  const [customModelId, setCustomModelId] = useState('');
+  const [customModelTier, setCustomModelTier] = useState('balanced');
+  const [testing, setTesting] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
+
+  const selectedTemplate = PROVIDER_TEMPLATES[selectedTypeId] || catalogList[0];
+  const connectedProvider = useMemo(
+    () => providers.find((p) => p.typeId === selectedTemplate.id) || null,
+    [providers, selectedTemplate.id]
+  );
+
+  useEffect(() => {
+    setApiKeyInput('');
+    setBaseUrlInput(connectedProvider?.baseUrl || selectedTemplate.defaultBaseUrl);
+    setOrgIdInput(connectedProvider?.organizationId || '');
+  }, [selectedTemplate.id, connectedProvider?.id]);
+
+  const filteredCatalog = useMemo(() => {
+    return catalogList.filter((tpl) => {
+      if (categoryFilter === 'connected') {
+        const match = providers.find((p) => p.typeId === tpl.id);
+        if (!match || !match.enabled) return false;
+      } else if (categoryFilter !== 'all' && tpl.category !== categoryFilter) {
+        return false;
+      }
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        return (
+          tpl.name.toLowerCase().includes(q) ||
+          tpl.id.toLowerCase().includes(q) ||
+          tpl.protocol.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [catalogList, categoryFilter, search, providers]);
+
+  const activeModelsList = connectedProvider?.models || selectedTemplate.models || [];
+
+  const handleSaveAndVerify = async (e) => {
+    e.preventDefault();
+    setTesting(true);
+    try {
+      const encryptedKey = apiKeyInput.trim()
+        ? await VaultCrypto.encryptSecret(apiKeyInput.trim())
+        : connectedProvider?.encryptedKey || null;
+      const maskedKey = apiKeyInput.trim()
+        ? VaultCrypto.maskSecret(apiKeyInput.trim())
+        : connectedProvider?.maskedKey || (selectedTemplate.supportsZeroKeyRuntime ? 'Local / Runtime' : 'No Key');
+
+      const candidate = {
+        id: connectedProvider?.id || `prov-${selectedTemplate.id}-${Date.now()}`,
+        typeId: selectedTemplate.id,
+        name: selectedTemplate.name,
+        baseUrl: baseUrlInput.trim() || selectedTemplate.defaultBaseUrl,
+        organizationId: orgIdInput.trim() || null,
+        encryptedKey,
+        maskedKey,
+        enabled: true,
+        status: 'configured',
+        lastTestedAt: connectedProvider?.lastTestedAt || null,
+        lastLatencyMs: connectedProvider?.lastLatencyMs || null,
+        lastError: null,
+        models: connectedProvider?.models || selectedTemplate.models.map((m) => ({ ...m, enabled: true }))
+      };
+
+      const res = await ProviderAdapter.testConnection(candidate);
+      candidate.status = 'tested';
+      candidate.lastTestedAt = new Date().toISOString();
+      candidate.lastLatencyMs = res.latencyMs;
+
+      setProviders((prev) =>
+        connectedProvider
+          ? prev.map((p) => (p.id === connectedProvider.id ? candidate : p))
+          : [...prev, candidate]
+      );
+      setApiKeyInput('');
+      emitEvent?.({
+        type: 'provider_verified',
+        title: `${selectedTemplate.name} verified & activated`,
+        detail: `1-token health probe succeeded in ${res.latencyMs}ms`
+      });
+      showToast(`${selectedTemplate.name} verified (${res.latencyMs}ms).`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Verification failed.', 'error');
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleDiscoverModels = async () => {
+    if (!connectedProvider) {
+      showToast('Connect and verify this provider first to discover live models.', 'info');
+      return;
+    }
+    setDiscovering(true);
+    try {
+      const discovered = await ProviderAdapter.discoverModels(connectedProvider);
+      if (discovered.length > 0) {
+        setProviders((prev) =>
+          prev.map((p) => (p.id === connectedProvider.id ? { ...p, models: discovered } : p))
+        );
+        showToast(`Discovered ${discovered.length} models from ${selectedTemplate.name}.`, 'success');
+      }
+    } catch (err) {
+      showToast(err.message || 'Model discovery failed for this endpoint.', 'error');
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleToggleProvider = () => {
+    if (!connectedProvider) return;
+    setProviders((prev) =>
+      prev.map((p) => (p.id === connectedProvider.id ? { ...p, enabled: !p.enabled } : p))
+    );
+  };
+
+  const handleToggleModel = (modelId) => {
+    if (!connectedProvider) {
+      const newProv = {
+        id: `prov-${selectedTemplate.id}-${Date.now()}`,
+        typeId: selectedTemplate.id,
+        name: selectedTemplate.name,
+        baseUrl: selectedTemplate.defaultBaseUrl,
+        organizationId: null,
+        encryptedKey: null,
+        maskedKey: selectedTemplate.supportsZeroKeyRuntime ? 'Local / Runtime' : 'Needs API Key',
+        enabled: true,
+        status: selectedTemplate.supportsZeroKeyRuntime ? 'connected' : 'configured',
+        models: selectedTemplate.models.map((m) => ({
+          ...m,
+          enabled: m.id === modelId ? false : true
+        }))
+      };
+      setProviders((prev) => [...prev, newProv]);
+      return;
+    }
+    setProviders((prev) =>
+      prev.map((p) =>
+        p.id === connectedProvider.id
+          ? {
+              ...p,
+              models: (p.models || []).map((m) =>
+                m.id === modelId ? { ...m, enabled: m.enabled === false } : m
+              )
+            }
+          : p
+      )
+    );
+  };
+
+  const handleAddCustomModel = (e) => {
+    e.preventDefault();
+    const id = customModelId.trim();
+    if (!id) return;
+    const newModel = {
+      id,
+      name: id,
+      tier: customModelTier,
+      capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
+      contextWindow: 128000,
+      inputCostPer1M: null,
+      outputCostPer1M: null,
+      enabled: true
+    };
+    if (!connectedProvider) {
+      setProviders((prev) => [
+        ...prev,
+        {
+          id: `prov-${selectedTemplate.id}-${Date.now()}`,
+          typeId: selectedTemplate.id,
+          name: selectedTemplate.name,
+          baseUrl: selectedTemplate.defaultBaseUrl,
+          organizationId: null,
+          encryptedKey: null,
+          maskedKey: selectedTemplate.supportsZeroKeyRuntime ? 'Local / Runtime' : 'Needs API Key',
+          enabled: true,
+          status: selectedTemplate.supportsZeroKeyRuntime ? 'connected' : 'configured',
+          models: [...selectedTemplate.models.map((m) => ({ ...m, enabled: true })), newModel]
+        }
+      ]);
+    } else {
+      setProviders((prev) =>
+        prev.map((p) =>
+          p.id === connectedProvider.id
+            ? { ...p, models: [...(p.models || []), newModel] }
+            : p
+        )
+      );
+    }
+    setCustomModelId('');
+    showToast(`Added "${id}" to ${selectedTemplate.name} routing pool.`, 'success');
+  };
+
+  const handleDisconnect = () => {
+    if (!connectedProvider) return;
+    setProviders((prev) => prev.filter((p) => p.id !== connectedProvider.id));
+    showToast(`Disconnected ${selectedTemplate.name} and wiped local credentials.`, 'info');
+  };
+
+  const filterTabs = [
+    { id: 'all', label: 'All' },
+    { id: 'connected', label: 'Active' },
+    { id: 'model_provider', label: 'Cloud APIs' },
+    { id: 'local_model', label: 'Local' },
+    { id: 'coding_agent', label: 'CLI Agents' }
+  ];
+
+  return (
+    <div className="space-y-4 min-w-0">
+      <SectionHeader
+        title="Providers & Model Routing Pool"
+        subtitle="Connect BYOK credentials, verify endpoints with 1-token probes, and govern model routing availability."
+        action={
+          <button
+            type="button"
+            onClick={onOpenVault}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+          >
+            <Key className="w-3.5 h-3.5 text-blue-400" />
+            <span>BYOK Vault</span>
+          </button>
+        }
+      />
+
+      <div className="rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-slate-800/90 p-3 sm:p-4 text-slate-100 shadow-xl">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
+          <div className="lg:col-span-4 rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-3 min-w-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter providers & runtimes..."
+                className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {filterTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                    categoryFilter === tab.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5">
+              {filteredCatalog.map((tpl) => {
+                const conn = providers.find((p) => p.typeId === tpl.id);
+                const isSelected = tpl.id === selectedTemplate.id;
+                const isHealthy = conn && conn.enabled && (conn.status === 'connected' || conn.status === 'tested');
+                const enabledModelsCount = conn
+                  ? (conn.models || []).filter((m) => m.enabled !== false).length
+                  : tpl.models.length;
+
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setSelectedTypeId(tpl.id)}
+                    className={`w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2.5 ${
+                      isSelected
+                        ? 'bg-blue-600/15 border-blue-500/50 text-white'
+                        : isHealthy
+                          ? 'bg-slate-900/60 border-transparent hover:bg-slate-800/70 text-slate-200'
+                          : 'bg-slate-950/40 border-transparent hover:bg-slate-800/50 text-slate-400 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProviderBrandLogo typeId={tpl.id} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{tpl.name}</div>
+                        <div className="font-mono text-[10px] text-slate-400 truncate">
+                          {enabledModelsCount} model{enabledModelsCount === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      {isHealthy ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          Live
+                        </span>
+                      ) : conn ? (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px]">
+                          Paused
+                        </span>
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-8 space-y-4 min-w-0">
+            <form
+              onSubmit={handleSaveAndVerify}
+              className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <ProviderBrandLogo typeId={selectedTemplate.id} />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-semibold text-white">{selectedTemplate.name}</h2>
+                      <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                        {selectedTemplate.protocol}
+                      </span>
+                      {connectedProvider?.lastLatencyMs != null && (
+                        <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 tabular-nums">
+                          {connectedProvider.lastLatencyMs} ms
+                        </span>                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">{selectedTemplate.description}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={selectedTemplate.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition"
+                  >
+                    <span>Docs</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </a>
+                  {connectedProvider && (
+                    <button
+                      type="button"
+                      onClick={handleToggleProvider}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                        connectedProvider.enabled
+                          ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
+                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                      }`}
+                    >
+                      {connectedProvider.enabled ? 'Active' : 'Disabled'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1.5">
+                    BYOK API Key {selectedTemplate.supportsZeroKeyRuntime ? '(Optional)' : '(Required)'}
+                  </label>
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder={
+                      connectedProvider?.maskedKey
+                        ? `Stored: ${connectedProvider.maskedKey}`
+                        : 'sk-... or provider API secret'
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1.5">API Base Endpoint</label>
+                  <input
+                    type="url"
+                    required
+                    value={baseUrlInput}
+                    onChange={(e) => setBaseUrlInput(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                {selectedTemplate.id === 'openai' && (
+                  <div className="sm:col-span-2">
+                    <label className="block font-medium text-slate-300 mb-1.5">Organization ID (Optional)</label>
+                    <input
+                      type="text"
+                      value={orgIdInput}
+                      onChange={(e) => setOrgIdInput(e.target.value)}
+                      placeholder="org-..."
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+                <div>
+                  {connectedProvider && (
+                    <button
+                      type="button"
+                      onClick={handleDisconnect}
+                      className="px-3 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/60 font-medium transition"
+                    >
+                      Disconnect & Wipe Key
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {selectedTemplate.supportsDiscovery && (
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={handleDiscoverModels}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition"
+                    >
+                      {discovering ? 'Discovering...' : 'Discover Live Models'}
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={testing}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition disabled:opacity-50"
+                  >
+                    {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    <span>{testing ? 'Probing (1 token)...' : 'Save & Verify'}</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-white">
+                    Model Routing Pool ({activeModelsList.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Context windows, token rates, and routing switches per model ID.
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 font-medium">
+                    <tr>
+                      <th className="px-4 py-2.5">Model ID</th>
+                      <th className="px-3 py-2.5">Tier</th>
+                      <th className="px-3 py-2.5">Context</th>
+                      <th className="px-3 py-2.5">Price / 1M (In / Out)</th>
+                      <th className="px-4 py-2.5 text-right">Routing</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/80 tabular-nums">
+                    {activeModelsList.map((m) => {
+                      const isModelEnabled = m.enabled !== false;
+                      return (
+                        <tr
+                          key={m.id}
+                          className={`transition ${isModelEnabled ? 'hover:bg-slate-800/40' : 'opacity-45'}`}
+                        >
+                          <td className="px-4 py-2.5">
+                            <div className="font-mono font-semibold text-slate-100">{m.id}</div>
+                            <div className="text-[10.5px] text-slate-400">{m.name}</div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-md font-mono text-[10px] uppercase ${
+                                m.tier === 'frontier'
+                                  ? 'bg-blue-500/20 text-blue-300'
+                                  : m.tier === 'fast'
+                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {m.tier}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-300">
+                            {m.contextWindow
+                              ? m.contextWindow >= 1000000
+                                ? `${(m.contextWindow / 1048576).toFixed(0)}M`
+                                : `${Math.round(m.contextWindow / 1024)}k`
+                              : '—'}
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-300">
+                            {m.inputCostPer1M != null && m.outputCostPer1M != null
+                              ? `$${m.inputCostPer1M.toFixed(2)} / $${m.outputCostPer1M.toFixed(2)}`
+                              : 'Local / Custom'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleModel(m.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                                isModelEnabled
+                                  ? 'bg-blue-600 text-white hover:bg-blue-500'
+                                  : 'bg-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {isModelEnabled ? 'Enabled' : 'Disabled'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <form
+                onSubmit={handleAddCustomModel}
+                className="p-3 bg-slate-950/60 border-t border-slate-800 flex flex-wrap items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={customModelId}
+                  onChange={(e) => setCustomModelId(e.target.value)}
+                  placeholder="Register custom model ID (e.g. claude-sonnet-4-20250514, gpt-4.1)..."
+                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+                />
+                <select
+                  value={customModelTier}
+                  onChange={(e) => setCustomModelTier(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 text-xs"
+                >
+                  <option value="fast">Fast Tier</option>
+                  <option value="balanced">Balanced Tier</option>
+                  <option value="frontier">Frontier Tier</option>
+                </select>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
+                >
+                  Add Model
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 13. BYOK PROVIDER VAULT MODAL & COMMAND PALETTE MODAL
+// ============================================================================
+
+function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToast, sessionMetrics }) {
+  const [selectedTypeId, setSelectedTypeId] = useState('openai');
+  const [keyInput, setKeyInput] = useState('');
+  const [probing, setProbing] = useState(false);
+
+  if (!isOpen) return null;
+
+  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'ollama'];
+  const activeTpl = PROVIDER_TEMPLATES[selectedTypeId] || PROVIDER_TEMPLATES.openai;
+  const existing = providers.find((p) => p.typeId === activeTpl.id);
+
+  const handleQuickSave = async (e) => {
+    e.preventDefault();
+    setProbing(true);
+    try {
+      const encryptedKey = keyInput.trim()
+        ? await VaultCrypto.encryptSecret(keyInput.trim())
+        : existing?.encryptedKey || null;
+      const maskedKey = keyInput.trim()
+        ? VaultCrypto.maskSecret(keyInput.trim())
+        : existing?.maskedKey || 'Local / Runtime';
+
+      const candidate = {
+        id: existing?.id || `prov-${activeTpl.id}-${Date.now()}`,
+        typeId: activeTpl.id,
+        name: activeTpl.name,
+        baseUrl: existing?.baseUrl || activeTpl.defaultBaseUrl,
+        organizationId: existing?.organizationId || null,
+        encryptedKey,
+        maskedKey,
+        enabled: true,
+        status: 'configured',
+        models: existing?.models || activeTpl.models.map((m) => ({ ...m, enabled: true }))
+      };
+
+      const probe = await ProviderAdapter.testConnection(candidate);
+      candidate.status = 'tested';
+      candidate.lastTestedAt = new Date().toISOString();
+      candidate.lastLatencyMs = probe.latencyMs;
+
+      setProviders((prev) =>
+        existing ? prev.map((p) => (p.id === existing.id ? candidate : p)) : [...prev, candidate]
+      );
+      setKeyInput('');
+      showToast(`${activeTpl.name} verified (${probe.latencyMs}ms).`, 'success');
+    } catch (err) {
+      showToast(err.message || 'Key verification failed.', 'error');
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 p-4 sm:p-5 text-slate-100 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center">
+              <Shield className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-white">BYOK Encrypted Provider Vault</h2>
+              <p className="text-[11px] text-slate-400">AES-GCM-256 local encryption · Ephemeral x-byok-key headers</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {quickTypes.map((tid) => {
+            const tpl = PROVIDER_TEMPLATES[tid];
+            const conn = providers.find((p) => p.typeId === tid && p.enabled);
+            return (
+              <button
+                key={tid}
+                type="button"
+                onClick={() => {
+                  setSelectedTypeId(tid);
+                  setKeyInput('');
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
+                  selectedTypeId === tid
+                    ? 'bg-blue-600/20 border-blue-500/50 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>{tpl.name}</span>
+                {conn && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <form onSubmit={handleQuickSave} className="rounded-xl bg-slate-950 border border-slate-800 p-3.5 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <ProviderBrandLogo typeId={activeTpl.id} size="sm" />
+              <div>
+                <div className="font-semibold text-white">{activeTpl.name}</div>
+                <div className="font-mono text-[10.5px] text-slate-400">
+                  {existing?.maskedKey || 'Not configured'}
+                </div>
+              </div>
+            </div>
+            {existing && sessionMetrics[existing.id] && (
+              <div className="text-right font-mono text-[10.5px] text-slate-400 tabular-nums">
+                <div>{sessionMetrics[existing.id].tokens.toLocaleString()} tok</div>
+                <div>${sessionMetrics[existing.id].cost.toFixed(4)}</div>
+              </div>
+            )}
+          </div>
+
+          <input
+            type="password"
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder={
+              activeTpl.supportsZeroKeyRuntime
+                ? 'Optional BYOK key (or verify default runtime)'
+                : 'Paste API key (sk-... / AIza... / sk-ant-...)'
+            }
+            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+          />
+
+          <div className="flex items-center justify-between gap-2">
+            {existing ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setProviders((prev) => prev.filter((p) => p.id !== existing.id));
+                  showToast(`Removed ${activeTpl.name} key from vault.`, 'info');
+                }}
+                className="text-rose-400 hover:underline text-[11px]"
+              >
+                Delete Key
+              </button>
+            ) : (
+              <span className="text-[11px] text-slate-500">1-token health check on save</span>
+            )}
+
+            <button
+              type="submit"
+              disabled={probing}
+              className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition disabled:opacity-50"
+            >
+              {probing ? 'Verifying...' : 'Encrypt & Verify'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function CommandPaletteModal({
+  isOpen,
+  onClose,
+  navItems,
+  onNavigate,
+  projects,
+  onSelectProject,
+  onOpenVault,
+  onNewChat
+}) {
+  const [query, setQuery] = useState('');
+
+  if (!isOpen) return null;
+
+  const filteredNav = navItems.filter((n) => n.label.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-start justify-center pt-20 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-white/95 backdrop-blur-lg shadow-2xl rounded-2xl border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center gap-2">
+          <Search className="w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Jump to workspace, project, or action..."
+            className="flex-1 bg-transparent text-xs text-slate-900 focus:outline-none"
+          />
+          <kbd className="font-mono text-[10px] text-slate-400">ESC</kbd>
+        </div>
+        <div className="max-h-72 overflow-y-auto p-2 space-y-1 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              onNewChat();
+              onClose();
+            }}
+            className="w-full text-left px-3 py-2 rounded-lg hover:bg-blue-50 text-blue-700 font-medium flex items-center gap-2"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>New Orchestration Chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenVault();
+              onClose();
+            }}
+            className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 text-slate-800 font-medium flex items-center gap-2"
+          >
+            <Key className="w-3.5 h-3.5 text-slate-500" />
+            <span>Open BYOK Provider Vault</span>
+          </button>
+
+          <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Workspaces</div>
+          {filteredNav.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onNavigate(item.id);
+                  onClose();
+                }}
+                className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center gap-2"
+              >
+                <Icon className="w-3.5 h-3.5 text-slate-400" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          {projects.length > 0 && (
+            <>
+              <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Switch Project</div>
+              {projects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectProject(p.id);
+                    onClose();
+                  }}
+                  className="w-full text-left px-3 py-1.5 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center gap-2"
+                >
+                  <Folder className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="truncate">{p.name}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 14. PRODUCTION AUTH, 18+ GATE, PASSWORD RESET, 2FA & LEGAL CONSENT MODAL
+// ============================================================================
+
+function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLegal, showToast }) {
+  const [mode, setMode] = useState('signin');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [confirmed18Plus, setConfirmed18Plus] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [twoFactorUri, setTwoFactorUri] = useState('');
+  const [twoFactorPassword, setTwoFactorPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  if (!isOpen) return null;
+
+  const isClientAgeValid = () => {
+    if (!dateOfBirth) return false;
+    const dob = new Date(dateOfBirth);
+    if (Number.isNaN(dob.getTime())) return false;
+    const now = new Date();
+    let age = now.getUTCFullYear() - dob.getUTCFullYear();
+    const m = now.getUTCMonth() - dob.getUTCMonth();
+    if (m < 0 || (m === 0 && now.getUTCDate() < dob.getUTCDate())) age--;
+    return age >= 18;
+  };
+
+  const handleSignIn = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/sign-in/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password })
+      });
+      if (!res.ok) {
+        setErrorMsg('Invalid email or password.');
+        return;
+      }
+      const data = await res.json();
+      onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageVerified18Plus: true });
+      showToast('Signed in with HttpOnly session cookie.', 'success');
+      onClose();
+    } catch {
+      setErrorMsg('Authentication service unavailable. Ensure the backend server is running.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignUp = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!confirmed18Plus || !isClientAgeValid()) {
+      setErrorMsg('You must be at least 18 years old and provide a valid Date of Birth to register.');
+      return;
+    }
+    if (!acceptedLegal) {
+      setErrorMsg('Please review and accept the Terms & Privacy Policy before registering.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/sign-up/email', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim() || email.split('@')[0],
+          email: email.trim(),
+          password,
+          dateOfBirth
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(
+          String(data?.message || '').includes('AGE_GATE')
+            ? 'Registration denied: 18+ age verification failed on server.'
+            : 'Unable to complete registration. Verify your details and password length (10+ chars).'
+        );
+        return;
+      }
+
+      // Record explicit versioned Terms/Privacy acceptance & optional unbundled Marketing opt-in
+      await fetch('/api/v1/account/consents', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentType: 'terms_and_privacy_bundle',
+          granted: true,
+          lawfulBasis: 'contract'
+        })
+      }).catch(() => {});
+
+      await fetch('/api/v1/account/consents', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentType: 'marketing_communications',
+          granted: Boolean(marketingOptIn),
+          lawfulBasis: 'consent'
+        })
+      }).catch(() => {});
+
+      onAuthSuccess?.(data.user || { email: email.trim(), name: name.trim(), ageVerified18Plus: true });
+      showToast('18+ Account created with HttpOnly session cookie.', 'success');
+      onClose();
+    } catch {
+      setErrorMsg('Authentication service unavailable. Ensure the backend server is running.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      await fetch('/api/auth/forget-password', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim(),
+          redirectTo: `${window.location.origin}/?reset=1`
+        })
+      });
+      setResetSent(true);
+      showToast('If an account exists, a password reset link was dispatched.', 'info');
+    } catch {
+      setErrorMsg('Unable to dispatch password reset.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEnable2FA = async (e) => {
+    e.preventDefault();
+    if (!twoFactorPassword) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/auth/two-factor/enable', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: twoFactorPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(data.message || 'Unable to enable 2FA. Verify your password.');
+        return;
+      }
+      setTwoFactorUri(data.totpURI || 'TOTP 2FA Enabled');
+      showToast('Two-Factor Authentication (TOTP) enabled.', 'success');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    if (!email.trim()) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      await fetch('/api/auth/email-otp/send-verification-otp', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), type: 'sign-in' })
+      });
+      setOtpSent(true);
+      showToast('If an account exists, a 5-minute single-use code was sent.', 'info');
+    } catch {
+      setErrorMsg('Authentication service unavailable.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/auth/sign-in/email-otp', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), otp: otpCode.trim() })
+      });
+      if (!res.ok) {
+        setErrorMsg('Invalid or expired verification code.');
+        return;
+      }
+      const data = await res.json();
+      onAuthSuccess?.(data.user);
+      showToast('Verified via single-use OTP.', 'success');
+      onClose();
+    } catch {
+      setErrorMsg('Authentication service unavailable.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'include' }).catch(() => {});
+    onAuthSuccess?.(null);
+    showToast('Session revoked and signed out.', 'info');
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 p-5 text-slate-100 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-white">RavenX Account & 18+ Gate</h2>
+              <p className="text-[11px] text-slate-400">Better-Auth · HttpOnly SameSite=Strict · 2FA</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {authUser ? (
+          <div className="space-y-3 text-xs">
+            <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-white">{authUser.name || authUser.email}</div>
+                  <div className="font-mono text-[11px] text-slate-400">{authUser.email}</div>
+                </div>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
+                  18+ Verified
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 border border-rose-800/70 text-rose-200 font-medium"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out & Revoke Session</span>
+              </button>
+            </div>
+
+            {!authUser.twoFactorEnabled && (
+              <form onSubmit={handleEnable2FA} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                <div className="font-semibold text-white">Enable Two-Factor Authentication (TOTP)</div>
+                <input
+                  type="password"
+                  required
+                  value={twoFactorPassword}
+                  onChange={(e) => setTwoFactorPassword(e.target.value)}
+                  placeholder="Confirm current password"
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
+                >
+                  Generate TOTP Secret
+                </button>
+                {twoFactorUri && (
+                  <div className="p-2 rounded bg-slate-900 font-mono text-[10.5px] text-emerald-300 break-all">
+                    {twoFactorUri}
+                  </div>
+                )}
+              </form>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
+              {[
+                { id: 'signin', label: 'Sign In' },
+                { id: 'signup', label: 'Sign Up' },
+                { id: 'otp', label: 'OTP' },
+                { id: 'reset', label: 'Reset' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setMode(t.id);
+                    setErrorMsg('');
+                  }}
+                  className={`py-1.5 rounded-lg font-medium transition ${
+                    mode === t.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 rounded-lg bg-rose-950/70 border border-rose-800/80 text-xs text-rose-200">
+                {errorMsg}
+              </div>
+            )}
+
+            {mode === 'signin' && (
+              <form onSubmit={handleSignIn} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-300 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="architect@domain.com"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition"
+                >
+                  {loading ? 'Authenticating...' : 'Sign In'}
+                </button>
+              </form>
+            )}
+
+            {mode === 'signup' && (
+              <form onSubmit={handleSignUp} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-300 mb-1">Display Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Alex Rivera"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="architect@domain.com"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-300 mb-1">Password (10+ chars)</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={10}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Min 10 characters"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-300 mb-1">Date of Birth (18+)</label>
+                    <input
+                      type="date"
+                      required
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmed18Plus}
+                    onChange={(e) => setConfirmed18Plus(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-700"
+                  />
+                  <span className="text-[11px] text-slate-300 leading-relaxed">
+                    I confirm that I am <strong>18 years of age or older</strong>.
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acceptedLegal}
+                    onChange={(e) => setAcceptedLegal(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-700"
+                  />
+                  <span className="text-[11px] text-slate-300 leading-relaxed">
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenLegal?.();
+                      }}
+                      className="text-blue-400 underline"
+                    >
+                      Terms & Privacy Policy
+                    </button>
+                    .
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={marketingOptIn}
+                    onChange={(e) => setMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-700"
+                  />
+                  <span className="text-[11px] text-slate-400 leading-relaxed">
+                    (Optional) Send me product release notes and updates. You can withdraw consent anytime.
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={loading || !confirmed18Plus || !acceptedLegal}
+                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium transition"
+                >
+                  {loading ? 'Verifying 18+ & Creating Account...' : 'Verify 18+ & Create Account'}
+                </button>
+              </form>
+            )}
+
+            {mode === 'otp' && (
+              <form onSubmit={handleVerifyOtp} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-300 mb-1">Account Email</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="architect@domain.com"
+                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={loading || !email.trim()}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0"
+                    >
+                      Send Code
+                    </button>
+                  </div>
+                </div>
+
+                {otpSent && (
+                  <div>
+                    <label className="block text-slate-300 mb-1">6-Digit Single-Use Code (5 min TTL)</label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={otpCode}                      onChange={(e) => setOtpCode(e.target.value)}
+                      placeholder="000000"
+                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono tracking-widest focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || !otpSent || otpCode.length < 6}
+                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium transition"
+                >
+                  Verify & Sign In
+                </button>
+              </form>
+            )}
+
+            {mode === 'reset' && (
+              <form onSubmit={handleRequestPasswordReset} className="space-y-3 text-xs">
+                <div>
+                  <label className="block text-slate-300 mb-1">Account Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="architect@domain.com"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                {resetSent && (
+                  <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200">
+                    Password reset instructions dispatched. Resetting your password revokes all active sessions.
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition"
+                >
+                  {loading ? 'Dispatching...' : 'Send Password Reset Link'}
+                </button>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 15. MAIN APPLICATION SHELL & ORCHESTRATION SUPERVISOR ENGINE
+// ============================================================================
+
+function RavenXOSApp() {
+  const [activeTab, setActiveTab] = useState('orchestrator');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [inspectedTask, setInspectedTask] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [backendOnline, setBackendOnline] = useState(false);
+  const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
+    try {
+      return localStorage.getItem('ravenx_cookie_notice_v1') === 'acknowledged';
+    } catch {
+      return false;
+    }
+  });
+  const runControllersRef = useRef(new Map());
+
+  const [workspaceId, setWorkspaceId] = useState(() => {
+    try {
+      const existing = localStorage.getItem('ravenx_workspace_id');
+      if (existing) return existing;
+      const fresh = `ws-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('ravenx_workspace_id', fresh);
+      return fresh;
+    } catch {
+      return 'default';
+    }
+  });
+
+  const [projects, setProjects] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_projects_v1') || 'null');
+      return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROJECTS;
+    } catch {
+      return DEFAULT_PROJECTS;
+    }
+  });
+
+  const [activeProjectId, setActiveProjectId] = useState(() => projects[0]?.id || 'proj-default');
+
+  const [providers, setProviders] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_providers_v1') || 'null');
+      return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROVIDERS;
+    } catch {
+      return DEFAULT_PROVIDERS;
+    }
+  });
+
+  const [agents, setAgents] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_agents_v1') || 'null');
+      return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_AGENTS;
+    } catch {
+      return DEFAULT_AGENTS;
+    }
+  });
+
+  const [runs, setRuns] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_runs_v1') || 'null');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [chatSessions, setChatSessions] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_sessions_v1') || 'null');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [activeSessionId, setActiveSessionId] = useState(null);
+  const [activeRunId, setActiveRunId] = useState(null);
+
+  const [memories, setMemories] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_memories_v1') || 'null');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [builds, setBuilds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ravenx_builds_v1') || 'null');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [selectedBuildId, setSelectedBuildId] = useState(null);
+
+  const [events, setEvents] = useState([]);
+  const [routingStrategy, setRoutingStrategy] = useState('balanced');
+  const [executionMode, setExecutionMode] = useState('auto');
+  const [maxConcurrency, setMaxConcurrency] = useState(2);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('ravenx_projects_v1', JSON.stringify(projects));
+      localStorage.setItem('ravenx_providers_v1', JSON.stringify(providers));
+      localStorage.setItem('ravenx_agents_v1', JSON.stringify(agents));
+      localStorage.setItem('ravenx_runs_v1', JSON.stringify(runs.slice(0, 80)));
+      localStorage.setItem('ravenx_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
+      localStorage.setItem('ravenx_memories_v1', JSON.stringify(memories.slice(0, 100)));
+      localStorage.setItem('ravenx_builds_v1', JSON.stringify(builds.slice(0, 40)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [projects, providers, agents, runs, chatSessions, memories, builds]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let es = null;
+
+    fetch('/api/v1/health')
+      .then(async (res) => {
+        if (!cancelled) setBackendOnline(res.ok);
+        if (!res.ok) return;
+
+        const meRes = await fetch('/api/v1/me', { credentials: 'include' }).catch(() => null);
+        if (!meRes || !meRes.ok) return;
+        const md = await meRes.json().catch(() => null);
+        if (cancelled || !md?.user) return;
+
+        setAuthUser(md.user);
+        const serverWsId = md.workspaces?.[0]?.id || workspaceId;
+        if (serverWsId && serverWsId !== workspaceId) {
+          setWorkspaceId(serverWsId);
+          try {
+            localStorage.setItem('ravenx_workspace_id', serverWsId);
+          } catch {
+            // ignore
+          }
+        }
+
+        if (typeof EventSource !== 'undefined' && serverWsId) {
+          es = new EventSource(
+            `/api/v1/events/stream?workspaceId=${encodeURIComponent(serverWsId)}&projectId=${encodeURIComponent(activeProjectId)}`,
+            { withCredentials: true }
+          );
+          es.onmessage = (msg) => {
+            try {
+              const parsed = JSON.parse(msg.data);
+              setEvents((prev) => (prev.some((e) => e.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 120)));
+            } catch {
+              // ignore
+            }
+          };
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBackendOnline(false);
+      });
+
+    return () => {
+      cancelled = true;
+      es?.close();
+    };
+  }, [activeProjectId, authUser?.id]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false);
+        setInspectedTask(null);
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ id: Date.now(), message, type });
+    setTimeout(() => setToast(null), 3600);
+  }, []);
+
+  const emitEvent = useCallback((evt) => {
+    const entry = {
+      id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      ...evt
+    };
+    setEvents((prev) => [entry, ...prev].slice(0, 120));
+  }, []);
+
+  const syncRunToBackend = useCallback(
+    (runObj) => {
+      if (!backendOnline || !authUser) return;
+      fetch('/api/v1/runs', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': workspaceId
+        },
+        body: JSON.stringify(runObj)
+      }).catch(() => {});
+    },
+    [backendOnline, authUser, workspaceId]
+  );
+
+  const handleCancelRun = useCallback(
+    async (runId) => {
+      const ctrl = runControllersRef.current.get(runId);
+      if (ctrl) {
+        ctrl.abort();
+        runControllersRef.current.delete(runId);
+      }
+
+      setRuns((prev) =>
+        prev.map((r) =>
+          r.id === runId
+            ? {
+                ...r,
+                status: 'cancelled',
+                error: 'Orchestration run cancelled by user.',
+                tasks: (r.tasks || []).map((t) =>
+                  t.status === 'running' || t.status === 'pending' ? { ...t, status: 'cancelled' } : t
+                )
+              }
+            : r
+        )
+      );
+
+      if (backendOnline && authUser) {
+        fetch(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-workspace-id': workspaceId
+          }
+        }).catch(() => {});
+      }
+
+      showToast(`Cancelled orchestration run ${runId}.`, 'info');
+    },
+    [backendOnline, authUser, workspaceId, showToast]
+  );
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
+  const projectRuns = useMemo(
+    () => runs.filter((r) => r.projectId === activeProjectId),
+    [runs, activeProjectId]
+  );
+  const sessionRuns = useMemo(() => {
+    if (!activeSessionId) return [];
+    return projectRuns.filter((r) => (r.sessionId || 'default-session') === activeSessionId);
+  }, [projectRuns, activeSessionId]);
+
+  const activeRun = useMemo(
+    () => sessionRuns.find((r) => r.id === activeRunId) || sessionRuns[0] || projectRuns[0] || null,
+    [sessionRuns, activeRunId, projectRuns]
+  );
+  const projectMemories = useMemo(
+    () => memories.filter((m) => m.projectId === activeProjectId),
+    [memories, activeProjectId]
+  );
+  const projectBuilds = useMemo(
+    () => builds.filter((b) => b.projectId === activeProjectId),
+    [builds, activeProjectId]
+  );
+
+  const sessionMetrics = useMemo(() => {
+    const map = {};
+    for (const r of runs) {
+      for (const t of r.tasks || []) {
+        if (!t.providerId) continue;
+        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0 };
+        map[t.providerId].tokens += (t.inputTokens || 0) + (t.outputTokens || 0);
+        map[t.providerId].cost += t.estimatedCost || 0;
+      }
+    }
+    return map;
+  }, [runs]);
+
+  const eligibleModelCount = useMemo(() => {
+    return providers
+      .filter((p) => p.enabled && (p.status === 'connected' || p.status === 'tested' || p.status === 'configured'))
+      .reduce((sum, p) => sum + (p.models || []).filter((m) => m.enabled !== false).length, 0);
+  }, [providers]);
+
+  const handleNewChat = useCallback(() => {
+    setActiveSessionId(null);
+    setActiveRunId(null);
+    setActiveTab('orchestrator');
+    setMobileNavOpen(false);
+  }, []);
+
+  const handleOpenSession = useCallback((sessId, projId) => {
+    if (projId) setActiveProjectId(projId);
+    setActiveSessionId(sessId);
+    setActiveRunId(null);
+    setActiveTab('orchestrator');
+    setMobileNavOpen(false);
+  }, []);
+
+  const handleDeleteSession = useCallback(
+    (sessId) => {
+      setChatSessions((prev) => prev.filter((s) => s.id !== sessId));
+      setRuns((prev) => prev.filter((r) => (r.sessionId || 'default-session') !== sessId));
+      if (activeSessionId === sessId) {
+        setActiveSessionId(null);
+        setActiveRunId(null);
+      }
+      showToast('Chat thread deleted.', 'info');
+    },
+    [activeSessionId, showToast]
+  );
+
+  const handleSubmitObjective = async ({ objective, attachments }) => {
+    let targetSessionId = activeSessionId;
+    const nowIso = new Date().toISOString();
+
+    if (!targetSessionId) {
+      targetSessionId = `chat-${Date.now().toString(36)}`;
+      setActiveSessionId(targetSessionId);
+      setChatSessions((prev) => [
+        {
+          id: targetSessionId,
+          projectId: activeProjectId,
+          title: objective.length > 56 ? `${objective.slice(0, 56)}...` : objective,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        },
+        ...prev
+      ]);
+    } else {
+      setChatSessions((prev) =>
+        prev.map((s) => (s.id === targetSessionId ? { ...s, updatedAt: nowIso } : s))
+      );
+    }
+
+    const runId = `run-${Date.now().toString(36)}`;
+    const runController = new AbortController();
+    runControllersRef.current.set(runId, runController);
+
+    const initialRun = {
+      id: runId,
+      sessionId: targetSessionId,
+      projectId: activeProjectId,
+      objective,
+      routingStrategy,
+      executionMode,
+      attachments,
+      status: 'planning',
+      createdAt: nowIso,
+      tasks: [],
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      totalCost: 0,
+      finalOutput: '',
+      error: null
+    };
+
+    setRuns((prev) => [initialRun, ...prev]);
+    setActiveRunId(runId);
+    emitEvent({
+      projectId: activeProjectId,
+      type: 'run_created',
+      title: `Orchestration run started (${runId})`,
+      detail: objective.slice(0, 90)
+    });
+
+    const updateRun = (updater) => {
+      setRuns((prev) =>
+        prev.map((r) => {
+          if (r.id !== runId) return r;
+          const next = typeof updater === 'function' ? updater(r) : { ...r, ...updater };
+          syncRunToBackend(next);
+          return next;
+        })
+      );
+    };
+
+    try {
+      const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
+      const plannerRoute = ModelRouter.selectRoute({
+        providers,
+        agent: plannerAgent,
+        task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
+        routingStrategy
+      });
+
+      if (!plannerRoute) {
+        throw new Error('No eligible provider/model available for planning. Configure a provider in Providers & Models or BYOK Vault.');
+      }
+
+      const buildRequested = isBuildIntentObjective(objective);
+
+      const planPrompt = `Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks forming a valid DAG.
+Objective: "${objective}"
+${
+  buildRequested
+    ? 'IMPORTANT: The user is asking to BUILD an interactive application/tool. Include an engineer task that outputs a complete, self-contained single-file runnable HTML/CSS/JS application inside a ```html ... ``` code block.'
+    : ''
+}
+
+Return ONLY valid JSON matching this schema:
+{
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Short task title",
+      "description": "Specific execution instructions",
+      "role": "researcher" | "engineer" | "verifier",
+      "complexity": "low" | "medium" | "high",
+      "requiredCapabilities": ["analysis" | "coding" | "architecture" | "reasoning" | "verification"],
+      "dependencies": []
+    }
+  ]
+}`;
+
+      let plannedTasks = [];
+      try {
+        const planRes = await ProviderAdapter.generateCompletion({
+          provider: plannerRoute.provider,
+          model: plannerRoute.model,
+          systemPrompt: plannerAgent.systemPrompt,
+          userPrompt: planPrompt,
+          jsonMode: true,
+          signal: runController.signal
+        });
+        const cleanedJson = planRes.text.replace(/^```json\s*|\s*```$/g, '').trim();
+        const parsed = JSON.parse(cleanedJson);
+        if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0) {
+          plannedTasks = parsed.tasks.slice(0, 5);
+        }
+      } catch (planErr) {
+        if (runController.signal.aborted || planErr.name === 'AbortError') throw planErr;
+        plannedTasks = [
+          {
+            id: 'T1',
+            title: 'Requirements & Domain Analysis',
+            description: `Analyze requirements, constraints, and technical approach for: ${objective}`,
+            role: 'researcher',
+            complexity: 'medium',
+            requiredCapabilities: ['analysis', 'reasoning'],
+            dependencies: []
+          },
+          {
+            id: 'T2',
+            title: 'Core Architecture & Implementation',
+            description: `Produce the complete technical solution and deliverables for: ${objective}`,
+            role: 'engineer',
+            complexity: 'high',
+            requiredCapabilities: ['coding', 'architecture'],
+            dependencies: ['T1']
+          }
+        ];
+      }
+
+      if (runController.signal.aborted) {
+        throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      }
+
+      const validIds = new Set(plannedTasks.map((t) => t.id));
+      const hydratedTasks = plannedTasks.map((t, idx) => {
+        const matchedAgent =
+          agents.find((a) => a.enabled && a.role === t.role) ||
+          agents.find((a) => a.enabled && a.role !== 'planner' && a.role !== 'synthesizer') ||
+          agents[0];
+        return {
+          id: t.id || `T${idx + 1}`,
+          title: t.title || `Sub-task ${idx + 1}`,
+          description: t.description || objective,
+          complexity: t.complexity || 'medium',
+          requiredCapabilities: t.requiredCapabilities || ['reasoning'],
+          dependencies: (t.dependencies || []).filter((d) => validIds.has(d) && d !== t.id),
+          assignedAgentId: matchedAgent.id,
+          assignedAgentName: matchedAgent.name,
+          status: 'pending',
+          output: '',
+          verified: false,
+          verificationNote: '',
+          retries: 0,
+          latencyMs: null,
+          inputTokens: 0,
+          outputTokens: 0,
+          estimatedCost: 0
+        };
+      });
+
+      updateRun({ status: 'running', tasks: hydratedTasks });
+      emitEvent({
+        projectId: activeProjectId,
+        type: 'plan_generated',
+        title: `Execution DAG generated (${hydratedTasks.length} tasks)`,
+        detail: hydratedTasks.map((t) => `${t.id}: ${t.title}`).join(' · ')
+      });
+
+      const taskStates = hydratedTasks.map((t) => ({ ...t }));
+
+      while (true) {
+        if (runController.signal.aborted) {
+          throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+        }
+        const pending = taskStates.filter((t) => t.status === 'pending');
+        const running = taskStates.filter((t) => t.status === 'running');
+        if (pending.length === 0 && running.length === 0) break;
+
+        const readyBatch = pending
+          .filter((t) =>
+            (t.dependencies || []).every((depId) => {
+              const dep = taskStates.find((x) => x.id === depId);
+              return dep && dep.status === 'completed';
+            })
+          )
+          .slice(0, Math.max(1, maxConcurrency));
+
+        if (readyBatch.length === 0) {
+          for (const p of pending) {
+            p.status = 'blocked';
+          }
+          updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+          break;
+        }
+
+        await Promise.all(
+          readyBatch.map(async (task) => {
+            task.status = 'running';
+            const agent = agents.find((a) => a.id === task.assignedAgentId) || agents[0];
+            const route = ModelRouter.selectRoute({
+              providers,
+              agent,
+              task,
+              routingStrategy
+            });
+
+            if (!route) {
+              task.status = 'failed';
+              task.output = 'No eligible model available for task routing.';
+              updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+              return;
+            }
+
+            task.providerId = route.provider.id;
+            task.modelId = route.model.id;
+            updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+
+            const contextBlock = SharedContextEngine.assembleTaskContext({
+              project: activeProject,
+              task,
+              completedTasks: taskStates.filter((t) => t.status === 'completed'),
+              projectMemories,
+              attachments
+            });
+
+            const fullTaskPrompt = `Assigned Task: ${task.title}
+${task.description}
+
+Shared Project & Upstream Context:
+${contextBlock}
+
+Deliver a thorough, concrete, high-signal output for this task.`;
+
+            try {
+              const res = await ProviderAdapter.generateCompletion({
+                provider: route.provider,
+                model: route.model,
+                systemPrompt: agent.systemPrompt,
+                userPrompt: fullTaskPrompt,
+                signal: runController.signal
+              });
+
+              task.status = 'completed';
+              task.output = res.text;
+              task.latencyMs = res.latencyMs;
+              task.inputTokens = res.inputTokens;
+              task.outputTokens = res.outputTokens;
+              task.estimatedCost = res.estimatedCost;
+              task.verified = res.text.trim().length > 40;
+              task.verificationNote = task.verified
+                ? `Output validated (${res.outputTokens} tokens, ${res.latencyMs}ms via ${route.provider.name})`
+                : 'Output shorter than expected threshold.';
+
+              emitEvent({
+                projectId: activeProjectId,
+                type: 'task_completed',
+                title: `[${task.id}] ${task.title} completed`,
+                detail: `${agent.name} via ${route.model.id} (${res.latencyMs}ms)`
+              });
+            } catch (err) {
+              if (runController.signal.aborted || err.name === 'AbortError') {
+                task.status = 'cancelled';
+                updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+                return;
+              }
+
+              const fallbackRoute = ModelRouter.selectRoute({
+                providers,
+                agent: { ...agent, preferredModelId: 'auto' },
+                task,
+                routingStrategy,
+                excludeProviderIds: [route.provider.id]
+              });
+
+              if (fallbackRoute) {
+                try {
+                  task.retries = 1;
+                  task.providerId = fallbackRoute.provider.id;
+                  task.modelId = fallbackRoute.model.id;
+                  const fbRes = await ProviderAdapter.generateCompletion({
+                    provider: fallbackRoute.provider,
+                    model: fallbackRoute.model,
+                    systemPrompt: agent.systemPrompt,
+                    userPrompt: fullTaskPrompt,
+                    signal: runController.signal
+                  });
+                  task.status = 'completed';
+                  task.output = fbRes.text;
+                  task.latencyMs = fbRes.latencyMs;
+                  task.inputTokens = fbRes.inputTokens;
+                  task.outputTokens = fbRes.outputTokens;
+                  task.estimatedCost = fbRes.estimatedCost;
+                  task.verified = fbRes.text.trim().length > 40;
+                  task.verificationNote = `Recovered via failover to ${fallbackRoute.provider.name} (${fbRes.latencyMs}ms)`;
+                  emitEvent({
+                    projectId: activeProjectId,
+                    type: 'task_recovered',
+                    title: `[${task.id}] Recovered via provider failover`,
+                    detail: `Failed over to ${fallbackRoute.provider.name} (${fallbackRoute.model.id})`
+                  });
+                  updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+                  return;
+                } catch {
+                  // Fall through
+                }
+              }
+
+              task.status = 'failed';
+              task.output = err.message;
+              emitEvent({
+                projectId: activeProjectId,
+                type: 'task_failed',
+                title: `[${task.id}] ${task.title} failed`,
+                detail: err.message
+              });
+            }
+
+            updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
+          })
+        );
+      }
+
+      if (runController.signal.aborted) {
+        throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      }
+
+      const completedTasks = taskStates.filter((t) => t.status === 'completed');
+      const failedTasks = taskStates.filter((t) => t.status !== 'completed');
+
+      if (completedTasks.length === 0) {
+        throw new Error('All scheduled tasks failed to execute. Check provider credentials and network connectivity.');
+      }
+
+      const synthAgent = agents.find((a) => a.role === 'synthesizer' && a.enabled) || agents[0];
+      const synthRoute =
+        ModelRouter.selectRoute({
+          providers,
+          agent: synthAgent,
+          task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
+          routingStrategy
+        }) || plannerRoute;
+
+      const synthPrompt = `Synthesize the verified outputs from the specialist agents below into one unified, clear, production-grade final deliverable for the user's objective.
+
+Original Objective:
+"${objective}"
+
+Completed Agent Outputs:
+${completedTasks.map((t) => `[${t.id}] ${t.title} (${t.assignedAgentName}):\n${t.output}`).join('\n\n')}
+${
+  buildRequested
+    ? '\nCRITICAL REQUIREMENT: Preserve the complete, self-contained runnable ```html ... ``` code block in full without truncation so RavenX OS can render the live interactive application in the My Builds preview sandbox.'
+    : ''
+}
+${
+  failedTasks.length > 0
+    ? `\nNote: The following tasks did not complete and should be transparently noted as limitations:\n${failedTasks
+        .map((f) => `- [${f.id}] ${f.title}: ${f.output}`)
+        .join('\n')}`
+    : ''
+}`;
+
+      const synthRes = await ProviderAdapter.generateCompletion({
+        provider: synthRoute.provider,
+        model: synthRoute.model,
+        systemPrompt: synthAgent.systemPrompt,
+        userPrompt: synthPrompt,
+        signal: runController.signal
+      });
+
+      const extractedBuild = extractRunnableBuildArtifact({
+        objective,
+        runId,
+        projectId: activeProjectId,
+        markdownText: synthRes.text,
+        taskOutputs: completedTasks.map((t) => t.output)
+      });
+
+      if (extractedBuild) {
+        setBuilds((prev) => [extractedBuild, ...prev]);
+        setSelectedBuildId(extractedBuild.id);
+        showToast(`Build "${extractedBuild.title}" published to My Builds.`, 'success');
+      }
+
+      const totalInput =
+        taskStates.reduce((acc, t) => acc + (t.inputTokens || 0), 0) + (synthRes.inputTokens || 0);
+      const totalOutput =
+        taskStates.reduce((acc, t) => acc + (t.outputTokens || 0), 0) + (synthRes.outputTokens || 0);
+      const totalCost =
+        taskStates.reduce((acc, t) => acc + (t.estimatedCost || 0), 0) + (synthRes.estimatedCost || 0);
+
+      updateRun({
+        status: 'completed',
+        tasks: taskStates,
+        finalOutput: synthRes.text,
+        inputTokens: totalInput,
+        outputTokens: totalOutput,
+        totalTokens: totalInput + totalOutput,
+        totalCost
+      });
+
+      setMemories((prev) => [
+        {
+          id: `mem-${Date.now()}`,
+          projectId: activeProjectId,
+          category: 'discovery',
+          title: `Run ${runId}: ${objective.slice(0, 64)}`,
+          summary: synthRes.text.replace(/[#*`]/g, '').slice(0, 260) + '...',
+          source: `Supervisor Synthesis (${runId})`,
+          createdAt: new Date().toISOString()
+        },
+        ...prev
+      ]);
+
+      emitEvent({
+        projectId: activeProjectId,
+        type: 'run_completed',
+        title: `Orchestration run completed (${runId})`,
+        detail: `${completedTasks.length}/${taskStates.length} tasks verified · ${(totalInput + totalOutput).toLocaleString()} tokens`
+      });
+    } catch (err) {
+      const isCancelled = runController.signal.aborted || err.name === 'AbortError';
+      updateRun({
+        status: isCancelled ? 'cancelled' : 'failed',
+        error: isCancelled ? 'Orchestration run cancelled by user.' : err.message || 'Orchestration execution failed.'
+      });
+      emitEvent({
+        projectId: activeProjectId,
+        type: isCancelled ? 'run_cancelled' : 'run_failed',
+        title: isCancelled ? `Run cancelled (${runId})` : `Run failed (${runId})`,
+        detail: err.message
+      });
+    } finally {
+      runControllersRef.current.delete(runId);
+    }
+  };
+
+  const navItems = [
+    { id: 'orchestrator', label: 'Orchestrator', icon: Command },
+    { id: 'my-builds', label: 'My Builds', icon: Box, count: projectBuilds.length },
+    { id: 'tasks', label: 'Tasks & Topology', icon: Network, count: activeRun?.tasks?.length || 0 },
+    { id: 'agents', label: 'Agents', icon: Bot, count: agents.filter((a) => a.enabled).length },
+    {
+      id: 'providers',
+      label: 'Providers & Models',
+      icon: Server,
+      count: providers.filter((p) => p.enabled && (p.status === 'connected' || p.status === 'tested')).length
+    },
+    { id: 'memory', label: 'Shared Memory', icon: Database, count: projectMemories.length },
+    { id: 'history', label: 'Chat History', icon: History, count: chatSessions.length },
+    { id: 'usage', label: 'Usage & Cost', icon: TrendingUp },
+    { id: 'billing', label: 'Plans & Billing', icon: CreditCard },
+    { id: 'observability', label: 'SRE & Telemetry', icon: Activity },
+    { id: 'projects', label: 'Projects', icon: Folder },
+    { id: 'legal', label: 'Legal & Privacy', icon: Scale },
+    { id: 'settings', label: 'Settings', icon: Settings }
+  ];
+
+  const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
+
+  return (
+    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <aside
+            className="w-64 max-w-[82vw] h-full bg-white border-r border-slate-200 p-3 flex flex-col justify-between overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-2 py-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center">
+                    RX
+                  </div>
+                  <span className="text-sm font-semibold text-slate-900">RavenX OS</span>
+                </div>
+                <button type="button" onClick={() => setMobileNavOpen(false)} className="p-1 text-slate-500">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <span>New Chat</span>
+              </button>
+
+              <nav className="space-y-0.5">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition ${
+                        active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.count != null && (
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <aside
+        className={`hidden lg:flex flex-col justify-between bg-white border-r border-slate-200/75 transition-all duration-200 shrink-0 ${
+          sidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
+          <div className="flex items-center justify-between px-1.5 py-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                RX
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 truncate">RavenX OS</div>
+                  <div className="text-[10px] text-slate-400 truncate">AI Orchestration</div>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNewChat}
+            title="Start a new chat thread"
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>New Chat</span>}
+          </button>
+
+          <nav className="space-y-0.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-500'}`} />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!sidebarCollapsed && item.count != null && (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 tabular-nums">
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {!sidebarCollapsed && chatSessions.length > 0 && (
+            <div className="pt-2.5 border-t border-slate-100 space-y-1">
+              <div className="flex items-center justify-between px-2.5 py-0.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Recent Chats
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('history')}
+                  className="text-[10px] text-blue-600 hover:underline font-medium"
+                >
+                  View all
+                </button>              </div>
+              <div className="space-y-0.5">
+                {chatSessions.slice(0, 6).map((sess) => {
+                  const isCurrent = sess.id === activeSessionId && activeTab === 'orchestrator';
+                  return (
+                    <button
+                      key={sess.id}
+                      type="button"
+                      onClick={() => handleOpenSession(sess.id, sess.projectId)}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11.5px] transition ${
+                        isCurrent
+                          ? 'bg-slate-100 text-slate-900 font-medium'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      }`}
+                    >
+                      <MessageSquare className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate">{sess.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="p-3 border-t border-slate-100 space-y-2">
+          {!sidebarCollapsed && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 text-[11px] flex items-center justify-between text-slate-500 tabular-nums">
+              <span>Session Tokens</span>
+              <span className="font-mono font-semibold text-slate-800">
+                {Object.values(sessionMetrics)
+                  .reduce((s, m) => s + (m.tokens || 0), 0)
+                  .toLocaleString()}
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setVaultOpen(true)}
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+          >
+            <Key className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            {!sidebarCollapsed && <span>BYOK Vault</span>}
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 shrink-0"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <select
+              value={activeProjectId}
+              onChange={(e) => setActiveProjectId(e.target.value)}
+              className="px-2.5 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[130px] sm:max-w-[200px] truncate focus:outline-none"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+
+            <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <span className="text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
+            {activeRun && activeTab === 'orchestrator' && (
+              <div className="hidden md:block">
+                <RunStatusBadge status={activeRun.status} />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('legal')}
+              className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-[11px] font-medium text-slate-600 transition"
+              title="Privacy Policy, Terms & GDPR Rights"
+            >
+              <Scale className="w-3 h-3 text-slate-500" />
+              <span>Legal</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNewChat}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+              title="Start new chat"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden md:inline">New Chat</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-[11px] text-slate-500 transition"
+            >
+              <Search className="w-3 h-3" />
+              <span>Search</span>
+              <kbd className="font-mono text-[10px] text-slate-400">⌘K</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVaultOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+            >
+              <Shield className="w-3.5 h-3.5 text-blue-600" />
+              <span className="hidden sm:inline">Vault</span>
+              <span className="font-mono text-[10px] px-1.5 rounded-full bg-blue-600 text-white tabular-nums">
+                {eligibleModelCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+              title="Account & 18+ Verification"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-blue-400" />
+              <span className="hidden md:inline truncate max-w-[110px]">
+                {authUser ? authUser.name || authUser.email : 'Sign In · 18+'}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {activeTab === 'orchestrator' ? (
+          <OrchestratorWorkspace
+            activeProject={activeProject}
+            runs={sessionRuns}
+            builds={projectBuilds}
+            onOpenBuild={(buildId) => {
+              setSelectedBuildId(buildId);
+              setActiveTab('my-builds');
+            }}
+            activeRun={activeRun}
+            onSelectRun={setActiveRunId}
+            onSubmitObjective={handleSubmitObjective}
+            onCancelRun={handleCancelRun}
+            routingStrategy={routingStrategy}
+            setRoutingStrategy={setRoutingStrategy}
+            executionMode={executionMode}
+            setExecutionMode={setExecutionMode}
+            projectMemoriesCount={projectMemories.length}
+            eligibleModelCount={eligibleModelCount}
+            sessionTokensTotal={Object.values(sessionMetrics).reduce((s, m) => s + (m.tokens || 0), 0)}
+            onInspectTask={setInspectedTask}
+            onOpenVault={() => setVaultOpen(true)}
+          />
+        ) : (
+          <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
+            <div className="max-w-6xl mx-auto min-w-0">
+              {activeTab === 'my-builds' && (
+                <MyBuildsWorkspace
+                  builds={projectBuilds}
+                  selectedBuildId={selectedBuildId}
+                  onSelectBuild={setSelectedBuildId}
+                  onDeleteBuild={(id) => {
+                    setBuilds((prev) => prev.filter((b) => b.id !== id));
+                    showToast('Build removed from My Builds.', 'info');
+                  }}
+                  onGoToOrchestrator={() => setActiveTab('orchestrator')}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'tasks' && (
+                <TasksAndTopologyWorkspace
+                  activeRun={activeRun}
+                  agents={agents}
+                  providers={providers}
+                  onInspectTask={setInspectedTask}
+                />
+              )}
+
+              {activeTab === 'agents' && (
+                <AgentsManagementWorkspace
+                  agents={agents}
+                  setAgents={setAgents}
+                  providers={providers}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'providers' && (
+                <ProvidersAndIntegrationsStudio
+                  providers={providers}
+                  setProviders={setProviders}
+                  showToast={showToast}
+                  emitEvent={(evt) => emitEvent({ projectId: activeProjectId, ...evt })}
+                  onOpenVault={() => setVaultOpen(true)}
+                />
+              )}
+
+              {activeTab === 'memory' && (
+                <MemoryContextWorkspace
+                  memories={projectMemories}
+                  activeProjectId={activeProjectId}
+                  onAddMemory={(entry) => {
+                    setMemories((prev) => [entry, ...prev]);
+                    showToast('Saved context entry to project memory.', 'success');
+                  }}
+                  onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
+                />
+              )}
+
+              {activeTab === 'history' && (
+                <SessionsAndHistoryWorkspace
+                  sessions={chatSessions}
+                  runs={runs}
+                  events={events}
+                  projects={projects}
+                  activeSessionId={activeSessionId}
+                  onOpenSession={handleOpenSession}
+                  onNewChat={handleNewChat}
+                  onDeleteSession={handleDeleteSession}
+                />
+              )}
+
+              {activeTab === 'usage' && <UsageCostWorkspace runs={projectRuns} />}
+
+              {activeTab === 'billing' && (
+                <BillingAndPlansWorkspace
+                  authUser={authUser}
+                  workspaceId={workspaceId}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'observability' && (
+                <SREObservabilityWorkspace
+                  backendOnline={backendOnline}
+                  authUser={authUser}
+                  workspaceId={workspaceId}
+                  runs={projectRuns}
+                  providers={providers}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'projects' && (
+                <ProjectsWorkspace
+                  projects={projects}
+                  activeProjectId={activeProjectId}
+                  onSelectProject={(id) => {
+                    setActiveProjectId(id);
+                    setActiveTab('orchestrator');
+                  }}
+                  onCreateProject={(proj) => {
+                    setProjects((prev) => [proj, ...prev]);
+                    setActiveProjectId(proj.id);
+                    showToast(`Created project "${proj.name}".`, 'success');
+                  }}
+                />
+              )}
+
+              {activeTab === 'legal' && (
+                <LegalAndComplianceWorkspace authUser={authUser} showToast={showToast} />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsWorkspace
+                  maxConcurrency={maxConcurrency}
+                  setMaxConcurrency={setMaxConcurrency}
+                  backendOnline={backendOnline}
+                  authUser={authUser}
+                  onAuthCleared={() => setAuthUser(null)}
+                  workspaceId={workspaceId}
+                  onOpenVault={() => setVaultOpen(true)}
+                  showToast={showToast}
+                />
+              )}
+            </div>
+          </main>
+        )}
+      </div>
+
+      {inspectedTask && (
+        <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 shrink-0">
+                {inspectedTask.id}
+              </span>
+              <h3 className="text-xs font-semibold text-slate-900 truncate">{inspectedTask.title}</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectedTask(null)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <TaskStatusBadge status={inspectedTask.status} />
+              <span className="text-slate-500">Agent: {inspectedTask.assignedAgentName}</span>
+              {inspectedTask.modelId && <span className="font-mono text-slate-500">· {inspectedTask.modelId}</span>}
+            </div>
+
+            {inspectedTask.verificationNote && (
+              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px]">
+                <strong>Verification Evidence:</strong> {inspectedTask.verificationNote}
+              </div>
+            )}
+
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500 uppercase mb-1">Task Objective</div>
+              <p className="text-slate-700 leading-relaxed">{inspectedTask.description}</p>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500 uppercase mb-1">Execution Output</div>
+              {inspectedTask.output ? (
+                <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                  <RichMarkdownRenderer content={inspectedTask.output} />
+                </div>
+              ) : (
+                <p className="text-slate-400">No output generated yet.</p>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      <ProviderVaultModal
+        isOpen={vaultOpen}
+        onClose={() => setVaultOpen(false)}
+        providers={providers}
+        setProviders={setProviders}
+        showToast={showToast}
+        sessionMetrics={sessionMetrics}
+      />
+
+      <AuthAccountModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        authUser={authUser}
+        onAuthSuccess={setAuthUser}
+        onOpenLegal={() => setActiveTab('legal')}
+        showToast={showToast}
+      />
+
+      <CommandPaletteModal
+        isOpen={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        navItems={navItems}
+        onNavigate={setActiveTab}
+        projects={projects}
+        onSelectProject={setActiveProjectId}
+        onOpenVault={() => setVaultOpen(true)}
+        onNewChat={handleNewChat}
+      />
+
+      {/* Cookie & Storage Notice Banner */}
+      {!cookieBannerDismissed && (
+        <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 text-slate-200 shadow-xl text-xs space-y-2.5">
+          <div className="font-semibold text-white">Privacy, Cookies & Local Storage Notice</div>
+          <p className="text-[11px] text-slate-300 leading-relaxed">
+            RavenX OS uses strictly necessary session cookies and local AES-GCM-256 storage for encrypted BYOK keys. Optional telemetry is disabled unless you opt in.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('legal');
+                setCookieBannerDismissed(true);
+                localStorage.setItem('ravenx_cookie_notice_v1', 'acknowledged');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
+            >
+              Manage Preferences
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCookieBannerDismissed(true);
+                localStorage.setItem('ravenx_cookie_notice_v1', 'acknowledged');
+              }}
+              className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px]"
+            >
+              Acknowledge
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-[90vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
+          <Info className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+          <span className="truncate">{toast.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <RavenXErrorBoundary>
+      <RavenXOSApp />
+    </RavenXErrorBoundary>
+  );
+}
