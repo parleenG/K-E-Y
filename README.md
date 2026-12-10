@@ -1,33 +1,69 @@
 # KEY
 
-KEY is an independent, globally oriented AI multi-agent orchestration workspace built around the RavenX OS product vision.
+KEY is an independent, globally oriented AI multi-agent orchestration workspace. It is a separate codebase from the original RavenX repository.
 
-## Repository boundary
-This is the standalone KEY codebase. It is not the original RavenX repository. Keep source, credentials, environments, deployments, and Git history separate.
+## Current foundation
 
-## Current status
-The Gemini-generated frontend source snapshot is preserved at `source/gemini-frontend-source.txt` and wired as the initial React application at `frontend/src/App.jsx`. This is a reconstructed development foundation, not a production-ready service.
+- React/Vite workspace and Express API.
+- PostgreSQL multi-tenant schema, workspace membership checks, and row-level security.
+- Account authentication and server-side BYOK credential vault.
+- Server-side provider execution for OpenAI-compatible providers, Anthropic, and Gemini.
+- Persisted run/task DAGs, run event streaming, idempotent run creation, and cancellation.
+- Separate PostgreSQL-backed worker process with retry scheduling and task lease recovery.
+- Dependency-result handoff between tasks, with bounded context and explicit unverified completion state.
+- The Orchestrator UI submits runs to the backend worker instead of executing specialist tasks in the browser.
 
-Included: Vite + React frontend, Express API foundation, npm workspaces, environment examples, and API/security audit notes.
-
-Not yet production-ready: authentication, multi-tenant authorization, database/migrations, secure provider vault, provider adapters, orchestration engine, queues, event streaming, billing, email, object storage, observability, backups, deployment automation.
+This is a working development foundation, not a production-ready global service. Hosting, production database provisioning, managed key storage/rotation, billing, email, object storage, monitoring, abuse controls, backups, load testing, and legal/security readiness still need work.
 
 ## Requirements
-Node.js 20.19+ or 22.12+, npm 10+.
 
-## Run locally
-```bash
+Node.js 20.19+ (or 22.12+) and npm 10+.
+
+## Local setup
+
+1. Install dependencies:
+
+```sh
 npm install
+```
+
+2. Configure `.env` using `.env.example`. Set:
+   - `DATABASE_URL` to the PostgreSQL database.
+   - `KEY_VAULT_MASTER_KEY` to a generated 32-byte base64url key.
+   - `KEY_VAULT_KEY_VERSION` consistently for API and worker.
+
+3. Apply migrations:
+
+```sh
+npm run db:migrate
+```
+
+4. Start the API and frontend:
+
+```sh
 npm run dev
 ```
-Frontend: http://localhost:5173
-API: http://127.0.0.1:4000/api/v1/health
 
-```bash
-npm run build
+5. In a second terminal, start the worker:
+
+```sh
+npm run worker
+```
+
+The worker needs a separate database login that is a member of the non-login `key_worker` role. Follow [Worker deployment](docs/WORKER-DEPLOYMENT.md) to provision it and set `KEY_WORKER_DATABASE_URL`. Use the same vault master key and version for API and worker. Do not use the migration owner or a superuser as a runtime login.
+
+Frontend: http://localhost:5173
+
+API health: http://127.0.0.1:4000/api/v1/health
+
+## Validation
+
+```sh
 npm run lint
+npm run build
 npm test
 ```
 
 ## Security rules
-Never commit secrets or populated `.env` files. Browser storage is user-controlled and is not a secure multi-user database or production credential vault. Enforce tenant authorization on the server. Never log provider secrets or fabricate telemetry. KEY must remain separate from the original RavenX repository.
+
+Never commit secrets or populated `.env` files. Browser storage is user-controlled and is not a secure multi-user database or credential vault. Keep tenant authorization on the server, keep API and worker database roles separate, never log provider secrets, and never fabricate execution or verification telemetry. KEY must remain separate from the original RavenX repository.
