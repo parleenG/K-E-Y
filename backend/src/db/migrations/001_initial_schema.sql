@@ -92,7 +92,7 @@ CREATE TABLE agents (
  updated_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE (workspace_id,id),
  FOREIGN KEY (workspace_id,project_id) REFERENCES projects(workspace_id,id) ON DELETE CASCADE,
- FOREIGN KEY (workspace_id,provider_connection_id) REFERENCES provider_connections(workspace_id,id) ON DELETE SET NULL
+ FOREIGN KEY (workspace_id,provider_connection_id) REFERENCES provider_connections(workspace_id,id) ON DELETE RESTRICT
 );
 CREATE INDEX agents_workspace_project_idx ON agents (workspace_id,project_id);
 
@@ -112,7 +112,7 @@ CREATE TABLE runs (
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
  UNIQUE (workspace_id,id),
- FOREIGN KEY (workspace_id,project_id) REFERENCES projects(workspace_id,id) ON DELETE SET NULL,
+ FOREIGN KEY (workspace_id,project_id) REFERENCES projects(workspace_id,id) ON DELETE RESTRICT,
  FOREIGN KEY (workspace_id,created_by) REFERENCES workspace_memberships(workspace_id,user_id) ON DELETE RESTRICT
 );
 CREATE UNIQUE INDEX runs_workspace_idempotency_unique ON runs (workspace_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
@@ -138,7 +138,7 @@ CREATE TABLE run_tasks (
  UNIQUE (workspace_id,id),
  UNIQUE (run_id,task_key),
  FOREIGN KEY (workspace_id,run_id) REFERENCES runs(workspace_id,id) ON DELETE CASCADE,
- FOREIGN KEY (workspace_id,assigned_agent_id) REFERENCES agents(workspace_id,id) ON DELETE SET NULL,
+ FOREIGN KEY (workspace_id,assigned_agent_id) REFERENCES agents(workspace_id,id) ON DELETE RESTRICT,
  FOREIGN KEY (workspace_id,assigned_provider_connection_id) REFERENCES provider_connections(workspace_id,id) ON DELETE SET NULL
 );
 CREATE INDEX run_tasks_run_status_idx ON run_tasks (workspace_id,run_id,status);
@@ -166,7 +166,7 @@ CREATE TABLE run_events (
  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
  created_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY (workspace_id,run_id) REFERENCES runs(workspace_id,id) ON DELETE CASCADE,
- FOREIGN KEY (workspace_id,task_id) REFERENCES run_tasks(workspace_id,id) ON DELETE SET NULL
+ FOREIGN KEY (workspace_id,task_id) REFERENCES run_tasks(workspace_id,id) ON DELETE RESTRICT
 );
 CREATE INDEX run_events_workspace_cursor_idx ON run_events (workspace_id,id);
 CREATE INDEX run_events_run_cursor_idx ON run_events (workspace_id,run_id,id);
@@ -204,7 +204,6 @@ CREATE TABLE audit_logs (
 CREATE INDEX audit_logs_workspace_recent_idx ON audit_logs (workspace_id,id DESC);
 
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE users FORCE ROW LEVEL SECURITY;
 CREATE POLICY users_self_access ON users
  USING (id=NULLIF(current_setting('key.user_id',true),'')::uuid)
  WITH CHECK (id=NULLIF(current_setting('key.user_id',true),'')::uuid);
