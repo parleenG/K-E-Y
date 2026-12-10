@@ -14,6 +14,7 @@ const DUMMY_HASH=Buffer.alloc(64,7);
 export class AuthInputError extends Error {
   constructor(message,status=400,code='INVALID_INPUT') { super(message); this.status=status; this.code=code; }
 }
+
 export async function hashPassword(password) {
   if(typeof password!=='string') throw new AuthInputError('Password is required.');
   const bytes=Buffer.byteLength(password,'utf8');
@@ -22,6 +23,7 @@ export async function hashPassword(password) {
   const derived=await scrypt(password,salt,64,{N:16384,r:8,p:1,maxmem:64*1024*1024});
   return 'scrypt$16384$8$1$'+salt.toString('base64url')+'$'+Buffer.from(derived).toString('base64url');
 }
+
 export async function verifyPassword(password,encoded) {
   if(typeof password!=='string'||typeof encoded!=='string') return false;
   const parts=encoded.split('$');
@@ -32,26 +34,32 @@ export async function verifyPassword(password,encoded) {
   const derived=Buffer.from(await scrypt(password,salt,64,{N:16384,r:8,p:1,maxmem:64*1024*1024}));
   return valid&&timingSafeEqual(derived,expected);
 }
+
 function digest(token) { return createHash('sha256').update(token,'utf8').digest(); }
-function cookieName(prod) { return prod?'__Host-key_session':'key_session'; }
+function cookieName(production) { return production?'__Host-key_session':'key_session'; }
 function readCookie(header,name) {
   if(typeof header!=='string') return null;
   for(const part of header.split(';')) {
-    const i=part.indexOf('=');
-    if(i>=0&&part.slice(0,i).trim()===name) {
-      try { return decodeURIComponent(part.slice(i+1).trim()); } catch { return null; }
+    const index=part.indexOf('=');
+    if(index>=0&&part.slice(0,index).trim()===name) {
+      try { return decodeURIComponent(part.slice(index+1).trim()); } catch { return null; }
     }
   }
   return null;
 }
-function cookie(name,value,prod,maxAge) {
-  return [name+'='+encodeURIComponent(value),'Path=/','HttpOnly','SameSite=Lax','Max-Age='+Math.max(0,Math.floor(maxAge/1000)),prod?'Secure':''].filter(Boolean).join('; ');
+function serializeCookie(name,value,production,maxAge) {
+  return [name+'='+encodeURIComponent(value),'Path=/','HttpOnly','SameSite=Lax',
+    'Max-Age='+Math.max(0,Math.floor(maxAge/1000)),production?'Secure':''].filter(Boolean).join('; ');
 }
-function userView(row) {
-  return {id:row.id,email:row.email,name:row.display_name,displayName:row.display_name,emailVerified:Boolean(row.email_verified_at),ageVerified18Plus:Boolean(row.age_verified_at),createdAt:row.created_at};
+function publicUser(row) {
+  return {
+    id:row.id,email:row.email,name:row.display_name,displayName:row.display_name,
+    emailVerified:Boolean(row.email_verified_at),ageVerified18Plus:Boolean(row.age_verified_at),
+    createdAt:row.created_at
+  };
 }
-function validAdultDateOfBirth(value, now=new Date()) {
-  if(typeof value!=='string'||!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+function validAdultDateOfBirth(value,now=new Date()) {
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year,month,day]=value.split('-').map(Number);
   const date=new Date(Date.UTC(year,month-1,day));
   if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day) return false;
@@ -59,104 +67,158 @@ function validAdultDateOfBirth(value, now=new Date()) {
   if(now.getUTCMonth()<month-1||(now.getUTCMonth()===month-1&&now.getUTCDate()<day)) age--;
   return age>=18;
 }
-function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next); }
+function asyncRoute(handler) { return (req,res,next)=>Promise.resolve(handler(req,res,next)).catch(next); }
 
-export function createAuthRouter({webOrigin='http://localhost:5173',production=false,databaseContext={withUserTransaction}}={}) {
-  const router=Router(); const name=cookieName(production);
-  const limiter=rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,
-    message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}});
-  function sameOrigin(req) {
+export function createAuthRouter({
+  webOrigin='http://localhost:5173',
+  production=false,
+  databaseContext={withUserTransaction}
+}={}) {
+  const router=Router();
+  const name=cookieName(production);
+  const limiter=rateLimit({
+    windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,
+    message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}
+  });
+
+  function assertSameOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) throw new AuthInputError('Request origin is not allowed.',403,'ORIGIN_NOT_ALLOWED');
+    if((production&&!origin)||(origin&&origin!==webOrigin)) {
+      throw new AuthInputError('Request origin is not allowed.',403,'ORIGIN_NOT_ALLOWED');
+    }
   }
+
   async function authenticate(req,_res,next) {
     try {
       const value=readCookie(req.headers.cookie,name);
       if(!value) return next();
-      const dot=value.indexOf('.');
-      if(dot<0) return next();
-      const userId=value.slice(0,dot); const secret=value.slice(dot+1);
+      const separator=value.indexOf('.');
+      if(separator<0) return next();
+      const userId=value.slice(0,separator);
+      const secret=value.slice(separator+1);
       if(!UUID_PATTERN.test(userId)||!/^[A-Za-z0-9_-]{40,}$/.test(secret)) return next();
-      const user=await databaseContext.withUserTransaction(userId,async(db)=>{
+
+      const account=await databaseContext.withUserTransaction(userId,async(db)=>{
         const result=await db.query(
-          'SELECT u.id,u.email,u.display_name,u.email_verified_at,u.age_verified_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status=$3 LIMIT 1',
-          [userId,digest(secret),'active']
+          "SELECT u.id,u.email,u.display_name,u.email_verified_at,u.age_verified_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active' LIMIT 1",
+          [userId,digest(secret)]
         );
         if(result.rowCount!==1) return null;
         await db.query('UPDATE sessions SET last_seen_at=now() WHERE user_id=$1 AND token_hash=$2',[userId,digest(secret)]);
-        return result.rows[0];
+        const workspaces=await db.query(
+          "SELECT w.id,w.name,m.role FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.status='active' ORDER BY m.created_at ASC",
+          [userId]
+        );
+        return {user:result.rows[0],workspaces:workspaces.rows};
       });
-      if(user) {
-        const workspaces=await databaseContext.withUserTransaction(userId,async(db)=>{
-          const result=await db.query('SELECT w.id,w.name,m.role FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.status=\'active\' ORDER BY m.created_at ASC',[userId]);
-          return result.rows;
-        });
-        req.auth={user:userView(user),userId,workspaces};
-      }
+      if(account) req.auth={user:publicUser(account.user),userId,workspaces:account.workspaces};
       return next();
     } catch(error) { return next(error); }
   }
+
   router.post('/register',limiter,asyncRoute(async(req,res)=>{
-    sameOrigin(req);
+    assertSameOrigin(req);
     const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
     const displayName=typeof req.body?.displayName==='string'?req.body.displayName.trim().slice(0,80):'';
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254) throw new AuthInputError('Enter a valid email address.');
     if(!displayName) throw new AuthInputError('Display name is required.');
-    if(!validAdultDateOfBirth(req.body?.dateOfBirth)) throw new AuthInputError('Registration is unavailable because the 18+ age requirement was not met.','403','AGE_GATE');
+    // The shipped product currently declares an 18+ gate. The server enforces
+    // it independently of the browser and stores evidence, not the DOB itself.
+    if(!validAdultDateOfBirth(req.body?.dateOfBirth)) {
+      throw new AuthInputError('Registration is unavailable because the 18+ age requirement was not met.',403,'AGE_GATE');
+    }
     const passwordHash=await hashPassword(req.body?.password);
-    const userId=randomUUID(),workspaceId=randomUUID(),secret=randomBytes(32).toString('base64url');
+    const userId=randomUUID(),workspaceId=randomUUID();
+    const secret=randomBytes(32).toString('base64url');
     const expiresAt=new Date(Date.now()+SESSION_MS);
-    const row=await databaseContext.withUserTransaction(userId,async(db)=>{
-      const inserted=await db.query('INSERT INTO users (id,email,display_name,password_hash,age_verified_at,age_policy_version) VALUES ($1,$2,$3,$4,now(),'18-plus-v1') RETURNING id,email,display_name,email_verified_at,age_verified_at,created_at',[userId,email,displayName,passwordHash]);
-      await db.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4)',[workspaceId,displayName+"'s workspace",'personal-'+userId,userId]);
-      await db.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4)',[workspaceId,userId,'owner','active']);
-      await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',[userId,digest(secret),expiresAt]);
-      return {user:inserted.rows[0],workspaces:[{id:workspaceId,name:displayName+\"'s workspace\",role:'owner'}]};
+
+    const result=await databaseContext.withUserTransaction(userId,async(db)=>{
+      const inserted=await db.query(
+        "INSERT INTO users (id,email,display_name,password_hash,age_verified_at,age_policy_version) VALUES ($1,$2,$3,$4,now(),'18-plus-v1') RETURNING id,email,display_name,email_verified_at,age_verified_at,created_at",
+        [userId,email,displayName,passwordHash]
+      );
+      const workspaceName=displayName+"'s workspace";
+      await db.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4)',
+        [workspaceId,workspaceName,'personal-'+userId,userId]);
+      await db.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4)',
+        [workspaceId,userId,'owner','active']);
+      await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+        [userId,digest(secret),expiresAt]);
+      return {user:inserted.rows[0],workspaces:[{id:workspaceId,name:workspaceName,role:'owner'}]};
     },workspaceId);
-    res.setHeader('Set-Cookie',cookie(name,userId+'.'+secret,production,SESSION_MS));
+
+    res.setHeader('Set-Cookie',serializeCookie(name,userId+'.'+secret,production,SESSION_MS));
     res.setHeader('Cache-Control','no-store');
-    return res.status(201).json({user:userView(row.user),workspaces:row.workspaces,session:{expiresIn:SESSION_DAYS*86400}});
+    return res.status(201).json({
+      user:publicUser(result.user),workspaces:result.workspaces,
+      session:{expiresIn:SESSION_DAYS*86400}
+    });
   }));
+
   router.post('/login',limiter,asyncRoute(async(req,res)=>{
-    sameOrigin(req);
+    assertSameOrigin(req);
     const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
     const password=typeof req.body?.password==='string'?req.body.password:'';
-    if(!email||email.length>254||Buffer.byteLength(password,'utf8')>256) throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
+    if(!email||email.length>254||Buffer.byteLength(password,'utf8')>256) {
+      throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
+    }
+
     const lookup=await databaseContext.withUserTransaction(randomUUID(),async(db)=>{
       const result=await db.query('SELECT * FROM key_auth_lookup_user($1)',[email]);
       return result.rows[0]||null;
     });
     const matches=await verifyPassword(password,lookup?.password_hash||'invalid');
-    if(!lookup||lookup.status!=='active'||!matches) throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
-    const secret=randomBytes(32).toString('base64url'),expiresAt=new Date(Date.now()+SESSION_MS);
+    if(!lookup||lookup.status!=='active'||!matches) {
+      throw new AuthInputError('Email or password is incorrect.',401,'INVALID_CREDENTIALS');
+    }
+
+    const secret=randomBytes(32).toString('base64url');
+    const expiresAt=new Date(Date.now()+SESSION_MS);
     const account=await databaseContext.withUserTransaction(lookup.id,async(db)=>{
-      const current=await db.query('SELECT id,email,display_name,email_verified_at,age_verified_at,created_at FROM users WHERE id=$1 AND status=\'active\'',[lookup.id]);
-      if(current.rowCount!==1||!current.rows[0].age_verified_at) throw new AuthInputError('Account age verification is required.','403','AGE_GATE');
-      await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',[lookup.id,digest(secret),expiresAt]);
-      const workspaces=await db.query('SELECT w.id,w.name,m.role FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.status=\'active\' ORDER BY m.created_at ASC',[lookup.id]);
+      const current=await db.query(
+        "SELECT id,email,display_name,email_verified_at,age_verified_at,created_at FROM users WHERE id=$1 AND status='active'",
+        [lookup.id]
+      );
+      if(current.rowCount!==1||!current.rows[0].age_verified_at) {
+        throw new AuthInputError('Account age verification is required.',403,'AGE_GATE');
+      }
+      await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+        [lookup.id,digest(secret),expiresAt]);
+      const workspaces=await db.query(
+        "SELECT w.id,w.name,m.role FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.user_id=$1 AND m.status='active' ORDER BY m.created_at ASC",
+        [lookup.id]
+      );
       return {user:current.rows[0],workspaces:workspaces.rows};
     });
-    res.setHeader('Set-Cookie',cookie(name,lookup.id+'.'+secret,production,SESSION_MS));
+
+    res.setHeader('Set-Cookie',serializeCookie(name,lookup.id+'.'+secret,production,SESSION_MS));
     res.setHeader('Cache-Control','no-store');
-    return res.json({user:userView(account.user),workspaces:account.workspaces,session:{expiresIn:SESSION_DAYS*86400}});
+    return res.json({
+      user:publicUser(account.user),workspaces:account.workspaces,
+      session:{expiresIn:SESSION_DAYS*86400}
+    });
   }));
+
   router.get('/me',authenticate,(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     return res.json({user:req.auth.user,workspaces:req.auth.workspaces});
   });
+
   router.post('/logout',authenticate,asyncRoute(async(req,res)=>{
-    sameOrigin(req);
+    assertSameOrigin(req);
     const value=readCookie(req.headers.cookie,name);
     if(req.auth&&value) {
       const secret=value.slice(value.indexOf('.')+1);
       await databaseContext.withUserTransaction(req.auth.userId,async(db)=>{
-        await db.query('UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL',[req.auth.userId,digest(secret)]);
+        await db.query('UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL',
+          [req.auth.userId,digest(secret)]);
       });
     }
-    res.setHeader('Set-Cookie',cookie(name,'',production,0));
+    res.setHeader('Set-Cookie',serializeCookie(name,'',production,0));
     res.setHeader('Cache-Control','no-store');
     return res.status(204).end();
   }));
+
   return router;
 }
