@@ -39,15 +39,15 @@ const logins = [
 ];
 
 function replaceEnvValue(contents, key, value) {
-  const lines = contents.split('\\n');
+  const lines = contents.split('\n');
   const index = lines.findIndex((line) => line.startsWith(key + '='));
   const nextLine = key + '=' + value;
   if (index >= 0) {
     lines[index] = nextLine;
-    return lines.join('\\n');
+    return lines.join('\n');
   }
-  const prefix = contents && !contents.endsWith('\\n') ? contents + '\\n' : contents;
-  return prefix + nextLine + '\\n';
+  const prefix = contents && !contents.endsWith('\n') ? contents + '\n' : contents;
+  return prefix + nextLine + '\n';
 }
 async function ensureGroupRole(name) {
   const { rows } = await client.query(
