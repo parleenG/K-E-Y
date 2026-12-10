@@ -34,6 +34,10 @@ export function createProviderRouter({
 }={}) {
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
+  // Define route middleware before registering routes that reference it.
+  const credentialLimiter=rateLimit({windowMs:60000,limit:8,standardHeaders:'draft-7',legacyHeaders:false});
+  const validateLimiter=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false});
+  const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false});
   function checkOrigin(req) {
     const origin=req.get('origin');
     if((production&&!origin)||(origin&&origin!==webOrigin)) {
@@ -194,10 +198,6 @@ export function createProviderRouter({
     return res.status(204).end();
   }));
 
-
-  const credentialLimiter=rateLimit({windowMs:60000,limit:8,standardHeaders:'draft-7',legacyHeaders:false});
-  const validateLimiter=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false});
-  const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false});
 
   function providerUrl(row) {
     const config=PROVIDERS[row.provider];
