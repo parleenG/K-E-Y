@@ -8,6 +8,7 @@ export function isSafeSourcePath(value) {
   return Boolean(path)
     && path.length <= 240
     && !path.startsWith('/')
+    && !/^[a-z]:/i.test(path)
     && !path.includes('\\')
     && !path.split('/').some((part) => !part || part === '.' || part === '..');
 }
