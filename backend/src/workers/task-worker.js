@@ -43,6 +43,8 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
   }
   async function settle(candidate,task,outcome) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return;
       const locked=await db.query('SELECT status,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,task.id]);
       if(!locked.rowCount||locked.rows[0].status!=='running') return;
       if(outcome.ok) {
