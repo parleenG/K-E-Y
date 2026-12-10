@@ -1,6 +1,7 @@
 import '../config/env.js';
 import pg from 'pg';
 import { createDatabaseContext } from '../db/pool.js';
+import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
 
@@ -9,7 +10,7 @@ const connectionString=process.env.KEY_WORKER_DATABASE_URL;
 if(!connectionString) throw new Error('KEY_WORKER_DATABASE_URL is required for the isolated worker database role.');
 const rawPool=new Pool({
   connectionString,
-  ssl:process.env.DATABASE_SSL==='true'?{rejectUnauthorized:true}:undefined,
+  ssl:getDatabaseSslOptions(),
   max:Number(process.env.KEY_WORKER_POOL_MAX||5),
   connectionTimeoutMillis:5000,
   idleTimeoutMillis:30000,

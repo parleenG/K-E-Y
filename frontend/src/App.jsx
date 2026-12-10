@@ -3853,6 +3853,9 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                     }
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
                   />
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                    Your key is sent to KEY's backend and encrypted before storage. It is never returned to the browser. Prompts are sent to this provider only when you run a task.
+                  </p>
                 </div>
 
                 <div>
