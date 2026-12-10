@@ -54,7 +54,7 @@ function serializeCookie(name,value,production,maxAge) {
 function publicUser(row) {
   return {
     id:row.id,email:row.email,name:row.display_name,displayName:row.display_name,
-    emailVerified:Boolean(row.email_verified_at),ageVerified18Plus:Boolean(row.age_verified_at),
+    emailVerified:Boolean(row.email_verified_at),ageAttested18Plus:Boolean(row.age_attested_at),
     createdAt:row.created_at
   };
 }
@@ -83,7 +83,7 @@ export function createAuthMiddleware({production=false,databaseContext={withUser
 
       const account=await databaseContext.withUserTransaction(userId,async(db)=>{
         const result=await db.query(
-          "SELECT u.id,u.email,u.display_name,u.email_verified_at,u.age_verified_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active' LIMIT 1",
+          "SELECT u.id,u.email,u.display_name,u.email_verified_at,u.age_attested_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.user_id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active' LIMIT 1",
           [userId,digest(secret)]
         );
         if(result.rowCount!==1) return null;
@@ -139,7 +139,7 @@ export function createAuthRouter({
 
     const result=await databaseContext.withUserTransaction(userId,async(db)=>{
       const inserted=await db.query(
-        "INSERT INTO users (id,email,display_name,password_hash,age_verified_at,age_policy_version) VALUES ($1,$2,$3,$4,now(),'18-plus-v1') RETURNING id,email,display_name,email_verified_at,age_verified_at,created_at",
+        "INSERT INTO users (id,email,display_name,password_hash,age_attested_at,age_policy_version) VALUES ($1,$2,$3,$4,now(),'18-plus-v1') RETURNING id,email,display_name,email_verified_at,age_attested_at,created_at",
         [userId,email,displayName,passwordHash]
       );
       const workspaceName=displayName+"'s workspace";
@@ -181,10 +181,10 @@ export function createAuthRouter({
     const expiresAt=new Date(Date.now()+SESSION_MS);
     const account=await databaseContext.withUserTransaction(lookup.id,async(db)=>{
       const current=await db.query(
-        "SELECT id,email,display_name,email_verified_at,age_verified_at,created_at FROM users WHERE id=$1 AND status='active'",
+        "SELECT id,email,display_name,email_verified_at,age_attested_at,created_at FROM users WHERE id=$1 AND status='active'",
         [lookup.id]
       );
-      if(current.rowCount!==1||!current.rows[0].age_verified_at) {
+      if(current.rowCount!==1||!current.rows[0].age_attested_at) {
         throw new AuthInputError('Account age verification is required.',403,'AGE_GATE');
       }
       await db.query('INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',

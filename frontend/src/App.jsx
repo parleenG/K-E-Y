@@ -4541,7 +4541,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         return;
       }
       const data = await res.json();
-      onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageVerified18Plus: true });
+      onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageAttested18Plus: true });
       showToast('Signed in with HttpOnly session cookie.', 'success');
       onClose();
     } catch {
@@ -4608,7 +4608,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         })
       }).catch(() => {});
 
-      onAuthSuccess?.(data.user || { email: email.trim(), name: name.trim(), ageVerified18Plus: true });
+      onAuthSuccess?.(data.user || { email: email.trim(), name: name.trim(), ageAttested18Plus: true });
       showToast('18+ Account created with HttpOnly session cookie.', 'success');
       onClose();
     } catch {
