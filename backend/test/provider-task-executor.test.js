@@ -33,9 +33,12 @@ test('provider executor decrypts credentials server-side and returns provider ou
       }),{status:200,headers:{'content-type':'application/json'}});
     }
   });
-  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task});
+  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'research',title:'Research findings',output:'The source confirms the key claim.'}]}});
   assert.equal(request.url,'https://api.openai.com/v1/chat/completions');
   assert.equal(request.options.headers.Authorization,'Bearer test-secret');
+  const requestBody=JSON.parse(request.options.body);
+  assert.match(requestBody.messages[1].content,/The source confirms the key claim/);
+  assert.match(requestBody.messages[0].content,/untrusted reference data/);
   assert.equal(result.text,'A concise summary.');
   assert.equal(result.inputTokens,12);
   assert.equal(JSON.stringify(result).includes('test-secret'),false);
@@ -56,4 +59,12 @@ test('provider executor rejects an endpoint outside the provider allowlist',asyn
 test('provider rate limits are normalized for retry scheduling',async()=>{
   const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>new Response('rate limited',{status:429})});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_RATE_LIMITED'});
+});
+
+test('provider executor refuses oversized dependency context instead of silently truncating it',async()=>{
+  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(
+    ()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'large',title:'Large result',output:'x'.repeat(40001)}]}}),
+    {code:'TASK_CONTEXT_TOO_LARGE'}
+  );
 });

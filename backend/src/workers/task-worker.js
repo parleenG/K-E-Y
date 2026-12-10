@@ -23,11 +23,19 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
         ORDER BY t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[candidate.workspaceId,candidate.runId]);
       if(!selected.rowCount) return null;
       const task=selected.rows[0];
+      const dependencies=await db.query(
+        `SELECT p.task_key,p.title,COALESCE(p.result->>'text',p.result->>'output') AS output
+         FROM run_task_dependencies d
+         JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
+         WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
+         ORDER BY p.created_at,p.id`,
+        [candidate.workspaceId,candidate.runId,task.id]
+      );
       const updated=await db.query("UPDATE run_tasks SET status='running',attempt_count=attempt_count+1,lease_until=now()+interval '90 seconds',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING attempt_count,max_attempts",[candidate.workspaceId,task.id]);
       if(!updated.rowCount) return null;
       await db.query("UPDATE runs SET status='running',started_at=COALESCE(started_at,now()),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status IN ('queued','planning','running')",[candidate.workspaceId,candidate.runId]);
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.started','Task started: '+task.title,{workerId,attempt:updated.rows[0].attempt_count}]);
-      return {...task,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts};
+      return {...task,dependencyResults:dependencies.rows,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts};
     });
   }
   async function settle(candidate,task,outcome) {
@@ -67,7 +75,7 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
       if(!task) return false;
       let outcome;
       try {
-        const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
+        const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
         outcome={ok:true,result};
       } catch(error) {
         logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});

@@ -48,6 +48,6 @@ Scale by running multiple worker instances. Queue leases prevent two workers fro
 - Do not start the worker inside the HTTP API process.
 - Keep the worker login, API runtime login, and migration identity separate.
 - Keep the vault master key in a secret manager; never commit it or print it in logs.
-- The worker records actual provider output and usage when the provider reports it.
+- The worker records actual provider output and usage when the provider reports it. A downstream task receives the completed outputs of its declared DAG dependencies as structured context; unrelated tasks are not injected. Dependency context is capped at roughly 10k tokens, and oversized context fails explicitly rather than silently truncating evidence.
 - A completed run is explicitly marked `verified: false` / `verificationStatus: not_run`. A later verification stage must perform real checks before changing that state.
 - Monitor queue age, expired leases, provider errors, worker restarts, and task retry counts.
