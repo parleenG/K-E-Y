@@ -752,7 +752,7 @@ function isDirectResponseIntent(text, { attachments = [], buildUpdate = false } 
   const value = String(text || '').trim();
   if (!value || buildUpdate || isBuildIntentObjective(value)) return false;
   if (value.length > 1400 || attachments.length > 2) return false;
-  const complexIntent = /\b(build|create an app|develop|implement|codebase|website|web app|application|multi[- ]?agent|orchestrat|architect|architecture|system design|debug|refactor|audit|deep research|research in depth|comprehensive|compare in detail|step[- ]by[- ]step plan|roadmap|migration|integrat|deploy|production|analy[sz]e|investigat|write a full|generate a project|design a system|workflow|automate)\b/i;
+  const complexIntent = /\b(build|create an app|develop|implement|codebase|website|web app|application|multi[- ]?agent|orchestrat|architect|architecture|system design|debug|refactor|audit|research|thoroughly|comprehensively|deep research|comprehensive|compare in detail|step[- ]by[- ]step plan|roadmap|migration|integrat|deploy|production|analy[sz]e|investigat|write a full|generate a project|design a system|workflow|automate)\b/i;
   if (complexIntent.test(value)) return false;
   return true;
 }
