@@ -36,6 +36,7 @@ export function createTaskWorker({
       for(const recovered of expired.rows) {
         if(recovered.status==='failed') {
           const err={code:'TASK_LEASE_EXPIRED',message:'Task worker lease expired after the maximum number of attempts.'};
+          await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{error:err,retryable:false}]);
           await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'task.failed','Task exhausted its attempts after worker lease expiry.',{taskKey:recovered.task_key,attempt:recovered.attempt_count,maxAttempts:recovered.max_attempts,error:err}]);
           await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:recovered.task_key}]);
