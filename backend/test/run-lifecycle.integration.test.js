@@ -18,6 +18,7 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   await admin.query("DO $$ BEGIN CREATE ROLE key_runs_ci_runtime LOGIN PASSWORD 'ci-runs-runtime-password' NOSUPERUSER NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN ALTER ROLE key_runs_ci_runtime WITH LOGIN PASSWORD 'ci-runs-runtime-password' NOSUPERUSER NOBYPASSRLS; END $$");
   const dbName=new URL(process.env.DATABASE_URL).pathname.slice(1).replaceAll('"','""');
   await admin.query('GRANT CONNECT ON DATABASE "'+dbName+'" TO '+role);
+  await admin.query('GRANT key_app_runtime TO '+role);
   await admin.query('GRANT USAGE ON SCHEMA public TO '+role);
   await admin.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO '+role);
   await admin.query('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
