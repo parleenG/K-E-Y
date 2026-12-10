@@ -30,10 +30,10 @@ async function findCandidates({limit=10,workerId}) {
   try {
     await client.query('BEGIN');
     const selected=await client.query(
-      `SELECT workspace_id,run_id,user_id FROM run_queue
+      \`SELECT workspace_id,run_id,user_id FROM run_queue
        WHERE available_at<=now() AND (lease_until IS NULL OR lease_until<=now())
        ORDER BY available_at,created_at
-       LIMIT $1 FOR UPDATE SKIP LOCKED`,
+       LIMIT $1 FOR UPDATE SKIP LOCKED\`,
       [Math.max(1,Math.min(Number(limit)||10,25))]
     );
     for(const row of selected.rows) {
@@ -59,7 +59,7 @@ async function releaseCandidate(candidate) {
         return;
       }
       await db.query(
-        `UPDATE run_queue q SET
+        \`UPDATE run_queue q SET
            available_at=CASE
              WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
              WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
@@ -68,7 +68,7 @@ async function releaseCandidate(candidate) {
              WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='running') THEN now()+interval '5 seconds'
              ELSE now() END,
            lease_until=NULL,leased_by=NULL
-         WHERE q.workspace_id=$1 AND q.run_id=$2`,
+         WHERE q.workspace_id=$1 AND q.run_id=$2\`,
         [candidate.workspaceId,candidate.runId]
       );
     });
@@ -88,21 +88,21 @@ const worker=createTaskWorker({
   releaseCandidate,
   pollIntervalMs:Number(process.env.KEY_WORKER_POLL_MS||1000),
   concurrency:Number(process.env.KEY_WORKER_CONCURRENCY||2),
-  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\\n');}}
+  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
 });
 let stopping=false;
 async function shutdown(signal) {
   if(stopping) return;
   stopping=true;
-  process.stdout.write('KEY worker stopping after current task ('+signal+').\\n');
+  process.stdout.write('KEY worker stopping after current task ('+signal+').\n');
   worker.stop();
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
-  process.stdout.write('KEY task worker started.\\n');
+  process.stdout.write('KEY task worker started.\n');
   await worker.start();
 } finally {
   await rawPool.end();
-  process.stdout.write('KEY task worker stopped.\\n');
+  process.stdout.write('KEY task worker stopped.\n');
 }
