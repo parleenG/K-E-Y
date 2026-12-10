@@ -18,7 +18,16 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
  const vault=createEnvelopeCipher({masterKey:randomBytes(32),keyVersion:'ci-v1'});
  const providerCalls=[];
  const fetchImpl=async(url,options)=>{
-  providerCalls.push({url:String(url),method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+  const address=String(url);
+  providerCalls.push({url:address,method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+  if(address.includes('generativelanguage.googleapis.com')) {
+   if(options.method==='GET') return new Response(JSON.stringify({models:[{name:'models/gemini-2.0-flash',displayName:'Gemini 2.0 Flash',supportedGenerationMethods:['generateContent'],inputTokenLimit:100000}]}),{status:200,headers:{'content-type':'application/json'}});
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Gemini mock response'}]}}],usageMetadata:{promptTokenCount:9,candidatesTokenCount:4}}),{status:200,headers:{'content-type':'application/json'}});
+  }
+  if(address.includes('api.anthropic.com')) {
+   if(options.method==='GET') return new Response(JSON.stringify({data:[{id:'claude-sonnet-4',display_name:'Claude Sonnet 4'}]}),{status:200,headers:{'content-type':'application/json'}});
+   return new Response(JSON.stringify({content:[{type:'text',text:'Anthropic mock response'}],usage:{input_tokens:11,output_tokens:6}}),{status:200,headers:{'content-type':'application/json'}});
+  }
   if(options.method==='GET') return new Response(JSON.stringify({data:[{id:'gpt-4.1-mini'}]}),{status:200,headers:{'content-type':'application/json'}});
   return new Response(JSON.stringify({choices:[{message:{content:'Mocked provider response'}}],usage:{prompt_tokens:12,completion_tokens:5}}),{status:200,headers:{'content-type':'application/json'}});
  };
@@ -123,6 +132,31 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
   },{workspaceId,connectionId,provider:'openai'}),replacement);
   const revalidate=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
   assert.equal(revalidate.status,200);
+
+  const geminiKey='AIza-test-gemini-secret';
+  const geminiCreated=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'gemini',apiKey:geminiKey})});
+  assert.equal(geminiCreated.status,201);
+  const geminiConnection=(await geminiCreated.json()).connection;
+  const geminiValidation=await fetch(base+'/'+geminiConnection.id+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(geminiValidation.status,200);
+  assert.equal(providerCalls.find((call)=>call.authorization===geminiKey)?.method,'GET');
+  const geminiChat=await fetch(base+'/'+geminiConnection.id+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'gemini-2.0-flash',userPrompt:'Hello'})});
+  assert.equal(geminiChat.status,200);
+  assert.equal((await geminiChat.json()).text,'Gemini mock response');
+
+  const anthropicKey='sk-ant-test-anthropic-secret';
+  const anthropicCreated=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'anthropic',apiKey:anthropicKey})});
+  assert.equal(anthropicCreated.status,201);
+  const anthropicConnection=(await anthropicCreated.json()).connection;
+  const anthropicValidation=await fetch(base+'/'+anthropicConnection.id+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(anthropicValidation.status,200);
+  assert.equal(providerCalls.find((call)=>call.authorization===anthropicKey)?.method,'GET');
+  const anthropicChat=await fetch(base+'/'+anthropicConnection.id+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'claude-sonnet-4',userPrompt:'Hello'})});
+  assert.equal(anthropicChat.status,200);
+  assert.equal((await anthropicChat.json()).text,'Anthropic mock response');
+
+  await fetch(base+'/'+geminiConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
+  await fetch(base+'/'+anthropicConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
 
   const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
   assert.equal(deleted.status,204);
