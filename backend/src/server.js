@@ -12,7 +12,7 @@ app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='tru
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
-app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');if(!req.secure&&!( !isProduction&&loopback(req.socket.remoteAddress)))return res.status(426).json({error:{code:'HTTPS_REQUIRED',message:'Provider credentials may only be sent over HTTPS.'},requestId:req.requestId});}next();});
+app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');if(!req.secure&&!(!isProduction&&loopback(req.socket.remoteAddress)))return res.status(426).json({error:{code:'HTTPS_REQUIRED',message:'Provider credentials may only be sent over HTTPS.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
@@ -22,7 +22,8 @@ app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',m
 app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;
  const code=error.code==='23505'?'ACCOUNT_ALREADY_EXISTS':error.code||(status===403?'ORIGIN_NOT_ALLOWED':status===413?'PAYLOAD_TOO_LARGE':status===400?'INVALID_REQUEST':status===503?'DATABASE_UNAVAILABLE':'INTERNAL_ERROR');
+ const message=status>=500?'The service is temporarily unavailable.':error.code==='23505'?'An account with this email may already exist.':error.message||'The request could not be processed.';
  if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
- res.status(status).json({error:{code,message:status>=500?'The service is temporarily unavailable.':error.message||'The request could not be processed.'},requestId:req.requestId});
+ res.status(status).json({error:{code,message},requestId:req.requestId});
 });
 app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
