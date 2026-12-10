@@ -5161,7 +5161,7 @@ function KEYOSApp() {
         objective: summary.objective,
         status: summary.status,
         tasks,
-        finalOutput: synthesis?.output || existing?.finalOutput || '',
+        finalOutput: synthesis?.output || tasks.find((task) => task.id !== 'final_synthesis')?.output || existing?.finalOutput || '',
         inputTokens,
         outputTokens,
         totalTokens: inputTokens + outputTokens,
@@ -5458,8 +5458,7 @@ function KEYOSApp() {
       routingStrategy,
       executionMode,
       attachments,
-      status: 'running',
-      responseMode: 'direct',
+      status: 'planning',
       createdAt: nowIso,
       tasks: [],
       inputTokens: 0,
@@ -5498,6 +5497,7 @@ function KEYOSApp() {
       );
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
       const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
+      updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = directResponse ? null : ModelRouter.selectRoute({
         providers: serverProviders,
