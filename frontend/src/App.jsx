@@ -1170,6 +1170,7 @@ function SectionHeader({ title, subtitle, action }) {
 
 function RunStatusBadge({ status }) {
   const styles = {
+    queued: 'bg-slate-100 text-slate-700 border-slate-200',
     planning: 'bg-blue-50 text-blue-700 border-blue-200',
     running: 'bg-blue-50 text-blue-700 border-blue-200',
     completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
