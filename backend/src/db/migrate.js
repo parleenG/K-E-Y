@@ -3,13 +3,12 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
-import { getDatabaseSslOptions } from './connection-options.js';
+import { getDatabaseSslOptions, getMigrationDatabaseUrl } from './connection-options.js';
 
 const { Client } = pg;
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDirectory = join(here, 'migrations');
-const databaseUrl = process.env.MIGRATION_DATABASE_URL
-  || (process.env.NODE_ENV === 'production' ? '' : process.env.DATABASE_URL);
+const databaseUrl = getMigrationDatabaseUrl();
 
 if (!databaseUrl) {
   console.error('Database migration stopped: MIGRATION_DATABASE_URL is required in production (DATABASE_URL is allowed only outside production).');
