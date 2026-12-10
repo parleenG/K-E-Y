@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+
+const app=await readFile(new URL('../src/App.jsx',import.meta.url),'utf8');
+
+test('orchestration persists one backend run with an idempotency key',()=>{
+  assert.match(app,/fetch\('\/api\/v1\/runs',\s*\{\s*method: 'POST'/);
+  assert.match(app,/Idempotency-Key/);
+  assert.match(app,/tasks: backendTasks/);
+  assert.doesNotMatch(app,/syncRunToBackend/);
+});
+
+test('orchestration monitors authoritative backend run state and task events',()=>{
+  assert.match(app,/\/api\/v1\/runs\/\$\{encodeURIComponent\(backendRunId\)\}\?workspaceId=/);
+  assert.match(app,/new EventSource\(/);
+  assert.match(app,/addEventListener\('run_event'/);
+  assert.match(app,/snapshot\.run\.status/);
+});
+
+test('final synthesis is a real dependency-gated backend task',()=>{
+  assert.match(app,/key: 'final_synthesis'/);
+  assert.match(app,/dependsOn: routedTasks\.map\(\(task\) => task\.id\)/);
+  assert.match(app,/latestSnapshot\.finalOutput/);
+});
+
+test('run cancellation targets the persisted backend run and workspace',()=>{
+  assert.match(app,/runs\.find\(\(run\) => run\.id === runId\)\?\.backendRunId/);
+  assert.match(app,/body: JSON\.stringify\(\{ workspaceId \}\)/);
+});
