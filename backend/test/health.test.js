@@ -42,7 +42,7 @@ test('health endpoint reports API status and unconfigured database honestly', as
   assert.ok(response.headers.get('x-request-id'));
 });
 
-test('local development accepts BYOK transport but marks the response non-cacheable', async (t) => {
+test('client-supplied provider credentials are rejected in every environment', async (t) => {
   const port = 43188;
   const child = startServer(port);
   t.after(() => child.kill('SIGTERM'));
@@ -50,24 +50,10 @@ test('local development accepts BYOK transport but marks the response non-cachea
   const response = await fetch(`http://127.0.0.1:${port}/api/not-implemented`, {
     headers: { 'x-byok-key': 'test-secret-never-echo' }
   });
-  assert.equal(response.status, 501);
-  assert.equal(response.headers.get('cache-control'), 'no-store');
-  const body = await response.text();
-  assert.equal(body.includes('test-secret-never-echo'), false);
-});
-
-test('production rejects BYOK credentials sent over plain HTTP', async (t) => {
-  const port = 43189;
-  const child = startServer(port, 'production');
-  t.after(() => child.kill('SIGTERM'));
-  await waitForServer(port, child);
-  const response = await fetch(`http://127.0.0.1:${port}/api/not-implemented`, {
-    headers: { 'x-byok-key': 'test-secret-never-echo' }
-  });
-  assert.equal(response.status, 426);
+  assert.equal(response.status, 400);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const body = await response.json();
-  assert.equal(body.error.code, 'HTTPS_REQUIRED');
+  assert.equal(body.error.code, 'CLIENT_CREDENTIALS_REJECTED');
   assert.equal(JSON.stringify(body).includes('test-secret-never-echo'), false);
 });
 

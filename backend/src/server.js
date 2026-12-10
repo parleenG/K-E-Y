@@ -13,7 +13,7 @@ app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='tru
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
-app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined)return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be stored in the server-side workspace vault.'},requestId:req.requestId});next();});
+app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be stored in the server-side workspace vault.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
