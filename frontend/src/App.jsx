@@ -748,6 +748,15 @@ function sanitizeSandboxHtml(rawHtml) {
   return html;
 }
 
+function isDirectResponseIntent(text, { attachments = [], buildUpdate = false } = {}) {
+  const value = String(text || '').trim();
+  if (!value || buildUpdate || isBuildIntentObjective(value)) return false;
+  if (value.length > 1400 || attachments.length > 2) return false;
+  const complexIntent = /\b(build|create an app|develop|implement|codebase|website|web app|application|multi[- ]?agent|orchestrat|architect|architecture|system design|debug|refactor|audit|deep research|research in depth|comprehensive|compare in detail|step[- ]by[- ]step plan|roadmap|migration|integrat|deploy|production|analy[sz]e|investigat|write a full|generate a project|design a system|workflow|automate)\b/i;
+  if (complexIntent.test(value)) return false;
+  return true;
+}
+
 function isBuildIntentObjective(text) {
   return /\b(build|create|make|develop|generate|code)\b.*\b(app|calculator|game|dashboard|website|web|tool|widget|form|tracker|timer|todo|converter|page|ui|interface|component)\b/i.test(
     text || ''
@@ -5449,7 +5458,8 @@ function KEYOSApp() {
       routingStrategy,
       executionMode,
       attachments,
-      status: 'planning',
+      status: 'running',
+      responseMode: 'direct',
       createdAt: nowIso,
       tasks: [],
       inputTokens: 0,
@@ -5486,19 +5496,31 @@ function KEYOSApp() {
       const serverProviders = providers.filter((provider) =>
         provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
       );
+      const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
+      const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
-      const plannerRoute = ModelRouter.selectRoute({
+      const plannerRoute = directResponse ? null : ModelRouter.selectRoute({
         providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
         routingStrategy
       });
 
-      if (!plannerRoute) {
+      if (!directResponse && !plannerRoute) {
         throw new Error('No eligible provider/model available for planning. Configure a provider in Providers & Models or BYOK Vault.');
       }
-
-      const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
+      const directAgent = agents.find((agent) => agent.enabled && agent.role === 'worker')
+        || agents.find((agent) => agent.enabled && agent.role !== 'planner' && agent.role !== 'synthesizer')
+        || agents[0];
+      const directRoute = directResponse ? ModelRouter.selectRoute({
+        providers: serverProviders,
+        agent: null,
+        task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
+        routingStrategy: 'cost'
+      }) : null;
+      if (directResponse && !directRoute) {
+        throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
+      }
 
       const planPrompt = `Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks forming a valid DAG.
 Objective: "${objective}"
@@ -5528,8 +5550,22 @@ Return ONLY valid JSON matching this schema:
   ]
 }`;
 
-      let plannedTasks = [];
+      let plannedTasks = directResponse ? [{
+        id: 'T1',
+        title: 'Direct response',
+        description: [
+          'Answer the user directly and naturally. This is a simple conversational request, not a multi-agent project.',
+          'Be concise by default, answer the exact question, and do not add an unnecessary plan, headings, or lengthy breakdown.',
+          'Use available project context only when it is directly relevant.',
+          'User request: ' + objective
+        ].join('\n'),
+        role: 'responder',
+        complexity: 'low',
+        requiredCapabilities: ['reasoning'],
+        dependencies: []
+      }] : [];
       try {
+        if (directResponse) throw Object.assign(new Error('Direct response does not require a planning call.'), { code: 'DIRECT_RESPONSE' });
         const planRes = await ProviderAdapter.generateCompletion({
           provider: plannerRoute.provider,
           model: plannerRoute.model,
@@ -5545,7 +5581,9 @@ Return ONLY valid JSON matching this schema:
         }
       } catch (planErr) {
         if (runController.signal.aborted || planErr.name === 'AbortError') throw planErr;
-        plannedTasks = [
+        if (directResponse) {
+          // The single responder task above is the complete plan; no planner model call is made.
+        } else plannedTasks = [
           {
             id: 'T1',
             title: 'Requirements & Domain Analysis',
@@ -5576,6 +5614,7 @@ Return ONLY valid JSON matching this schema:
       );
       const hydratedTasks = plannedTasks.map((t, idx) => {
         const matchedAgent =
+          (t.role === 'responder' ? directAgent : null) ||
           agents.find((a) => a.enabled && a.role === t.role) ||
           agents.find((a) => a.enabled && a.role !== 'planner' && a.role !== 'synthesizer') ||
           agents[0];
@@ -5604,14 +5643,14 @@ Return ONLY valid JSON matching this schema:
       updateRun({ status: 'running', tasks: hydratedTasks });
       emitEvent({
         projectId: activeProjectId,
-        type: 'plan_generated',
-        title: `Execution DAG generated (${hydratedTasks.length} tasks)`,
-        detail: hydratedTasks.map((t) => `${t.id}: ${t.title}`).join(' · ')
+        type: directResponse ? 'direct_response_routed' : 'plan_generated',
+        title: directResponse ? 'Direct response · one model, no planning' : `Execution DAG generated (${hydratedTasks.length} tasks)`,
+        detail: directResponse ? `Fast route · ${routedTasks[0]?.modelId || 'selected model'}` : hydratedTasks.map((t) => `${t.id}: ${t.title}`).join(' · ')
       });
 
       const routedTasks = hydratedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
-        const route = ModelRouter.selectRoute({
+        const route = directResponse ? directRoute : ModelRouter.selectRoute({
           providers: serverProviders,
           agent,
           task,
@@ -5625,14 +5664,14 @@ Return ONLY valid JSON matching this schema:
         return task;
       });
 
-      const synthAgent = agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = ModelRouter.selectRoute({
+      const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
+      const synthRoute = directResponse ? null : ModelRouter.selectRoute({
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
         routingStrategy
       });
-      if (!synthRoute?.provider?.serverConnectionId) {
+      if (!directResponse && !synthRoute?.provider?.serverConnectionId) {
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
 
@@ -5676,7 +5715,7 @@ Return ONLY valid JSON matching this schema:
         };
       });
 
-      backendTasks.push({
+      if (!directResponse) backendTasks.push({
         key: 'final_synthesis',
         title: 'Final synthesis',
         instructions: [
@@ -5723,7 +5762,7 @@ Return ONLY valid JSON matching this schema:
       }
       const taskTemplates = new Map([
         ...routedTasks.map((task) => [task.id, task]),
-        ['final_synthesis', {
+        ...(directResponse ? [] : [['final_synthesis', {
           id: 'final_synthesis',
           title: 'Final synthesis',
           role: 'synthesizer',
@@ -5734,7 +5773,7 @@ Return ONLY valid JSON matching this schema:
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
           verificationNote: 'Independent verification has not run.'
-        }]
+        }]] )
       ]);
 
       const mapBackendTask = (row) => {
@@ -5772,7 +5811,7 @@ Return ONLY valid JSON matching this schema:
         const snapshot = await readProviderApiResponse(response);
         const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
         const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
-        const finalOutput = synthesis?.output || '';
+        const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
         const totalCost = mappedTasks.reduce((sum, task) => sum + task.estimatedCost, 0);
@@ -5799,7 +5838,9 @@ Return ONLY valid JSON matching this schema:
         projectId: activeProjectId,
         type: 'backend_run_queued',
         title: 'Run accepted by KEY execution service',
-        detail: `${backendTasks.length} tasks persisted for background execution.`
+        detail: directResponse
+          ? 'One response task persisted; planning and synthesis were skipped.'
+          : `${backendTasks.length} tasks persisted for background execution.`
       });
 
       let latestSnapshot;
@@ -5876,7 +5917,9 @@ Return ONLY valid JSON matching this schema:
         throw new Error('The backend did not return a completed run state.');
       }
       if (!latestSnapshot.finalOutput) {
-        throw new Error('All tasks completed, but the final synthesis task returned no output.');
+        throw new Error(directResponse
+          ? 'The direct response task completed without returning text.'
+          : 'All tasks completed, but the final synthesis task returned no output.');
       }
 
       const extractedBuild = extractRunnableBuildArtifact({
