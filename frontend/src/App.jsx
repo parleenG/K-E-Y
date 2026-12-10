@@ -1024,6 +1024,134 @@ const ProviderAdapter = {
   }
 };
 
+const ModelRouter = {
+  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
+    const eligibleProviders = providers.filter(
+      (p) =>
+        p.enabled &&
+        !excludeProviderIds.includes(p.id) &&
+        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
+        (p.models || []).some((m) => m.enabled !== false)
+    );
+
+    if (eligibleProviders.length === 0) return null;
+
+    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
+      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
+      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
+      if (prefProv && prefModel) {
+        return {
+          provider: prefProv,
+          model: prefModel,
+          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
+        };
+      }
+    }
+
+    const candidates = [];
+    for (const prov of eligibleProviders) {
+      for (const model of prov.models || []) {
+        if (model.enabled === false) continue;
+        let score = 50;
+
+        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
+        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
+        score += matchedCaps * 12;
+
+        if (prov.status === 'tested') score += 15;
+
+        if (routingStrategy === 'cost') {
+          if (model.tier === 'fast') score += 30;
+          if (model.tier === 'balanced') score += 18;
+          if (model.inputCostPer1M === 0) score += 25;
+        } else if (routingStrategy === 'quality') {
+          if (model.tier === 'frontier') score += 35;
+          if (model.tier === 'balanced') score += 15;
+        } else {
+          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
+          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
+          else if (model.tier === 'balanced') score += 24;
+        }
+
+        candidates.push({ provider: prov, model, score });
+      }
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    const best = candidates[0];
+    if (!best) return null;
+
+    return {
+      provider: best.provider,
+      model: best.model,
+      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
+    };
+  }
+};
+
+const SharedContextEngine = {
+  assembleTaskContext({ project, task, completedTasks, projectMemories, attachments }) {
+    const sections = [];
+
+    if (project?.description) {
+      sections.push(`Project Scope — ${project.name}:\n${project.description}`);
+    }
+
+    const decisions = projectMemories.filter((m) => m.category === 'decision').slice(0, 6);
+    if (decisions.length > 0) {
+      sections.push(
+        `Architectural & Project Decisions:\n` +
+          decisions.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
+      );
+    }
+
+    const upstreamDeps = (task.dependencies || [])
+      .map((depId) => completedTasks.find((t) => t.id === depId))
+      .filter(Boolean);
+    if (upstreamDeps.length > 0) {
+      sections.push(
+        `Upstream Agent Handoffs:\n` +
+          upstreamDeps
+            .map((u) => `[${u.id}] ${u.title} (${u.assignedAgentName}):\n${(u.output || '').slice(0, 2200)}`)
+            .join('\n\n')
+      );
+    }
+
+    const keywords = `${task.title} ${task.description}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 4);
+    const relevantDiscoveries = projectMemories
+      .filter((m) => m.category !== 'decision')
+      .filter((m) => {
+        const hay = `${m.title} ${m.summary}`.toLowerCase();
+        return keywords.some((kw) => hay.includes(kw));
+      })
+      .slice(0, 4);
+
+    if (relevantDiscoveries.length > 0) {
+      sections.push(
+        `Relevant Shared Discoveries:\n` +
+          relevantDiscoveries.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
+      );
+    }
+
+    if (attachments && attachments.length > 0) {
+      sections.push(
+        `Attached Reference Files:\n` +
+          attachments
+            .map((att) => `File: ${att.name}\n\`\`\`\n${(att.content || '').slice(0, 3000)}\n\`\`\``)
+            .join('\n\n')
+      );
+    }
+
+    return sections.length > 0
+      ? sections.join('\n\n')
+      : 'No prior dependencies or stored project memory entries matched this task.';
+  }
+};
+
+
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
