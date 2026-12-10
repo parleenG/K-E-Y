@@ -16,7 +16,7 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||TERMINAL.has(run.rows[0].status)) return null;
-      const selected=await db.query(`SELECT t.* FROM run_tasks t WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='ready'
+      const selected=await db.query(`SELECT t.* FROM run_tasks t WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())
         AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
         WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')
         ORDER BY t.created_at,t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1`,[candidate.workspaceId,candidate.runId]);
@@ -36,14 +36,14 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
       if(outcome.ok) {
         const result=outcome.result&&typeof outcome.result==='object'?outcome.result:{output:String(outcome.result??'')};
         if(JSON.stringify(result).length>200000) throw new Error('Task result exceeds storage limit.');
-        await db.query("UPDATE run_tasks SET status='completed',result=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
+        await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.completed','Task completed: '+task.title,{attempt:locked.rows[0].attempt_count}]);
         await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
           AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
           WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
       } else {
         const err=failure(outcome.error),retry=RETRYABLE.has(outcome.error?.code)&&locked.rows[0].attempt_count<locked.rows[0].max_attempts;
-        await db.query('UPDATE run_tasks SET status=$3,result=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,task.id,retry?'ready':'failed',{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
+        await db.query('UPDATE run_tasks SET status=$3,result=$4,next_attempt_at=CASE WHEN $5::boolean THEN now()+($6::int * interval '1 millisecond') ELSE NULL END,updated_at=now() WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,task.id,retry?'ready':'failed',{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null},retry,retry?retryDelayMs(locked.rows[0].attempt_count):0]);
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,retry?'task.retry_scheduled':'task.failed',retry?'Temporary failure; task will be retried.':'Task failed: '+task.title,{error:err,retryable:retry,delayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
         if(!retry) {
           await db.query("UPDATE run_tasks SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready')",[candidate.workspaceId,candidate.runId]);
