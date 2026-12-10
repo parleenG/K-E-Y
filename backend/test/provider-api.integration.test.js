@@ -16,6 +16,21 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
  const secret=randomBytes(32).toString('base64url');
  let runtime,server;
  const vault=createEnvelopeCipher({masterKey:randomBytes(32),keyVersion:'ci-v1'});
+ const providerCalls=[];
+ const fetchImpl=async(url,options)=>{
+  const address=String(url);
+  providerCalls.push({url:address,method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+  if(address.includes('generativelanguage.googleapis.com')) {
+   if(options.method==='GET') return new Response(JSON.stringify({models:[{name:'models/gemini-2.0-flash',displayName:'Gemini 2.0 Flash',supportedGenerationMethods:['generateContent'],inputTokenLimit:100000}]}),{status:200,headers:{'content-type':'application/json'}});
+   return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Gemini mock response'}]}}],usageMetadata:{promptTokenCount:9,candidatesTokenCount:4}}),{status:200,headers:{'content-type':'application/json'}});
+  }
+  if(address.includes('api.anthropic.com')) {
+   if(options.method==='GET') return new Response(JSON.stringify({data:[{id:'claude-sonnet-4',display_name:'Claude Sonnet 4'}]}),{status:200,headers:{'content-type':'application/json'}});
+   return new Response(JSON.stringify({content:[{type:'text',text:'Anthropic mock response'}],usage:{input_tokens:11,output_tokens:6}}),{status:200,headers:{'content-type':'application/json'}});
+  }
+  if(options.method==='GET') return new Response(JSON.stringify({data:[{id:'gpt-4.1-mini'}]}),{status:200,headers:{'content-type':'application/json'}});
+  return new Response(JSON.stringify({choices:[{message:{content:'Mocked provider response'}}],usage:{prompt_tokens:12,completion_tokens:5}}),{status:200,headers:{'content-type':'application/json'}});
+ };
  try {
   await admin.query("DO $$ BEGIN CREATE ROLE key_provider_ci_runtime LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN ALTER ROLE key_provider_ci_runtime WITH LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; END $$");
   const dbName=new URL(process.env.DATABASE_URL).pathname.slice(1).replaceAll('"','""');
@@ -44,7 +59,7 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
   runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
   const databaseContext=createDatabaseContext(runtime);
   const app=express();app.use(express.json());
-  app.use('/api/v1/providers',createProviderRouter({databaseContext,vaultProvider:()=>vault}));
+  app.use('/api/v1/providers',createProviderRouter({databaseContext,vaultProvider:()=>vault,fetchImpl}));
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR'}}));
   server=app.listen(0,'127.0.0.1');
   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
@@ -60,6 +75,24 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
   assert.equal(JSON.stringify(createdBody).includes(apiKey),false);
   assert.equal(JSON.stringify(createdBody).includes('secret_ciphertext'),false);
   const connectionId=createdBody.connection.id;
+
+  const validation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(validation.status,200);
+  const validationBody=await validation.json();
+  assert.equal(validationBody.connection.status,'connected');
+  assert.equal(validationBody.modelCount,1);
+  assert.equal(providerCalls[0].authorization,'Bearer '+apiKey);
+
+  const models=await fetch(base+'/'+connectionId+'/models?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal(models.status,200);
+  assert.equal((await models.json()).models[0].id,'gpt-4.1-mini');
+
+  const chat=await fetch(base+'/'+connectionId+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'gpt-4.1-mini',userPrompt:'Say hello',systemPrompt:'Be concise'})});
+  assert.equal(chat.status,200);
+  const chatBody=await chat.json();
+  assert.equal(chatBody.text,'Mocked provider response');
+  assert.equal(chatBody.inputTokens,12);
+  assert.equal(chatBody.outputTokens,5);
 
   const listed=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
   assert.equal(listed.status,200);
@@ -78,7 +111,7 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
    secretNonce:stored.rows[0].secret_nonce,
    wrappedDataKey:stored.rows[0].wrapped_data_key,
    encryptionKeyVersion:stored.rows[0].encryption_key_version
-  });
+  },{workspaceId,connectionId,provider:'openai'});
   assert.equal(decrypted,apiKey);
 
   const disabled=await fetch(base+'/'+connectionId+'/disable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
@@ -96,7 +129,34 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
    secretNonce:replacementRow.rows[0].secret_nonce,
    wrappedDataKey:replacementRow.rows[0].wrapped_data_key,
    encryptionKeyVersion:replacementRow.rows[0].encryption_key_version
-  }),replacement);
+  },{workspaceId,connectionId,provider:'openai'}),replacement);
+  const revalidate=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(revalidate.status,200);
+
+  const geminiKey='AIza-test-gemini-secret';
+  const geminiCreated=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'gemini',apiKey:geminiKey})});
+  assert.equal(geminiCreated.status,201);
+  const geminiConnection=(await geminiCreated.json()).connection;
+  const geminiValidation=await fetch(base+'/'+geminiConnection.id+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(geminiValidation.status,200);
+  assert.equal(providerCalls.find((call)=>call.authorization===geminiKey)?.method,'GET');
+  const geminiChat=await fetch(base+'/'+geminiConnection.id+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'gemini-2.0-flash',userPrompt:'Hello'})});
+  assert.equal(geminiChat.status,200);
+  assert.equal((await geminiChat.json()).text,'Gemini mock response');
+
+  const anthropicKey='sk-ant-test-anthropic-secret';
+  const anthropicCreated=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'anthropic',apiKey:anthropicKey})});
+  assert.equal(anthropicCreated.status,201);
+  const anthropicConnection=(await anthropicCreated.json()).connection;
+  const anthropicValidation=await fetch(base+'/'+anthropicConnection.id+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(anthropicValidation.status,200);
+  assert.equal(providerCalls.find((call)=>call.authorization===anthropicKey)?.method,'GET');
+  const anthropicChat=await fetch(base+'/'+anthropicConnection.id+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'claude-sonnet-4',userPrompt:'Hello'})});
+  assert.equal(anthropicChat.status,200);
+  assert.equal((await anthropicChat.json()).text,'Anthropic mock response');
+
+  await fetch(base+'/'+geminiConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
+  await fetch(base+'/'+anthropicConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
 
   const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
   assert.equal(deleted.status,204);

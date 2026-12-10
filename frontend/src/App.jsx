@@ -94,7 +94,7 @@ class KEYErrorBoundary extends Component {
               <h1 className="text-base font-semibold text-slate-900">KEY OS Recovery Mode</h1>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              A workspace component encountered an unexpected exception. Your encrypted Vault keys remain safe.
+              A workspace component encountered an unexpected exception. Your server-side provider credentials are not affected.
             </p>
             <div className="p-3 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-700 break-words">
               {this.state.errorMessage}
@@ -124,82 +124,8 @@ class KEYErrorBoundary extends Component {
 }
 
 // ============================================================================
-// 2. BYOK WEB CRYPTO VAULT (AES-GCM-256 CLIENT-SIDE ENCRYPTION)
+// 2. SERVER-SIDE PROVIDER VAULT HELPERS
 // ============================================================================
-
-const VaultCrypto = {
-  STORAGE_KEY: 'key_vault_master_jwk_v1',
-
-  async getMasterKey() {
-    if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
-    try {
-      const saved = localStorage.getItem(this.STORAGE_KEY);
-      if (saved) {
-        return await window.crypto.subtle.importKey(
-          'jwk',
-          JSON.parse(saved),
-          { name: 'AES-GCM', length: 256 },
-          true,
-          ['encrypt', 'decrypt']
-        );
-      }
-      const key = await window.crypto.subtle.generateKey(
-        { name: 'AES-GCM', length: 256 },
-        true,
-        ['encrypt', 'decrypt']
-      );
-      const exported = await window.crypto.subtle.exportKey('jwk', key);
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(exported));
-      return key;
-    } catch {
-      return null;
-    }
-  },
-
-  async encryptSecret(plainText) {
-    if (!plainText) return null;
-    const key = await this.getMasterKey();
-    if (!key) {
-      return { alg: 'obfuscated-fallback', data: btoa(unescape(encodeURIComponent(plainText))) };
-    }
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const encoded = new TextEncoder().encode(plainText);
-    const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
-    return {
-      alg: 'AES-GCM-256',
-      iv: Array.from(iv),
-      cipher: Array.from(new Uint8Array(cipherBuf))
-    };
-  },
-
-  async decryptSecret(payload) {
-    if (!payload) return '';
-    if (typeof payload === 'string') return payload;
-    if (payload.alg === 'obfuscated-fallback') {
-      try {
-        return decodeURIComponent(escape(atob(payload.data)));
-      } catch {
-        return '';
-      }
-    }
-    try {
-      const key = await this.getMasterKey();
-      if (!key) return '';
-      const iv = new Uint8Array(payload.iv);
-      const cipher = new Uint8Array(payload.cipher);
-      const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
-      return new TextDecoder().decode(plainBuf);
-    } catch {
-      return '';
-    }
-  },
-
-  maskSecret(secret) {
-    if (!secret || secret.length < 8) return '••••••••';
-    return `${secret.slice(0, 4)}••••${secret.slice(-4)}`;
-  }
-};
-
 
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -214,6 +140,7 @@ function mapServerProvider(connection, existing = null) {
   return {
     ...(existing || {}),
     id: existing?.id || connection.id,
+    workspaceId: connection.workspaceId,
     serverConnectionId: connection.id,
     typeId: connection.provider,
     name: connection.displayName,
@@ -1020,176 +947,36 @@ function ProviderBrandLogo({ typeId, size = 'md' }) {
 // 4. PROVIDER ADAPTER, MODEL ROUTER & SELECTIVE SHARED CONTEXT ENGINE
 // ============================================================================
 
-async function fetchWithBackoff(url, options, retries = 2) {
-  let delay = 800;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    if (options?.signal?.aborted) {
-      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-    }
-    try {
-      const res = await fetch(url, options);
-      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
-        const retryAfter = res.headers?.get('Retry-After');
-        const waitMs = retryAfter ? Math.min(Number(retryAfter) * 1000, 8000) || delay : delay;
-        await new Promise((r) => setTimeout(r, waitMs));
-        delay *= 2;
-        continue;
-      }
-      return res;
-    } catch (err) {
-      if (err.name === 'AbortError' || attempt === retries) throw err;      await new Promise((r) => setTimeout(r, delay));
-      delay *= 2;
-    }
-  }
-  throw new Error('Network request failed after retries.');
-}
-
 const ProviderAdapter = {
   async testConnection(provider) {
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
-      throw new Error('No API key configured for this provider.');
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('Store this provider in the secure workspace vault before validating it.');
     }
-
-    const startedAt = performance.now();
-    try {
-      const proxyRes = await fetch('/api/validate-key', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { 'x-byok-key': apiKey } : {})
-        },
-        body: JSON.stringify({
-          providerId: provider.typeId,
-          modelId: provider.models?.[0]?.id,
-          baseUrl: provider.baseUrl,
-          organizationId: provider.organizationId
-        })
-      });
-      if (proxyRes.ok) {
-        const data = await proxyRes.json();
-        return { ok: true, latencyMs: data.latencyMs || Math.round(performance.now() - startedAt) };
-      }
-      if (proxyRes.status === 422 || proxyRes.status === 400 || proxyRes.status === 403) {
-        const errData = await proxyRes.json().catch(() => ({}));
-        throw new Error(errData.message || 'Key validation failed.');
-      }
-    } catch (err) {
-      if (err.message && !err.message.includes('Failed to fetch')) {
-        throw err;
-      }
-    }
-
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-    const probeModel = provider.models?.[0]?.id || 'gemini-3-flash-preview';
-
-    if (provider.typeId === 'gemini') {
-      const url = `${cleanBase}/models/${encodeURIComponent(probeModel)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
-      const res = await fetchWithBackoff(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
-          generationConfig: { maxOutputTokens: 1, temperature: 0 }
-        })
-      });
-      if (!res.ok) {
-        const txt = await res.text();
-        throw new Error(`Gemini HTTP ${res.status}: ${txt.slice(0, 140)}`);
-      }
-      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
-    }
-
-    if (provider.typeId === 'anthropic') {
-      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true'
-        },
-        body: JSON.stringify({
-          model: probeModel,
-          max_tokens: 1,
-          messages: [{ role: 'user', content: 'ping' }]
-        })
-      });
-      if (!res.ok) {
-        const txt = await res.text();
-        throw new Error(`Anthropic HTTP ${res.status}: ${txt.slice(0, 140)}`);
-      }
-      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
-    }
-
-    const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    if (provider.organizationId && provider.typeId === 'openai') {
-      headers['OpenAI-Organization'] = provider.organizationId;
-    }
-
-    const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
+    const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
       method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: probeModel,
-        max_tokens: 1,
-        messages: [{ role: 'user', content: 'ping' }]
-      })
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId: provider.workspaceId })
     });
-    if (!res.ok) {
-      const txt = await res.text();
-      throw new Error(`HTTP ${res.status}: ${txt.slice(0, 140)}`);
-    }
-    return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+    const data = await readProviderApiResponse(response);
+    return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
   },
 
   async discoverModels(provider) {
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-
-    if (provider.typeId === 'gemini') {
-      const res = await fetchWithBackoff(`${cleanBase}/models?key=${encodeURIComponent(apiKey || '')}`, {
-        method: 'GET'
-      });
-      if (!res.ok) throw new Error(`Gemini model discovery failed (HTTP ${res.status})`);
-      const data = await res.json();
-      return (data.models || [])
-        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-        .slice(0, 18)
-        .map((m) => {
-          const id = m.name.replace(/^models\//, '');
-          return {
-            id,
-            name: m.displayName || id,
-            tier: id.includes('pro') ? 'frontier' : id.includes('lite') ? 'fast' : 'balanced',
-            capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-            contextWindow: m.inputTokenLimit || 128000,
-            inputCostPer1M: null,
-            outputCostPer1M: null,
-            enabled: true
-          };
-        });
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('Store this provider in the secure workspace vault before discovering models.');
     }
-
-    const headers = {};
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    const res = await fetchWithBackoff(`${cleanBase}/models`, { method: 'GET', headers });
-    if (!res.ok) throw new Error(`Endpoint discovery failed (HTTP ${res.status})`);
-    const data = await res.json();
-    return (data.data || []).slice(0, 24).map((m) => ({
-      id: m.id,
-      name: m.id,
-      tier: /o3|pro|sonnet|opus|large|r1|70b/i.test(m.id)
-        ? 'frontier'
-        : /mini|haiku|flash|8b|small/i.test(m.id)
-          ? 'fast'
-          : 'balanced',
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
+      { credentials: 'include' }
+    );
+    const data = await readProviderApiResponse(response);
+    return (data.models || []).map((model) => ({
+      id: model.id,
+      name: model.name || model.id,
+      tier: 'balanced',
       capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-      contextWindow: m.context_length || 128000,
+      contextWindow: model.contextWindow || 128000,
       inputCostPer1M: null,
       outputCostPer1M: null,
       enabled: true
@@ -1197,159 +984,41 @@ const ProviderAdapter = {
   },
 
   async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
-      throw new Error(`Provider "${provider.name}" requires an API key.`);
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('This provider must be saved in the secure workspace vault before it can execute.');
     }
-
-    const startedAt = performance.now();
-
-    try {
-      const proxyRes = await fetch('/api/proxy/chat', {
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
+      {
         method: 'POST',
         credentials: 'include',
         signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { 'x-byok-key': apiKey } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          providerId: provider.typeId,
+          workspaceId: provider.workspaceId,
           modelId: model.id,
           systemPrompt,
           userPrompt,
-          jsonMode,
-          baseUrl: provider.baseUrl
+          jsonMode
         })
-      });
-      if (proxyRes.ok) {
-        const data = await proxyRes.json();
-        const inputTokens =
-          typeof data.inputTokens === 'number'
-            ? data.inputTokens
-            : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-        const outputTokens =
-          typeof data.outputTokens === 'number' ? data.outputTokens : Math.ceil((data.text || '').length / 4);
-        const estimatedCost =
-          model.inputCostPer1M != null && model.outputCostPer1M != null
-            ? (inputTokens / 1_000_000) * model.inputCostPer1M + (outputTokens / 1_000_000) * model.outputCostPer1M
-            : 0;
-        return {
-          text: data.text,
-          latencyMs: data.latencyMs || Math.round(performance.now() - startedAt),
-          inputTokens,
-          outputTokens,
-          tokensReported: Boolean(data.tokensReported),
-          estimatedCost
-        };
       }
-      if (proxyRes.status === 403 || proxyRes.status === 401 || proxyRes.status === 422) {
-        const errData = await proxyRes.json().catch(() => ({}));
-        throw new Error(errData.message || `Proxy rejected request (${proxyRes.status})`);
-      }
-    } catch (err) {
-      if (err.name === 'AbortError' || (err.message && !err.message.includes('Failed to fetch'))) {
-        throw err;
-      }
-    }
-
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-    let text = '';
-    let inputTokens = null;
-    let outputTokens = null;
-
-    if (provider.typeId === 'gemini') {
-      const url = `${cleanBase}/models/${encodeURIComponent(model.id)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
-      const res = await fetchWithBackoff(url, {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-          ...(jsonMode ? { generationConfig: { responseMimeType: 'application/json' } } : {})
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Gemini error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-      inputTokens = data?.usageMetadata?.promptTokenCount ?? null;
-      outputTokens = data?.usageMetadata?.candidatesTokenCount ?? null;
-    } else if (provider.typeId === 'anthropic') {
-      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true'
-        },
-        body: JSON.stringify({
-          model: model.id,
-          max_tokens: 4096,
-          ...(systemPrompt ? { system: systemPrompt } : {}),
-          messages: [{ role: 'user', content: userPrompt }]
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Anthropic error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.content?.map((b) => b.text || '').join('') || '';
-      inputTokens = data?.usage?.input_tokens ?? null;
-      outputTokens = data?.usage?.output_tokens ?? null;
-    } else {
-      const messages = [];
-      if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
-      messages.push({ role: 'user', content: userPrompt });
-
-      const headers = { 'Content-Type': 'application/json' };
-      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-      if (provider.organizationId && provider.typeId === 'openai') {
-        headers['OpenAI-Organization'] = provider.organizationId;
-      }
-
-      const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
-        method: 'POST',
-        signal,
-        headers,
-        body: JSON.stringify({
-          model: model.id,
-          messages,
-          ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`${provider.name} error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.choices?.[0]?.message?.content || '';
-      inputTokens = data?.usage?.prompt_tokens ?? null;
-      outputTokens = data?.usage?.completion_tokens ?? null;
-    }
-
-    const latencyMs = Math.round(performance.now() - startedAt);
-    const tokensReported = typeof inputTokens === 'number' && typeof outputTokens === 'number';
-    const finalIn = tokensReported ? inputTokens : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-    const finalOut = tokensReported ? outputTokens : Math.ceil(text.length / 4);
-    const estimatedCost =
-      model.inputCostPer1M != null && model.outputCostPer1M != null
-        ? (finalIn / 1_000_000) * model.inputCostPer1M + (finalOut / 1_000_000) * model.outputCostPer1M
-        : 0;
-
+    );
+    const data = await readProviderApiResponse(response);
+    const inputTokens = typeof data.inputTokens === 'number'
+      ? data.inputTokens
+      : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
+    const outputTokens = typeof data.outputTokens === 'number'
+      ? data.outputTokens
+      : Math.ceil((data.text || '').length / 4);
+    const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
+      ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
+      : 0;
     return {
-      text,
-      latencyMs,
-      inputTokens: finalIn,
-      outputTokens: finalOut,
-      tokensReported,
+      text: data.text,
+      latencyMs: data.latencyMs || 0,
+      inputTokens,
+      outputTokens,
+      tokensReported: Boolean(data.tokensReported),
       estimatedCost
     };
   }
@@ -1481,6 +1150,7 @@ const SharedContextEngine = {
       : 'No prior dependencies or stored project memory entries matched this task.';
   }
 };
+
 
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
@@ -3701,6 +3371,28 @@ function MyBuildsWorkspace({
 
 function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
   useEffect(() => {
+    if (!authUser?.id) return;
+    const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
+    if (!hasLegacy) return;
+    let alreadyNotified = false;
+    try {
+      alreadyNotified = localStorage.getItem('key_legacy_provider_cleanup_v1') === '1';
+      localStorage.removeItem('key_vault_master_jwk_v1');
+      localStorage.setItem('key_legacy_provider_cleanup_v1', '1');
+    } catch {
+      // Provider credentials are still removed from React state below.
+    }
+    if (!alreadyNotified) {
+      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+    }
+    setProviders((previous) => previous.map((provider) =>
+      provider.encryptedKey && !provider.serverConnectionId
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        : provider
+    ));
+  }, [authUser?.id, providers, setProviders, showToast]);
+
+  useEffect(() => {
     if (!authUser?.id || !workspaceId) return undefined;
     let cancelled = false;
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
@@ -3785,41 +3477,40 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       let response;
       if (connectedProvider?.serverConnectionId && !apiKey) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/enable`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId })
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId })
         });
       } else if (connectedProvider?.serverConnectionId) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(connectedProvider.serverConnectionId)}/reconnect`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId, apiKey })
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, apiKey })
         });
       } else {
         response = await fetch('/api/v1/providers', {
-          method: 'POST',
-          credentials: 'include',
+          method: 'POST', credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            workspaceId,
-            provider: selectedTemplate.id,
-            displayName: selectedTemplate.name,
-            apiKey,
-            organizationId: orgIdInput.trim() || null
+            workspaceId, provider: selectedTemplate.id, displayName: selectedTemplate.name,
+            apiKey, organizationId: orgIdInput.trim() || null
           })
         });
       }
-      const data = await readProviderApiResponse(response);
-      setProviders((previous) => upsertServerProvider(previous, data.connection));
+      const saved = await readProviderApiResponse(response);
       setApiKeyInput('');
-      emitEvent?.({
-        type: 'provider_credential_saved',
-        title: `${selectedTemplate.name} credential stored securely`,
-        detail: 'Encrypted in the workspace vault; provider validation is not yet enabled.'
-      });
-      showToast(`${selectedTemplate.name} saved securely. Validation and execution are the next step.`, 'success');
+      try {
+        const probe = await ProviderAdapter.testConnection(mapServerProvider(saved.connection, connectedProvider));
+        const connection = probe.connection || saved.connection;
+        setProviders((previous) => upsertServerProvider(previous, connection));
+        emitEvent?.({
+          type: 'provider_verified',
+          title: `${selectedTemplate.name} validated and activated`,
+          detail: `Provider model endpoint responded in ${probe.latencyMs}ms.`
+        });
+        showToast(`${selectedTemplate.name} validated and activated.`, 'success');
+      } catch (validationError) {
+        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+      }
     } catch (err) {
       showToast(err.message || 'Unable to save provider credential.', 'error');
     } finally {
@@ -3828,10 +3519,6 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   };
 
   const handleDiscoverModels = async () => {
-    if (connectedProvider?.serverConnectionId) {
-      showToast('Server-side model discovery is not implemented yet. Your credential remains encrypted in the vault.', 'info');
-      return;
-    }
     if (!connectedProvider) {
       showToast('Connect and verify this provider first to discover live models.', 'info');
       return;
@@ -4334,6 +4021,28 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const [probing, setProbing] = useState(false);
 
   useEffect(() => {
+    if (!authUser?.id) return;
+    const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
+    if (!hasLegacy) return;
+    let alreadyNotified = false;
+    try {
+      alreadyNotified = localStorage.getItem('key_legacy_provider_cleanup_v1') === '1';
+      localStorage.removeItem('key_vault_master_jwk_v1');
+      localStorage.setItem('key_legacy_provider_cleanup_v1', '1');
+    } catch {
+      // Provider credentials are still removed from React state below.
+    }
+    if (!alreadyNotified) {
+      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+    }
+    setProviders((previous) => previous.map((provider) =>
+      provider.encryptedKey && !provider.serverConnectionId
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        : provider
+    ));
+  }, [authUser?.id, providers, setProviders, showToast]);
+
+  useEffect(() => {
     if (!isOpen || !authUser || !workspaceId) return undefined;
     let cancelled = false;
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
@@ -4369,11 +4078,15 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     setProbing(true);
     try {
       let response;
-      if (existing?.serverConnectionId) {
+      if (existing?.serverConnectionId && !keyInput.trim()) {
+        response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/enable`, {
+          method: 'POST', credentials: 'include',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId })
+        });
+      } else if (existing?.serverConnectionId) {
         response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/reconnect`, {
           method: 'POST', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId, apiKey: keyInput.trim() })
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, apiKey: keyInput.trim() })
         });
       } else {
         response = await fetch('/api/v1/providers', {
@@ -4382,10 +4095,16 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
           body: JSON.stringify({ workspaceId, provider: activeTpl.id, displayName: activeTpl.name, apiKey: keyInput.trim() })
         });
       }
-      const data = await readProviderApiResponse(response);
-      setProviders((previous) => upsertServerProvider(previous, data.connection));
+      const saved = await readProviderApiResponse(response);
       setKeyInput('');
-      showToast(`${activeTpl.name} credential stored securely. Validation is not yet available.`, 'success');
+      try {
+        const probe = await ProviderAdapter.testConnection(mapServerProvider(saved.connection, existing));
+        setProviders((previous) => upsertServerProvider(previous, probe.connection || saved.connection));
+        showToast(`${activeTpl.name} validated and activated.`, 'success');
+      } catch (validationError) {
+        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+      }
     } catch (err) {
       showToast(err.message || 'Unable to store provider credential.', 'error');
     } finally {

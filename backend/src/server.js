@@ -9,12 +9,11 @@ import { createProviderRouter } from './routes/providers.js';
 import { DatabaseConfigurationError } from './db/pool.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
-function loopback(a=''){return a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1';}
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
-app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');if(!req.secure&&!(!isProduction&&loopback(req.socket.remoteAddress)))return res.status(426).json({error:{code:'HTTPS_REQUIRED',message:'Provider credentials may only be sent over HTTPS.'},requestId:req.requestId});}next();});
+app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be stored in the server-side workspace vault.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));

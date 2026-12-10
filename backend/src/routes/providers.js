@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentVault } from '../security/provider-vault.js';
@@ -28,7 +29,8 @@ export function createProviderRouter({
   production=false,
   webOrigin='http://localhost:5173',
   databaseContext={withUserTransaction,withWorkspaceTransaction},
-  vaultProvider=getEnvironmentVault
+  vaultProvider=getEnvironmentVault,
+  fetchImpl=fetch
 }={}) {
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
@@ -90,11 +92,12 @@ export function createProviderRouter({
     if(organizationId!=null&&(typeof organizationId!=='string'||organizationId.length>200)) {
       return res.status(400).json({error:{code:'INVALID_ORGANIZATION',message:'Organization ID is invalid.'}});
     }
-    const encrypted=vaultProvider().encrypt(apiKey.trim());
+    const connectionId=randomUUID();
+    const encrypted=vaultProvider().encrypt(apiKey.trim(),{workspaceId,connectionId,provider});
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
         'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
-        [randomUUID(),workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect']
+        [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect']
       );
       const connection=result.rows[0];
       await audit(db,req.auth.userId,workspaceId,'provider.credential_created',connection.id,{provider});
@@ -111,13 +114,13 @@ export function createProviderRouter({
     if(typeof apiKey!=='string'||!apiKey.trim()||Buffer.byteLength(apiKey.trim(),'utf8')>8192) {
       return res.status(400).json({error:{code:'INVALID_CREDENTIAL',message:'A valid provider API key is required.'}});
     }
-    const encrypted=vaultProvider().encrypt(apiKey.trim());
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
       const existing=await findConnection(db,workspaceId,req.params.id);
       if(!existing) return null;
       if(!canManage(existing,req.auth.userId,membership.role)) {
         const error=new Error('You do not have permission to manage this provider connection.');error.status=403;error.code='FORBIDDEN';throw error;
       }
+      const encrypted=vaultProvider().encrypt(apiKey.trim(),{workspaceId,connectionId:existing.id,provider:existing.provider});
       const result=await db.query(
         'UPDATE provider_connections SET secret_ciphertext=$1,secret_nonce=$2,wrapped_data_key=$3,encryption_key_version=$4,status=$5,last_validated_at=NULL,updated_at=now() WHERE workspace_id=$6 AND id=$7 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
         [encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect',workspaceId,req.params.id]
@@ -189,6 +192,188 @@ export function createProviderRouter({
     if(!deleted) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
     res.setHeader('Cache-Control','no-store');
     return res.status(204).end();
+  }));
+
+
+  const validateLimiter=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false});
+  const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false});
+
+  function providerUrl(row) {
+    const config=PROVIDERS[row.provider];
+    if(!config||row.base_url!==config.baseUrl) {
+      const error=new Error('Provider endpoint is not in the supported allowlist.');
+      error.status=400;error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
+    }
+    return config.baseUrl;
+  }
+
+  async function loadCredential(userId,workspaceId,connectionId,{allowUnvalidated=false}={}) {
+    return databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
+      const result=await db.query(
+        'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
+        [workspaceId,connectionId]
+      );
+      const row=result.rows[0];
+      if(!row) return null;
+      if(!allowUnvalidated&&row.status!=='connected') {
+        const error=new Error('Validate this provider connection before using it.');
+        error.status=409;error.code='PROVIDER_NOT_VALIDATED';throw error;
+      }
+      const secret=vaultProvider().decrypt({
+        secretCiphertext:row.secret_ciphertext,
+        secretNonce:row.secret_nonce,
+        wrappedDataKey:row.wrapped_data_key,
+        encryptionKeyVersion:row.encryption_key_version
+      },{workspaceId:row.workspace_id,connectionId:row.id,provider:row.provider});
+      return {row,secret,baseUrl:providerUrl(row)};
+    });
+  }
+
+  function providerRequestHeaders(provider,secret) {
+    if(provider==='gemini') return {'Content-Type':'application/json','x-goog-api-key':secret};
+    if(provider==='anthropic') return {'Content-Type':'application/json','x-api-key':secret,'anthropic-version':'2023-06-01'};
+    return {'Content-Type':'application/json','Authorization':'Bearer '+secret};
+  }
+
+  async function fetchProviderModels(provider,baseUrl,secret) {
+    const headers=providerRequestHeaders(provider,secret);
+    const response=await fetchImpl(baseUrl+'/models',{
+      method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
+    });
+    if(!response.ok) throw new Error('Provider model endpoint rejected validation.');
+    const data=await response.json();
+    if(provider==='gemini') {
+      return (data.models||[])
+        .filter((model)=>(model.supportedGenerationMethods||[]).includes('generateContent'))
+        .map((model)=>({
+          id:String(model.name||'').split('/').pop(),
+          name:model.displayName||model.name,
+          contextWindow:model.inputTokenLimit||null
+        })).filter((model)=>model.id);
+    }
+    return (data.data||[]).map((model)=>({
+      id:model.id,name:model.display_name||model.id,contextWindow:model.context_length||null
+    })).filter((model)=>model.id);
+  }
+
+  function upstreamError() {
+    const error=new Error('The provider rejected the request or is temporarily unavailable.');
+    error.status=502;error.code='PROVIDER_UPSTREAM_ERROR';return error;
+  }
+
+  async function runProviderChat(provider,baseUrl,secret,{modelId,systemPrompt,userPrompt,jsonMode}) {
+    const startedAt=Date.now();
+    const headers=providerRequestHeaders(provider,secret);
+    let response,data,text,inputTokens=null,outputTokens=null;
+    try {
+      if(provider==='gemini') {
+        const body={
+          contents:[{role:'user',parts:[{text:userPrompt}]}],
+          ...(systemPrompt?{systemInstruction:{parts:[{text:systemPrompt}]}}:{}),
+          generationConfig:{maxOutputTokens:4096,...(jsonMode?{responseMimeType:'application/json'}:{})}
+        };
+        response=await fetchImpl(baseUrl+'/models/'+encodeURIComponent(modelId)+':generateContent',{
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+        });
+        if(!response.ok) throw upstreamError();
+        data=await response.json();
+        text=(data.candidates?.[0]?.content?.parts||[]).map((part)=>part.text||'').join('');
+        inputTokens=data.usageMetadata?.promptTokenCount??null;
+        outputTokens=data.usageMetadata?.candidatesTokenCount??null;
+      } else if(provider==='anthropic') {
+        const body={model:modelId,max_tokens:4096,messages:[{role:'user',content:userPrompt}],...(systemPrompt?{system:systemPrompt}:{})};
+        response=await fetchImpl(baseUrl+'/messages',{
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+        });
+        if(!response.ok) throw upstreamError();
+        data=await response.json();
+        text=(data.content||[]).map((part)=>part.text||'').join('');
+        inputTokens=data.usage?.input_tokens??null;
+        outputTokens=data.usage?.output_tokens??null;
+      } else {
+        const body={
+          model:modelId,
+          max_tokens:4096,
+          messages:[...(systemPrompt?[{role:'system',content:systemPrompt}]:[]),{role:'user',content:userPrompt}],
+          ...(jsonMode?{response_format:{type:'json_object'}}:{})
+        };
+        response=await fetchImpl(baseUrl+'/chat/completions',{
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+        });
+        if(!response.ok) throw upstreamError();
+        data=await response.json();
+        const content=data.choices?.[0]?.message?.content;
+        text=typeof content==='string'?content:Array.isArray(content)?content.map((part)=>part.text||'').join(''):'';
+        inputTokens=data.usage?.prompt_tokens??null;
+        outputTokens=data.usage?.completion_tokens??null;
+      }
+    } catch(error) {
+      if(error.code==='PROVIDER_UPSTREAM_ERROR') throw error;
+      throw upstreamError();
+    }
+    if(typeof text!=='string'||!text.trim()) throw upstreamError();
+    return {
+      text,inputTokens,outputTokens,tokensReported:inputTokens!==null||outputTokens!==null,
+      latencyMs:Date.now()-startedAt
+    };
+  }
+
+  router.post('/:id/validate',authenticate,validateLimiter,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
+    const credential=await loadCredential(req.auth.userId,workspaceId,req.params.id,{allowUnvalidated:true});
+    if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
+    const validationStartedAt=Date.now();
+    let models;
+    try {
+      models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
+      if(models.length===0) throw new Error('Provider returned no models.');
+    } catch {
+      await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+        await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
+      });
+      return res.status(422).json({error:{code:'PROVIDER_VALIDATION_FAILED',message:'The provider did not accept this credential. Check the key and try again.'}});
+    }
+    const updated=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const result=await db.query(
+        "UPDATE provider_connections SET status='connected',last_validated_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at",
+        [workspaceId,req.params.id]
+      );
+      await audit(db,req.auth.userId,workspaceId,'provider.validated',req.params.id,{provider:credential.row.provider,modelCount:models.length});
+      return result.rows[0];
+    });
+    res.setHeader('Cache-Control','no-store');
+    return res.json({connection:safeConnection(updated),modelCount:models.length,latencyMs:Date.now()-validationStartedAt});
+  }));
+
+  router.get('/:id/models',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
+    const credential=await loadCredential(req.auth.userId,workspaceId,req.params.id);
+    if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
+    try {
+      const models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
+      return res.json({models});
+    } catch { throw upstreamError(); }
+  }));
+
+  router.post('/:id/chat',authenticate,chatLimiter,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId,modelId,systemPrompt='',userPrompt,jsonMode=false}=req.body||{};
+    validateWorkspace(workspaceId);
+    if(typeof modelId!=='string'||!/^[a-zA-Z0-9._:-]{1,200}$/.test(modelId)
+      ||typeof userPrompt!=='string'||!userPrompt.trim()||userPrompt.length>100000
+      ||typeof systemPrompt!=='string'||systemPrompt.length>50000
+      ||typeof jsonMode!=='boolean') {
+      return res.status(400).json({error:{code:'INVALID_CHAT_REQUEST',message:'The provider request is invalid or too large.'}});
+    }
+    const credential=await loadCredential(req.auth.userId,workspaceId,req.params.id);
+    if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
+    const result=await runProviderChat(credential.row.provider,credential.baseUrl,credential.secret,{modelId,systemPrompt,userPrompt,jsonMode});
+    res.setHeader('Cache-Control','no-store');
+    return res.json(result);
   }));
 
   return router;
