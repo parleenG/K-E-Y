@@ -5642,6 +5642,15 @@ Return ONLY valid JSON matching this schema:
         ];
       }
 
+      if (buildRequested) {
+        plannedTasks = plannedTasks.map((task) => task.role === 'engineer'
+          ? {
+              ...task,
+              description: String(task.description || '') + '\n\nBUILD OUTPUT CONTRACT: Return the complete project, not a patch. Include a self-contained index.html preview. Emit each project source file in its own fenced code block with a relative path in the opening line, for example: jsx path=src/App.jsx. Include all changed files and all required package/config files. During updates, preserve unchanged files and emit changed files with their complete contents. Never use absolute paths or parent-directory segments.'
+            }
+          : task);
+      }
+
       if (runController.signal.aborted) {
         throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
       }
