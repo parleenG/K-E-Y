@@ -5512,8 +5512,12 @@ function KEYOSApp() {
       const directAgent = agents.find((agent) => agent.enabled && agent.role === 'worker')
         || agents.find((agent) => agent.enabled && agent.role !== 'planner' && agent.role !== 'synthesizer')
         || agents[0];
+      const fastProviders = serverProviders.map((provider) => ({
+        ...provider,
+        models: (provider.models || []).filter((model) => model.tier === 'fast' && model.enabled !== false)
+      })).filter((provider) => provider.models.length > 0);
       const directRoute = directResponse ? ModelRouter.selectRoute({
-        providers: serverProviders,
+        providers: fastProviders.length ? fastProviders : serverProviders,
         agent: null,
         task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
         routingStrategy: 'cost'
@@ -5703,7 +5707,12 @@ Return ONLY valid JSON matching this schema:
           providerConnectionId: serverProviders.find((provider) => provider.id === task.providerId)?.serverConnectionId,
           modelId: task.modelId,
           dependsOn: task.dependencies || [],
-          input: {
+          input: directResponse ? {
+            modelId: task.modelId,
+            maxOutputTokens: 1024,
+            agentRole: 'responder',
+            attachments: attachmentContext
+          } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
             complexity: task.complexity || 'medium',
