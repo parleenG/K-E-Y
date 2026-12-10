@@ -1388,7 +1388,7 @@ function OrchestratorWorkspace({
                   handleDispatch();
                 }
               }}
-              placeholder="Give KEY an engineering, research, or architecture objective..."
+              placeholder={buildUpdateTarget ? `Describe an update for ${buildUpdateTarget.title}...` : "Give KEY an engineering, research, or architecture objective..."}
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
@@ -1710,7 +1710,7 @@ function OrchestratorWorkspace({
                   handleDispatch();
                 }
               }}
-              placeholder="Send a follow-up objective..."
+              placeholder={buildUpdateTarget ? `What should change in ${buildUpdateTarget.title}?` : "Send a follow-up objective..."}
               className="flex-1 min-w-0 resize-none bg-transparent text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none py-1"
             />
 
@@ -3070,6 +3070,7 @@ function MyBuildsWorkspace({
   onDeleteBuild,
   onGoToOrchestrator,
   onUpdateBuild,
+  onRestoreVersion,
   showToast
 }) {
   const [viewMode, setViewMode] = useState('preview');
@@ -3308,6 +3309,33 @@ function MyBuildsWorkspace({
                 <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto max-h-[560px] leading-relaxed">
                   <code>{sanitizedBuildHtml}</code>
                 </pre>
+              )}
+              {(activeBuild.versions || []).length > 0 && (
+                <div className="border-t border-slate-200 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-semibold text-slate-800">Version history</div>
+                    <span className="text-[10px] font-mono text-slate-500">Current · v{activeBuild.currentVersion || 1}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(activeBuild.versions || []).slice(0, 8).map((version) => (
+                      <div key={version.id || version.version} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-800">Version {version.version}</div>
+                          <div className="text-[10px] text-slate-500 truncate">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
+                        </div>
+                        {version.version !== (activeBuild.currentVersion || 1) && (
+                          <button
+                            type="button"
+                            onClick={() => onRestoreVersion(activeBuild.id, version.version)}
+                            className="shrink-0 text-[10px] font-medium text-blue-700 hover:text-blue-900"
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -5054,7 +5082,7 @@ function KEYOSApp() {
     };
     void loadBuilds();
     return () => { cancelled = true; };
-  }, [backendOnline, authUser?.id, workspaceId]);
+  }, [backendOnline, authUser?.id, workspaceId, activeProjectId, showToast]);
 
   useEffect(() => {
     if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
@@ -6322,6 +6350,32 @@ Return ONLY valid JSON matching this schema:
                   }}
                   onGoToOrchestrator={() => { setBuildUpdateTargetId(null); setActiveTab('orchestrator'); }}
                   onUpdateBuild={(id) => { setBuildUpdateTargetId(id); setActiveTab('orchestrator'); }}
+                  onRestoreVersion={async (id, version) => {
+                    const build = builds.find((item) => item.id === id);
+                    if (!build || build.localOnly) {
+                      showToast('Version restore is available after this build is saved to the workspace.', 'error');
+                      return;
+                    }
+                    try {
+                      const restored = await fetch(`/api/v1/builds/${encodeURIComponent(id)}/restore`, {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ workspaceId, version, baseVersion: build.currentVersion || 1 })
+                      }).then(readProviderApiResponse);
+                      setBuilds((previous) => previous.map((item) => item.id === id ? {
+                        ...item,
+                        htmlDoc: restored.version.htmlDoc,
+                        language: restored.version.language,
+                        currentVersion: restored.build.currentVersion,
+                        updatedAt: restored.build.updatedAt,
+                        versions: [restored.version, ...(item.versions || [])]
+                      } : item));
+                      showToast(`Restored version ${version} as new version ${restored.build.currentVersion}.`, 'success');
+                    } catch (error) {
+                      showToast(error.message || 'Unable to restore this version.', 'error');
+                    }
+                  }}
                   showToast={showToast}
                 />
               )}
