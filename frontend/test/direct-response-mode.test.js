@@ -20,7 +20,7 @@ test('direct responses skip planner and synthesis model calls', () => {
 
 test('direct response uses one low-complexity fast-cost route and returns its task output', () => {
   assert.match(app, /requiredCapabilities: \['reasoning'\], complexity: 'low'/);
-  assert.match(app, /routingStrategy: 'cost'/);
+  assert.match(app, /model.tier === 'fast'/);\n  assert.match(app, /routingStrategy: 'cost'/);\n  assert.match(app, /maxOutputTokens: 1024/);
   assert.match(app, /mappedTasks\.find\(\(task\) => task\.id !== 'final_synthesis'\)\?\.output/);
   assert.match(app, /tasks\.find\(\(task\) => task\.id !== 'final_synthesis'\)\?\.output/);
 });
