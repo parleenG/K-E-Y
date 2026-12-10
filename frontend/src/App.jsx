@@ -1024,6 +1024,22 @@ const ProviderAdapter = {
   }
 };
 
+function shouldUseDirectResponse(objective, attachments = []) {
+  const text = String(objective || '').trim();
+  if (!text || isBuildIntentObjective(text)) return false;
+  if (text.length > 1200) return false;
+
+  const explicitWork = /\\b(build|develop|implement|deploy|refactor|debug|troubleshoot|fix the (?:bug|issue|code)|audit|investigate|research (?:in depth|thoroughly|comprehensively)|architect|system design|design an? (?:system|platform|architecture)|migrate|integrate|automate|orchestrate|multi[- ]agent|multiple agents|step[- ]by[- ]step plan|project roadmap|comprehensive report|detailed technical report|full implementation)\\b/i;
+  if (explicitWork.test(text)) return false;
+
+  const asksForDeepWork = /\\b(in[- ]depth|deep dive|comprehensive|end[- ]to[- ]end|production[- ]ready|full[- ]scale|multiple deliverables|compare in detail|analy[sz]e (?:the entire|all of|this whole)|review (?:the entire|all of|this whole))\\b/i;
+  if (asksForDeepWork.test(text)) return false;
+
+  // Everyday questions, explanations, conversation, short writing and calculations
+  // take the direct path. Attachments alone do not force an orchestration run.
+  return true;
+}
+
 const ModelRouter = {
   selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
     const eligibleProviders = providers.filter(
@@ -1348,7 +1364,7 @@ function OrchestratorWorkspace({
               What should KEY orchestrate?
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
-              Describe a complex objective. KEY decomposes it into a verified multi-agent DAG, shares selective context, and synthesizes the deliverable.
+              Ask a quick question or describe a complex objective. KEY answers simple requests directly and uses multi-agent orchestration when the work needs it.
             </p>
           </div>
 
@@ -1387,7 +1403,7 @@ function OrchestratorWorkspace({
                   handleDispatch();
                 }
               }}
-              placeholder="Give KEY an engineering, research, or architecture objective..."
+              placeholder="Ask anything, or describe something you want KEY to build or work on..."
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
@@ -1454,7 +1470,7 @@ function OrchestratorWorkspace({
                     disabled={!prompt.trim()}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-medium transition"
                   >
-                    <span>Orchestrate</span>
+                    <span>Send</span>
                     <Send className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -1507,7 +1523,7 @@ function OrchestratorWorkspace({
                     >
                       <RunStatusBadge status={run.status} />
                       <span className="font-medium text-slate-800 truncate">
-                        {run.tasks?.length || 0} specialist tasks · {verifiedCount} verified
+                        {run.responseMode === 'direct' ? `Direct response · ${run.directModelName || 'Fast model'}` : `${run.tasks?.length || 0} specialist tasks · ${verifiedCount} verified`}
                       </span>
                     </button>
                     <div className="flex items-center gap-2.5 shrink-0 text-[11px] text-slate-400 tabular-nums">
@@ -1587,7 +1603,7 @@ function OrchestratorWorkspace({
                     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
-                          Synthesized Deliverable · {verifiedCount}/{run.tasks?.length || 0} Tasks Verified
+                          {run.responseMode === 'direct' ? 'Direct response' : `Synthesized Deliverable · ${verifiedCount}/${run.tasks?.length || 0} Tasks Verified`}
                         </span>
                         <div className="flex items-center gap-2">
                           {linkedBuild && (
@@ -5322,6 +5338,7 @@ function KEYOSApp() {
   );
 
   const handleSubmitObjective = async ({ objective, attachments }) => {
+    const directResponse = shouldUseDirectResponse(objective, attachments);
     let targetSessionId = activeSessionId;
     const nowIso = new Date().toISOString();
 
@@ -5355,9 +5372,10 @@ function KEYOSApp() {
       projectId: activeProjectId,
       objective,
       routingStrategy,
-      executionMode,
+      executionMode: directResponse ? 'direct' : executionMode,
+      responseMode: directResponse ? 'direct' : 'orchestrated',
       attachments,
-      status: 'planning',
+      status: directResponse ? 'running' : 'planning',
       createdAt: nowIso,
       tasks: [],
       inputTokens: 0,
@@ -5394,6 +5412,70 @@ function KEYOSApp() {
       const serverProviders = providers.filter((provider) =>
         provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
       );
+      if (directResponse) {
+        const directAgent = agents.find((agent) => agent.enabled && agent.role === 'researcher')
+          || agents.find((agent) => agent.enabled && agent.role !== 'planner' && agent.role !== 'synthesizer')
+          || agents[0];
+        const directRoute = ModelRouter.selectRoute({
+          providers: serverProviders,
+          agent: directAgent ? { ...directAgent, preferredProviderId: null, preferredModelId: 'auto' } : null,
+          task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
+          routingStrategy: 'cost'
+        });
+        if (!directRoute?.provider?.serverConnectionId) {
+          throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
+        }
+
+        const directAttachments = (attachments || []).slice(0, 4).map((attachment) => ({
+          name: String(attachment.name || 'Attachment').slice(0, 120),
+          content: String(attachment.content || '').slice(0, 2500)
+        }));
+        const directSystemPrompt = [
+          'You are KEY, a helpful AI assistant.',
+          'Answer the user directly and naturally. Be concise by default; expand only when the user asks for detail.',
+          'Do not create plans, task lists, agent assignments, or multi-step breakdowns unless the user explicitly asks.',
+          'For simple questions and conversation, answer in the fewest useful words. Be accurate and state uncertainty when needed.'
+        ].join(' ');
+        const directUserPrompt = [
+          objective,
+          directAttachments.length
+            ? 'Relevant attached context:\\n' + directAttachments.map((file) => '--- ' + file.name + ' ---\\n' + file.content).join('\\n\\n')
+            : ''
+        ].filter(Boolean).join('\\n\\n');
+
+        const response = await ProviderAdapter.generateCompletion({
+          provider: directRoute.provider,
+          model: directRoute.model,
+          systemPrompt: directSystemPrompt,
+          userPrompt: directUserPrompt,
+          signal: runController.signal
+        });
+        if (runController.signal.aborted) {
+          throw Object.assign(new Error('Request cancelled by user.'), { name: 'AbortError' });
+        }
+        updateRun({
+          status: 'completed',
+          executionMode: 'direct',
+          responseMode: 'direct',
+          tasks: [],
+          finalOutput: response.text || 'I could not generate a response. Please try again.',
+          inputTokens: response.inputTokens || 0,
+          outputTokens: response.outputTokens || 0,
+          totalTokens: (response.inputTokens || 0) + (response.outputTokens || 0),
+          totalCost: response.estimatedCost || 0,
+          directProviderName: directRoute.provider.name,
+          directModelName: directRoute.model.name,
+          latencyMs: response.latencyMs || 0
+        });
+        emitEvent({
+          projectId: activeProjectId,
+          type: 'direct_response_completed',
+          title: 'Direct response completed',
+          detail: directRoute.model.name || directRoute.provider.name
+        });
+        return;
+      }
+
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = ModelRouter.selectRoute({
         providers: serverProviders,
