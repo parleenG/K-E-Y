@@ -5361,7 +5361,6 @@ Return ONLY valid JSON matching this schema:
           agents.find((a) => a.enabled && a.role === t.role) ||
           agents.find((a) => a.enabled && a.role !== 'planner' && a.role !== 'synthesizer') ||
           agents[0];
-        const sourceKey = t.id || `T${idx + 1}`;
         return {
           id: `T${idx + 1}`,
           title: t.title || `Sub-task ${idx + 1}`,
@@ -5436,8 +5435,8 @@ Return ONLY valid JSON matching this schema:
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
         return {
           key: task.id,
-          title: task.title,
-          instructions: task.description,
+          title: String(task.title || 'Untitled task').slice(0, 200),
+          instructions: String(task.description || objective).slice(0, 50000),
           providerConnectionId: serverProviders.find((provider) => provider.id === task.providerId)?.serverConnectionId,
           modelId: task.modelId,
           dependsOn: task.dependencies || [],
@@ -5471,10 +5470,6 @@ Return ONLY valid JSON matching this schema:
           outputFormat: 'markdown'
         }
       });
-
-      if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
-        throw new Error('Sign in to a KEY workspace before starting a server-executed run.');
-      }
 
       const createResponse = await fetch('/api/v1/runs', {
         method: 'POST',
