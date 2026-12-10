@@ -5,6 +5,7 @@ import express from 'express';
 import pg from 'pg';
 import { createDatabaseContext } from '../src/db/pool.js';
 import { createAuthRouter } from '../src/routes/auth.js';
+import { createAccountRouter } from '../src/routes/account.js';
 const {Pool}=pg;
 test('registration, login, session lookup and logout work with restricted PostgreSQL role',{skip:!process.env.DATABASE_URL},async()=>{
  const admin=new Pool({connectionString:process.env.DATABASE_URL});
@@ -24,6 +25,7 @@ test('registration, login, session lookup and logout work with restricted Postgr
   const databaseContext=createDatabaseContext(runtime);
   const app=express();app.use(express.json());
   app.use('/api/v1/auth',createAuthRouter({databaseContext,webOrigin:'http://localhost:5173'}));
+  app.use('/api/v1/account',createAccountRouter({databaseContext}));
   app.use((error,_req,res,_next)=>res.status(error.code==='23505'?409:error.status||500).json({error:{code:error.code||'ERROR'}}));
   server=app.listen(0,'127.0.0.1');
   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
