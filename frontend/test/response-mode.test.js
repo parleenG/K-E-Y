@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldUseDirectResponse } from '../src/lib/response-mode.js';
+import { readFile } from 'node:fs/promises';
 
 test('everyday questions and conversation use one direct response', () => {
   for (const prompt of [
@@ -34,4 +35,15 @@ test('long prompts and explicit build intent never take the fast path', () => {
 
 test('attachments do not by themselves force multi-agent orchestration', () => {
   assert.equal(shouldUseDirectResponse('Summarize the attached note.'), true);
+});
+
+test('direct responses bypass planner, task DAG creation, backend run creation and synthesis', async () => {
+  const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const directStart = app.indexOf('if (directResponse)');
+  const plannerStart = app.indexOf('const plannerAgent', directStart);
+  assert.ok(directStart >= 0 && plannerStart > directStart);
+  const directBranch = app.slice(directStart, plannerStart);
+  assert.match(directBranch, /ProviderAdapter\.generateCompletion/);
+  assert.match(directBranch, /tasks: \[\]/);
+  assert.doesNotMatch(directBranch, /planPrompt|plannedTasks|\/api\/v1\/runs|final_synthesis/);
 });
