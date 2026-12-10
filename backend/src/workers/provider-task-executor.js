@@ -104,15 +104,17 @@ export function createProviderTaskExecutor({
     const headers=headersFor(provider,credential.secret);
     const model= modelId.trim();
     let url,body;
+    const requestedOutputTokens=Number(task.input?.maxOutputTokens);
+    const maxOutputTokens=Number.isInteger(requestedOutputTokens)?Math.max(256,Math.min(4096,requestedOutputTokens)):4096;
     if(provider==='gemini') {
       url=credential.baseUrl+'/models/'+encodeURIComponent(model)+':generateContent';
-      body={contents:[{role:'user',parts:[{text:userPrompt}]}],systemInstruction:{parts:[{text:systemPrompt}]},generationConfig:{maxOutputTokens:4096}};
+      body={contents:[{role:'user',parts:[{text:userPrompt}]}],systemInstruction:{parts:[{text:systemPrompt}]},generationConfig:{maxOutputTokens}};
     } else if(provider==='anthropic') {
       url=credential.baseUrl+'/messages';
-      body={model,max_tokens:4096,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
+      body={model,max_tokens:maxOutputTokens,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
     } else {
       url=credential.baseUrl+'/chat/completions';
-      body={model,max_tokens:4096,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
+      body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
     }
     const startedAt=Date.now();
     let response,data;
