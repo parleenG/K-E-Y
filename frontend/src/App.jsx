@@ -55,7 +55,7 @@ import {
 // 1. ERROR BOUNDARY
 // ============================================================================
 
-class RavenXErrorBoundary extends Component {
+class KEYErrorBoundary extends Component {
   constructor(props) {
     super(props);
     this.state = { hasError: false, errorMessage: '' };
@@ -69,13 +69,13 @@ class RavenXErrorBoundary extends Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('[RavenXErrorBoundary]', error, info?.componentStack);
+    console.error('[KEYErrorBoundary]', error, info?.componentStack);
   }
 
   handleResetStorage = () => {
     try {
       Object.keys(localStorage)
-        .filter((k) => k.startsWith('ravenx_'))
+        .filter((k) => k.startsWith('key_'))
         .forEach((k) => localStorage.removeItem(k));
     } catch {
       // ignore
@@ -91,7 +91,7 @@ class RavenXErrorBoundary extends Component {
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3 text-rose-600">
               <AlertCircle className="w-6 h-6 shrink-0" />
-              <h1 className="text-base font-semibold text-slate-900">RavenX OS Recovery Mode</h1>
+              <h1 className="text-base font-semibold text-slate-900">KEY OS Recovery Mode</h1>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               A workspace component encountered an unexpected exception. Your encrypted Vault keys remain safe.
@@ -128,7 +128,7 @@ class RavenXErrorBoundary extends Component {
 // ============================================================================
 
 const VaultCrypto = {
-  STORAGE_KEY: 'ravenx_vault_master_jwk_v1',
+  STORAGE_KEY: 'key_vault_master_jwk_v1',
 
   async getMasterKey() {
     if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
@@ -696,7 +696,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the RavenX Task Architect. Decompose objectives into clean, non-overlapping DAG sub-tasks with clear dependencies and capabilities.'
+      'You are the KEY Task Architect. Decompose objectives into clean, non-overlapping DAG sub-tasks with clear dependencies and capabilities.'
   },
   {
     id: 'agent-researcher',
@@ -709,7 +709,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the RavenX Domain Analyst. Provide structured, evidence-backed technical analysis, edge cases, and architectural constraints.'
+      'You are the KEY Domain Analyst. Provide structured, evidence-backed technical analysis, edge cases, and architectural constraints.'
   },
   {
     id: 'agent-engineer',
@@ -722,7 +722,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the RavenX Systems Engineer. Write clean, secure, production-ready code, APIs, and technical specifications. When asked to build a web app, calculator, widget, or interactive UI, ALWAYS include a complete, self-contained runnable single-file HTML document (with embedded <style> and <script> inside ```html ... ```) so it can be rendered immediately in a sandboxed preview.'
+      'You are the KEY Systems Engineer. Write clean, secure, production-ready code, APIs, and technical specifications. When asked to build a web app, calculator, widget, or interactive UI, ALWAYS include a complete, self-contained runnable single-file HTML document (with embedded <style> and <script> inside ```html ... ```) so it can be rendered immediately in a sandboxed preview.'
   },
   {
     id: 'agent-verifier',
@@ -735,7 +735,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the RavenX Quality Verifier. Rigorously inspect upstream outputs for correctness, security flaws, and missing requirements.'
+      'You are the KEY Quality Verifier. Rigorously inspect upstream outputs for correctness, security flaws, and missing requirements.'
   },
   {
     id: 'agent-synthesizer',
@@ -748,7 +748,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the RavenX Supervisor Synthesizer. Combine verified specialist outputs into a cohesive, clear, well-structured final deliverable. If the user asked to build an application, calculator, or interactive tool, preserve the complete, self-contained runnable ```html ... ``` code block intact in your final response so RavenX OS can render the live preview.'
+      'You are the KEY Supervisor Synthesizer. Combine verified specialist outputs into a cohesive, clear, well-structured final deliverable. If the user asked to build an application, calculator, or interactive tool, preserve the complete, self-contained runnable ```html ... ``` code block intact in your final response so KEY OS can render the live preview.'
   }
 ];
 
@@ -1697,10 +1697,10 @@ function OrchestratorWorkspace({
               <span>{activeProject?.name || 'Core Workspace'} · {eligibleModelCount} Active Models</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-              What should RavenX orchestrate?
+              What should KEY orchestrate?
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
-              Describe a complex objective. RavenX decomposes it into a verified multi-agent DAG, shares selective context, and synthesizes the deliverable.
+              Describe a complex objective. KEY decomposes it into a verified multi-agent DAG, shares selective context, and synthesizes the deliverable.
             </p>
           </div>
 
@@ -1739,7 +1739,7 @@ function OrchestratorWorkspace({
                   handleDispatch();
                 }
               }}
-              placeholder="Give RavenX an engineering, research, or architecture objective..."
+              placeholder="Give KEY an engineering, research, or architecture objective..."
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
@@ -2240,7 +2240,7 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
         preferredProviderId: 'auto',
         preferredModelId: 'auto',
         enabled: true,
-        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized RavenX OS agent.`
+        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized KEY OS agent.`
       }
     ]);
     setNewName('');
@@ -2725,7 +2725,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
 
   const handleSaveConsent = async (documentType, granted, lawfulBasis = 'consent') => {
     if (!authUser) {
-      localStorage.setItem(`ravenx_consent_${documentType}`, JSON.stringify({ granted, at: new Date().toISOString() }));
+      localStorage.setItem(`key_consent_${documentType}`, JSON.stringify({ granted, at: new Date().toISOString() }));
       showToast('Saved local browser consent preference.', 'info');
       return;
     }
@@ -2827,7 +2827,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
         <div className="lg:col-span-4 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1 max-h-[540px] overflow-y-auto">
           {docs.length === 0 ? (
             <div className="p-4 text-xs text-slate-500">
-              Start the RavenX backend server (`npm start`) to load the 15 versioned legal policies.
+              Start the KEY backend server (`npm start`) to load the 15 versioned legal policies.
             </div>
           ) : (
             docs.map((doc) => (
@@ -3280,7 +3280,7 @@ function SettingsWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ravenx-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `key-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Exported portable GDPR JSON archive.', 'success');
@@ -3442,7 +3442,7 @@ function MyBuildsWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'ravenx-build'}.html`;
+    a.download = `${activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build'}.html`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Downloaded CSP-hardened standalone .html artifact.', 'success');
@@ -3465,7 +3465,7 @@ function MyBuildsWorkspace({
     <div className="space-y-4 min-w-0">
       <SectionHeader
         title="My Builds · Interactive Artifact Sandbox"
-        subtitle="CSP-hardened, origin-isolated apps, calculators, and dashboards generated by RavenX Orchestrator."
+        subtitle="CSP-hardened, origin-isolated apps, calculators, and dashboards generated by KEY Orchestrator."
         action={
           <button
             type="button"
@@ -3486,7 +3486,7 @@ function MyBuildsWorkspace({
           <div className="space-y-1 max-w-md mx-auto">
             <h2 className="text-sm font-semibold text-slate-900">No builds generated yet</h2>
             <p className="text-xs text-slate-500">
-              Ask the Orchestrator to build an app (for example, &ldquo;Build a scientific calculator&rdquo;) and RavenX will sanitize and publish the interactive preview here.
+              Ask the Orchestrator to build an app (for example, &ldquo;Build a scientific calculator&rdquo;) and KEY will sanitize and publish the interactive preview here.
             </p>
           </div>
           <button
@@ -4734,7 +4734,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               <Lock className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">RavenX Account & 18+ Gate</h2>
+              <h2 className="text-sm font-semibold text-white">KEY Account & 18+ Gate</h2>
               <p className="text-[11px] text-slate-400">Better-Auth · HttpOnly SameSite=Strict · 2FA</p>
             </div>
           </div>
@@ -5048,7 +5048,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 // 15. MAIN APPLICATION SHELL & ORCHESTRATION SUPERVISOR ENGINE
 // ============================================================================
 
-function RavenXOSApp() {
+function KEYOSApp() {
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -5061,7 +5061,7 @@ function RavenXOSApp() {
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
-      return localStorage.getItem('ravenx_cookie_notice_v1') === 'acknowledged';
+      return localStorage.getItem('key_cookie_notice_v1') === 'acknowledged';
     } catch {
       return false;
     }
@@ -5070,10 +5070,10 @@ function RavenXOSApp() {
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
-      const existing = localStorage.getItem('ravenx_workspace_id');
+      const existing = localStorage.getItem('key_workspace_id');
       if (existing) return existing;
       const fresh = `ws-${Math.random().toString(36).slice(2, 10)}`;
-      localStorage.setItem('ravenx_workspace_id', fresh);
+      localStorage.setItem('key_workspace_id', fresh);
       return fresh;
     } catch {
       return 'default';
@@ -5082,7 +5082,7 @@ function RavenXOSApp() {
 
   const [projects, setProjects] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_projects_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_projects_v1') || 'null');
       return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROJECTS;
     } catch {
       return DEFAULT_PROJECTS;
@@ -5093,7 +5093,7 @@ function RavenXOSApp() {
 
   const [providers, setProviders] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_providers_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_providers_v1') || 'null');
       return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROVIDERS;
     } catch {
       return DEFAULT_PROVIDERS;
@@ -5102,7 +5102,7 @@ function RavenXOSApp() {
 
   const [agents, setAgents] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_agents_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_agents_v1') || 'null');
       return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_AGENTS;
     } catch {
       return DEFAULT_AGENTS;
@@ -5111,7 +5111,7 @@ function RavenXOSApp() {
 
   const [runs, setRuns] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_runs_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_runs_v1') || 'null');
       return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
@@ -5120,7 +5120,7 @@ function RavenXOSApp() {
 
   const [chatSessions, setChatSessions] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_sessions_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_sessions_v1') || 'null');
       return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
@@ -5132,7 +5132,7 @@ function RavenXOSApp() {
 
   const [memories, setMemories] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_memories_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_memories_v1') || 'null');
       return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
@@ -5141,7 +5141,7 @@ function RavenXOSApp() {
 
   const [builds, setBuilds] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('ravenx_builds_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('key_builds_v1') || 'null');
       return Array.isArray(saved) ? saved : [];
     } catch {
       return [];
@@ -5157,13 +5157,13 @@ function RavenXOSApp() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('ravenx_projects_v1', JSON.stringify(projects));
-      localStorage.setItem('ravenx_providers_v1', JSON.stringify(providers));
-      localStorage.setItem('ravenx_agents_v1', JSON.stringify(agents));
-      localStorage.setItem('ravenx_runs_v1', JSON.stringify(runs.slice(0, 80)));
-      localStorage.setItem('ravenx_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
-      localStorage.setItem('ravenx_memories_v1', JSON.stringify(memories.slice(0, 100)));
-      localStorage.setItem('ravenx_builds_v1', JSON.stringify(builds.slice(0, 40)));
+      localStorage.setItem('key_projects_v1', JSON.stringify(projects));
+      localStorage.setItem('key_providers_v1', JSON.stringify(providers));
+      localStorage.setItem('key_agents_v1', JSON.stringify(agents));
+      localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
+      localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
+      localStorage.setItem('key_memories_v1', JSON.stringify(memories.slice(0, 100)));
+      localStorage.setItem('key_builds_v1', JSON.stringify(builds.slice(0, 40)));
     } catch {
       // ignore storage quota errors
     }
@@ -5188,7 +5188,7 @@ function RavenXOSApp() {
         if (serverWsId && serverWsId !== workspaceId) {
           setWorkspaceId(serverWsId);
           try {
-            localStorage.setItem('ravenx_workspace_id', serverWsId);
+            localStorage.setItem('key_workspace_id', serverWsId);
           } catch {
             // ignore
           }
@@ -5738,7 +5738,7 @@ Completed Agent Outputs:
 ${completedTasks.map((t) => `[${t.id}] ${t.title} (${t.assignedAgentName}):\n${t.output}`).join('\n\n')}
 ${
   buildRequested
-    ? '\nCRITICAL REQUIREMENT: Preserve the complete, self-contained runnable ```html ... ``` code block in full without truncation so RavenX OS can render the live interactive application in the My Builds preview sandbox.'
+    ? '\nCRITICAL REQUIREMENT: Preserve the complete, self-contained runnable ```html ... ``` code block in full without truncation so KEY OS can render the live interactive application in the My Builds preview sandbox.'
     : ''
 }
 ${
@@ -5864,7 +5864,7 @@ ${
                   <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center">
                     RX
                   </div>
-                  <span className="text-sm font-semibold text-slate-900">RavenX OS</span>
+                  <span className="text-sm font-semibold text-slate-900">KEY OS</span>
                 </div>
                 <button type="button" onClick={() => setMobileNavOpen(false)} className="p-1 text-slate-500">
                   <X className="w-4 h-4" />
@@ -5925,7 +5925,7 @@ ${
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">RavenX OS</div>
+                  <div className="text-xs font-semibold text-slate-900 truncate">KEY OS</div>
                   <div className="text-[10px] text-slate-400 truncate">AI Orchestration</div>
                 </div>
               )}
@@ -6363,7 +6363,7 @@ ${
         <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 text-slate-200 shadow-xl text-xs space-y-2.5">
           <div className="font-semibold text-white">Privacy, Cookies & Local Storage Notice</div>
           <p className="text-[11px] text-slate-300 leading-relaxed">
-            RavenX OS uses strictly necessary session cookies and local AES-GCM-256 storage for encrypted BYOK keys. Optional telemetry is disabled unless you opt in.
+            KEY OS uses strictly necessary session cookies and local AES-GCM-256 storage for encrypted BYOK keys. Optional telemetry is disabled unless you opt in.
           </p>
           <div className="flex items-center justify-end gap-2">
             <button
@@ -6371,7 +6371,7 @@ ${
               onClick={() => {
                 setActiveTab('legal');
                 setCookieBannerDismissed(true);
-                localStorage.setItem('ravenx_cookie_notice_v1', 'acknowledged');
+                localStorage.setItem('key_cookie_notice_v1', 'acknowledged');
               }}
               className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
             >
@@ -6381,7 +6381,7 @@ ${
               type="button"
               onClick={() => {
                 setCookieBannerDismissed(true);
-                localStorage.setItem('ravenx_cookie_notice_v1', 'acknowledged');
+                localStorage.setItem('key_cookie_notice_v1', 'acknowledged');
               }}
               className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px]"
             >
@@ -6403,8 +6403,8 @@ ${
 
 export default function App() {
   return (
-    <RavenXErrorBoundary>
-      <RavenXOSApp />
-    </RavenXErrorBoundary>
+    <KEYErrorBoundary>
+      <KEYOSApp />
+    </KEYErrorBoundary>
   );
 }
