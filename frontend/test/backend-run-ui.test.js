@@ -30,3 +30,9 @@ test('run cancellation targets the persisted backend run and workspace',()=>{
   assert.match(app,/const backendRunId = existingRun\?\.backendRunId/);
   assert.match(app,/body: JSON\.stringify\(\{ workspaceId \}\)/);
 });
+
+test('UI reports execution integrity separately from content accuracy',()=>{
+  assert.match(app,/execution_checks_passed/);
+  assert.match(app,/content accuracy is not independently verified/);
+  assert.match(app,/verified: false/);
+});
