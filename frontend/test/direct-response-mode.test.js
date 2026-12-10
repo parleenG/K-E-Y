@@ -18,14 +18,17 @@ test('direct responses skip planner and synthesis model calls', () => {
   assert.match(app, /directResponse \? directRoute : ModelRouter\.selectRoute/);
 });
 
-test('direct response uses one low-complexity fast-cost route and returns its task output', () => {
+test('direct response uses one low-complexity fast-cost route and bounded output', () => {
   assert.match(app, /requiredCapabilities: \['reasoning'\], complexity: 'low'/);
-  assert.match(app, /model.tier === 'fast'/);\n  assert.match(app, /routingStrategy: 'cost'/);\n  assert.match(app, /maxOutputTokens: 1024/);
+  assert.match(app, /model\.tier === 'fast'/);
+  assert.match(app, /routingStrategy: 'cost'/);
+  assert.match(app, /maxOutputTokens: 1024/);
   assert.match(app, /mappedTasks\.find\(\(task\) => task\.id !== 'final_synthesis'\)\?\.output/);
   assert.match(app, /tasks\.find\(\(task\) => task\.id !== 'final_synthesis'\)\?\.output/);
 });
 
-test('complex and build requests retain the existing multi-agent orchestration path', () => {
+test('complex research and build requests retain multi-agent orchestration', () => {
+  assert.match(app, /complexIntent = \/\\b\([^\n]*research/);
   assert.match(app, /buildUpdate: Boolean\(targetBuild\)/);
   assert.match(app, /const buildRequested = isBuildIntentObjective\(objective\) \|\| Boolean\(targetBuild\)/);
   assert.match(app, /Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks/);
