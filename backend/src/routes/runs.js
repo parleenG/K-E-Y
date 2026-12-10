@@ -131,6 +131,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at',
         [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api'}]
       );
+      await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
       const taskIds=new Map();
       for(const task of tasks) {
         const taskId=randomUUID();taskIds.set(task.key,taskId);

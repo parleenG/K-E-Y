@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createProviderTaskExecutor} from '../src/workers/provider-task-executor.js';
+
+const context={
+  async withWorkspaceTransaction(_userId,_workspaceId,operation) {
+    return operation({async query(_sql) {
+      return {rows:[{
+        id:'provider-1',workspace_id:'workspace-1',provider:'openai',
+        base_url:'https://api.openai.com/v1',status:'connected',
+        secret_ciphertext:Buffer.from('cipher'),secret_nonce:Buffer.alloc(12),
+        wrapped_data_key:Buffer.from('wrapped'),encryption_key_version:'test-v1'
+      }]};
+    }});
+  }
+};
+const vault=()=>({decrypt(record,associated) {
+  assert.equal(record.encryptionKeyVersion,'test-v1');
+  assert.deepEqual(associated,{workspaceId:'workspace-1',connectionId:'provider-1',provider:'openai'});
+  return 'test-secret';
+}});
+const task={providerConnectionId:'provider-1',title:'Summarize source',instructions:'Be concise.',input:{modelId:'gpt-test',source:'example'}};
+
+test('provider executor decrypts credentials server-side and returns provider output',async()=>{
+  let request;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,vaultProvider:vault,
+    fetchImpl:async(url,options)=>{
+      request={url,options};
+      return new Response(JSON.stringify({
+        choices:[{message:{content:'A concise summary.'}}],
+        usage:{prompt_tokens:12,completion_tokens:7}
+      }),{status:200,headers:{'content-type':'application/json'}});
+    }
+  });
+  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task});
+  assert.equal(request.url,'https://api.openai.com/v1/chat/completions');
+  assert.equal(request.options.headers.Authorization,'Bearer test-secret');
+  assert.equal(result.text,'A concise summary.');
+  assert.equal(result.inputTokens,12);
+  assert.equal(JSON.stringify(result).includes('test-secret'),false);
+});
+
+test('provider executor refuses tasks without an assigned provider or model',async()=>{
+  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,providerConnectionId:null}}),{code:'PROVIDER_NOT_ASSIGNED'});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{}}}),{code:'MODEL_NOT_ASSIGNED'});
+});
+
+test('provider executor rejects an endpoint outside the provider allowlist',async()=>{
+  const badContext={async withWorkspaceTransaction(_u,_w,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://attacker.example/v1',status:'connected',secret_ciphertext:Buffer.from('x'),secret_nonce:Buffer.alloc(12),wrapped_data_key:Buffer.from('x'),encryption_key_version:'test-v1'}]};}});}};
+  const execute=createProviderTaskExecutor({databaseContext:badContext,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'UNSUPPORTED_PROVIDER_ENDPOINT'});
+});
+
+test('provider rate limits are normalized for retry scheduling',async()=>{
+  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>new Response('rate limited',{status:429})});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_RATE_LIMITED'});
+});
