@@ -5353,19 +5353,22 @@ Return ONLY valid JSON matching this schema:
         throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
       }
 
-      const validIds = new Set(plannedTasks.map((t) => t.id));
+      const taskKeyMap = new Map(
+        plannedTasks.map((task, index) => [task.id || `T${index + 1}`, `T${index + 1}`])
+      );
       const hydratedTasks = plannedTasks.map((t, idx) => {
         const matchedAgent =
           agents.find((a) => a.enabled && a.role === t.role) ||
           agents.find((a) => a.enabled && a.role !== 'planner' && a.role !== 'synthesizer') ||
           agents[0];
+        const sourceKey = t.id || `T${idx + 1}`;
         return {
-          id: t.id || `T${idx + 1}`,
+          id: `T${idx + 1}`,
           title: t.title || `Sub-task ${idx + 1}`,
           description: t.description || objective,
           complexity: t.complexity || 'medium',
           requiredCapabilities: t.requiredCapabilities || ['reasoning'],
-          dependencies: (t.dependencies || []).filter((d) => validIds.has(d) && d !== t.id),
+          dependencies: [...new Set((t.dependencies || []).map((key) => taskKeyMap.get(key)).filter((key) => key && key !== `T${idx + 1}`))],
           assignedAgentId: matchedAgent.id,
           assignedAgentName: matchedAgent.name,
           status: 'pending',
