@@ -5571,7 +5571,12 @@ Return ONLY valid JSON matching this schema:
         detail: `${backendTasks.length} tasks persisted for background execution.`
       });
 
-      let latestSnapshot = await refreshBackendRun();
+      let latestSnapshot;
+      try {
+        latestSnapshot = await refreshBackendRun();
+      } catch {
+        latestSnapshot = { status: created.run.status, tasks: [], finalOutput: '', result: null };
+      }
       if (latestSnapshot.status !== 'completed' && latestSnapshot.status !== 'failed' && latestSnapshot.status !== 'cancelled') {
         await new Promise((resolve, reject) => {
           let finished = false;
