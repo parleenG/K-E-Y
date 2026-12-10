@@ -223,7 +223,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     res.write('retry: 3000\n\n');
     let closed=false,lastHeartbeat=Date.now(),timer=null;
     const close=()=>{closed=true;if(timer)clearTimeout(timer);};
-    req.on('close',close);
+    res.on('close',close);
     const poll=async()=>{
       if(closed) return;
       try {

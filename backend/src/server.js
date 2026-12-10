@@ -6,6 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createAuthRouter } from './routes/auth.js';
 import { createAccountRouter } from './routes/account.js';
 import { createProviderRouter } from './routes/providers.js';
+import { createRunRouter } from './routes/runs.js';
 import { DatabaseConfigurationError } from './db/pool.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
@@ -21,6 +22,7 @@ app.get('/api/v1/health',(_req,res)=>res.json({status:'ok',service:'key-api',ver
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;
