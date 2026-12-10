@@ -1,0 +1,37 @@
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import { createAuthMiddleware } from './auth.js';
+import { withUserTransaction } from '../db/pool.js';
+
+export function createAccountRouter({production=false,databaseContext={withUserTransaction}}={}) {
+  const router=Router();
+  const authenticate=createAuthMiddleware({production,databaseContext});
+  router.post('/consents',authenticate,async(req,res,next)=>{
+    try {
+      if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+      const {documentType,granted,lawfulBasis}=req.body||{};
+      if(!['terms_and_privacy_bundle','marketing_communications'].includes(documentType)
+        ||typeof granted!=='boolean'
+        ||!['contract','consent'].includes(lawfulBasis)) {
+        return res.status(400).json({error:{code:'INVALID_CONSENT',message:'Consent details are invalid.'}});
+      }
+      if(documentType==='terms_and_privacy_bundle'&&(!granted||lawfulBasis!=='contract')) {
+        return res.status(400).json({error:{code:'TERMS_REQUIRED',message:'Terms and Privacy acceptance is required.'}});
+      }
+      if(documentType==='marketing_communications'&&lawfulBasis!=='consent') {
+        return res.status(400).json({error:{code:'INVALID_LAWFUL_BASIS',message:'Marketing preferences require consent.'}});
+      }
+      const version='2026.1.0';
+      const record=await databaseContext.withUserTransaction(req.auth.userId,async(db)=>{
+        const result=await db.query(
+          'INSERT INTO account_consents (id,user_id,document_type,document_version,granted,lawful_basis) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,document_type,document_version,granted,lawful_basis,created_at',
+          [randomUUID(),req.auth.userId,documentType,version,granted,lawfulBasis]
+        );
+        return result.rows[0];
+      });
+      res.setHeader('Cache-Control','no-store');
+      return res.status(201).json({consent:record});
+    } catch(error) { return next(error); }
+  });
+  return router;
+}
