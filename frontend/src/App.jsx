@@ -5421,7 +5421,14 @@ function KEYOSApp() {
           'Do not create plans, task lists, agent assignments, or multi-step breakdowns unless the user explicitly asks.',
           'For simple questions and conversation, answer in the fewest useful words. Be accurate and state uncertainty when needed.'
         ].join(' ');
+        const recentConversation = runs
+          .filter((run) => run.sessionId === targetSessionId && run.finalOutput)
+          .slice(0, 4)
+          .reverse()
+          .map((run) => `User: ${String(run.objective || '').slice(0, 500)}\nKEY: ${String(run.finalOutput || '').slice(0, 1200)}`)
+          .join('\n\n');
         const directUserPrompt = [
+          recentConversation ? 'Recent conversation context:\n' + recentConversation : '',
           objective,
           directAttachments.length
             ? 'Relevant attached context:\n' + directAttachments.map((file) => '--- ' + file.name + ' ---\n' + file.content).join('\n\n')
