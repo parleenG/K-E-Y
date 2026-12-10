@@ -31,6 +31,7 @@ test('versioned build API enforces workspace access and optimistic concurrency',
 test('artifact inputs reject unsafe paths and oversized source payloads', () => {
   for (const fragment of [
     "part==='..'",
+    '/^[a-z]:/i.test(path)',
     'MAX_FILES=100',
     'MAX_FILE_BYTES=256*1024',
     'MAX_TOTAL_FILE_BYTES=700*1024'
