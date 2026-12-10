@@ -8,7 +8,7 @@ function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
   return {code,message:'Task execution failed. Check provider availability and task input.'};
 }
-export function createTaskWorker({databaseContext={withWorkspaceTransaction},executeTask,findCandidates,workerId=randomUUID(),pollIntervalMs=1000,logger={error(){}}}={}) {
+export function createTaskWorker({databaseContext={withWorkspaceTransaction},executeTask,findCandidates,releaseCandidate=async()=>{},workerId=randomUUID(),pollIntervalMs=1000,logger={error(){}}}={}) {
   if(typeof executeTask!=='function') throw new TypeError('executeTask adapter is required.');
   if(typeof findCandidates!=='function') throw new TypeError('findCandidates service query is required.');
   let stopped=false,busy=false;
@@ -61,15 +61,22 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
     });
   }
   async function processCandidate(candidate) {
-    const task=await claim(candidate); if(!task) return false;
     try {
-      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
-      await settle(candidate,task,{ok:true,result});
-    } catch(error) {
-      logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
-      await settle(candidate,task,{ok:false,error});
+      const task=await claim(candidate);
+      if(!task) return false;
+      let outcome;
+      try {
+        const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
+        outcome={ok:true,result};
+      } catch(error) {
+        logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+        outcome={ok:false,error};
+      }
+      await settle(candidate,task,outcome);
+      return true;
+    } finally {
+      await releaseCandidate(candidate);
     }
-    return true;
   }
   async function runOnce() {
     if(busy) return 0; busy=true;
