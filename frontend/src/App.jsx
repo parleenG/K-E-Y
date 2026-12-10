@@ -5043,17 +5043,22 @@ function KEYOSApp() {
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
         dependencies: Array.isArray(row.dependencies) ? row.dependencies : prior?.dependencies || [],
         verified: false,
-        verificationNote: 'Execution integrity checks have not run.'
+        verificationStatus: summary.result?.verificationStatus || 'not_run',
+        verificationNote
       };
     };
 
     const mapRun = (summary, taskRows, existing = null) => {
       const fallbackStatus = summary.status === 'completed' ? 'completed' : 'pending';
       const taskKeyById = new Map((taskRows || []).filter((row) => row.id).map((row) => [row.id, row.task_key]));
-      const tasks = (taskRows || []).map((row) => mapTask({
+      const verificationPassed = summary.result?.verificationStatus === 'execution_checks_passed';
+      const verificationNote = verificationPassed
+        ? 'Execution integrity checks passed; content accuracy is not independently verified.'
+        : 'Execution integrity checks have not run.';
+      const tasks = (taskRows || []).map((row) => ({ ...mapTask({
         ...row,
         dependencies: Array.isArray(row.dependencies) ? row.dependencies.map((id) => taskKeyById.get(id)).filter(Boolean) : []
-      }, fallbackStatus, existing?.tasks || []));
+      }, fallbackStatus, existing?.tasks || []), verificationNote }));
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
       const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
@@ -5630,7 +5635,7 @@ Return ONLY valid JSON matching this schema:
           requiredCapabilities: ['synthesis', 'summarization'],
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
-          verificationNote: 'Independent verification has not run.'
+          verificationNote: 'Execution integrity checks have not run.'
         }]
       ]);
 
