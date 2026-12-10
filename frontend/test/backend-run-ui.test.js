@@ -26,6 +26,7 @@ test('final synthesis is a real dependency-gated backend task',()=>{
 });
 
 test('run cancellation targets the persisted backend run and workspace',()=>{
-  assert.match(app,/runs\.find\(\(run\) => run\.id === runId\)\?\.backendRunId/);
+  assert.match(app,/const existingRun = runs\.find\(\(run\) => run\.id === runId\)/);
+  assert.match(app,/const backendRunId = existingRun\?\.backendRunId/);
   assert.match(app,/body: JSON\.stringify\(\{ workspaceId \}\)/);
 });
