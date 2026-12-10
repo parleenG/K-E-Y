@@ -6274,7 +6274,7 @@ Return ONLY valid JSON matching this schema:
                   setMaxConcurrency={setMaxConcurrency}
                   backendOnline={backendOnline}
                   authUser={authUser}
-                  onAuthCleared={() => setAuthUser(null)}
+                  onAuthCleared={() => { setAuthUser(null); setRuns([]); }}
                   workspaceId={workspaceId}
                   onOpenVault={() => setVaultOpen(true)}
                   showToast={showToast}
