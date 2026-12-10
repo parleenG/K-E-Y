@@ -5098,7 +5098,11 @@ function KEYOSApp() {
     async (runId) => {
       const existingRun = runs.find((run) => run.id === runId);
       const backendRunId = existingRun?.backendRunId;
-      if (backendRunId && backendOnline && authUser) {
+      if (backendRunId) {
+        if (!backendOnline || !authUser) {
+          showToast('Reconnect to KEY before cancelling this server run.', 'warning');
+          return;
+        }
         try {
           const response = await fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
             method: 'POST',
