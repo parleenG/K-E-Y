@@ -94,7 +94,7 @@ class KEYErrorBoundary extends Component {
               <h1 className="text-base font-semibold text-slate-900">KEY OS Recovery Mode</h1>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              A workspace component encountered an unexpected exception. Your encrypted Vault keys remain safe.
+              A workspace component encountered an unexpected exception. Your server-side provider credentials are not affected.
             </p>
             <div className="p-3 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-700 break-words">
               {this.state.errorMessage}
@@ -124,82 +124,8 @@ class KEYErrorBoundary extends Component {
 }
 
 // ============================================================================
-// 2. BYOK WEB CRYPTO VAULT (AES-GCM-256 CLIENT-SIDE ENCRYPTION)
+// 2. SERVER-SIDE PROVIDER VAULT HELPERS
 // ============================================================================
-
-const VaultCrypto = {
-  STORAGE_KEY: 'key_vault_master_jwk_v1',
-
-  async getMasterKey() {
-    if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
-    try {
-      const saved = localStorage.getItem(this.STORAGE_KEY);
-      if (saved) {
-        return await window.crypto.subtle.importKey(
-          'jwk',
-          JSON.parse(saved),
-          { name: 'AES-GCM', length: 256 },
-          true,
-          ['encrypt', 'decrypt']
-        );
-      }
-      const key = await window.crypto.subtle.generateKey(
-        { name: 'AES-GCM', length: 256 },
-        true,
-        ['encrypt', 'decrypt']
-      );
-      const exported = await window.crypto.subtle.exportKey('jwk', key);
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(exported));
-      return key;
-    } catch {
-      return null;
-    }
-  },
-
-  async encryptSecret(plainText) {
-    if (!plainText) return null;
-    const key = await this.getMasterKey();
-    if (!key) {
-      return { alg: 'obfuscated-fallback', data: btoa(unescape(encodeURIComponent(plainText))) };
-    }
-    const iv = window.crypto.getRandomValues(new Uint8Array(12));
-    const encoded = new TextEncoder().encode(plainText);
-    const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
-    return {
-      alg: 'AES-GCM-256',
-      iv: Array.from(iv),
-      cipher: Array.from(new Uint8Array(cipherBuf))
-    };
-  },
-
-  async decryptSecret(payload) {
-    if (!payload) return '';
-    if (typeof payload === 'string') return payload;
-    if (payload.alg === 'obfuscated-fallback') {
-      try {
-        return decodeURIComponent(escape(atob(payload.data)));
-      } catch {
-        return '';
-      }
-    }
-    try {
-      const key = await this.getMasterKey();
-      if (!key) return '';
-      const iv = new Uint8Array(payload.iv);
-      const cipher = new Uint8Array(payload.cipher);
-      const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
-      return new TextDecoder().decode(plainBuf);
-    } catch {
-      return '';
-    }
-  },
-
-  maskSecret(secret) {
-    if (!secret || secret.length < 8) return '••••••••';
-    return `${secret.slice(0, 4)}••••${secret.slice(-4)}`;
-  }
-};
-
 
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
@@ -1047,168 +973,34 @@ async function fetchWithBackoff(url, options, retries = 2) {
 
 const ProviderAdapter = {
   async testConnection(provider) {
-    if (provider.serverConnectionId) {
-      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId: provider.workspaceId })
-      });
-      const data = await readProviderApiResponse(response);
-      return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('Store this provider in the secure workspace vault before validating it.');
     }
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
-      throw new Error('No API key configured for this provider.');
-    }
-
-    const startedAt = performance.now();
-    try {
-      const proxyRes = await fetch('/api/validate-key', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { 'x-byok-key': apiKey } : {})
-        },
-        body: JSON.stringify({
-          providerId: provider.typeId,
-          modelId: provider.models?.[0]?.id,
-          baseUrl: provider.baseUrl,
-          organizationId: provider.organizationId
-        })
-      });
-      if (proxyRes.ok) {
-        const data = await proxyRes.json();
-        return { ok: true, latencyMs: data.latencyMs || Math.round(performance.now() - startedAt) };
-      }
-      if (proxyRes.status === 422 || proxyRes.status === 400 || proxyRes.status === 403) {
-        const errData = await proxyRes.json().catch(() => ({}));
-        throw new Error(errData.message || 'Key validation failed.');
-      }
-    } catch (err) {
-      if (err.message && !err.message.includes('Failed to fetch')) {
-        throw err;
-      }
-    }
-
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-    const probeModel = provider.models?.[0]?.id || 'gemini-3-flash-preview';
-
-    if (provider.typeId === 'gemini') {
-      const url = `${cleanBase}/models/${encodeURIComponent(probeModel)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
-      const res = await fetchWithBackoff(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
-          generationConfig: { maxOutputTokens: 1, temperature: 0 }
-        })
-      });
-      if (!res.ok) {
-        const txt = await res.text();
-        throw new Error(`Gemini HTTP ${res.status}: ${txt.slice(0, 140)}`);
-      }
-      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
-    }
-
-    if (provider.typeId === 'anthropic') {
-      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true'
-        },
-        body: JSON.stringify({
-          model: probeModel,
-          max_tokens: 1,
-          messages: [{ role: 'user', content: 'ping' }]
-        })
-      });
-      if (!res.ok) {
-        const txt = await res.text();
-        throw new Error(`Anthropic HTTP ${res.status}: ${txt.slice(0, 140)}`);
-      }
-      return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
-    }
-
-    const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    if (provider.organizationId && provider.typeId === 'openai') {
-      headers['OpenAI-Organization'] = provider.organizationId;
-    }
-
-    const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
+    const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
       method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: probeModel,
-        max_tokens: 1,
-        messages: [{ role: 'user', content: 'ping' }]
-      })
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId: provider.workspaceId })
     });
-    if (!res.ok) {
-      const txt = await res.text();
-      throw new Error(`HTTP ${res.status}: ${txt.slice(0, 140)}`);
-    }
-    return { ok: true, latencyMs: Math.round(performance.now() - startedAt) };
+    const data = await readProviderApiResponse(response);
+    return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
   },
 
   async discoverModels(provider) {
-    if (provider.serverConnectionId) {
-      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`, { credentials: 'include' });
-      const data = await readProviderApiResponse(response);
-      return (data.models || []).map((model) => ({
-        id: model.id, name: model.name || model.id, tier: 'balanced',
-        capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-        contextWindow: model.contextWindow || 128000,
-        inputCostPer1M: null, outputCostPer1M: null, enabled: true
-      }));
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('Store this provider in the secure workspace vault before discovering models.');
     }
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-
-    if (provider.typeId === 'gemini') {
-      const res = await fetchWithBackoff(`${cleanBase}/models?key=${encodeURIComponent(apiKey || '')}`, {
-        method: 'GET'
-      });
-      if (!res.ok) throw new Error(`Gemini model discovery failed (HTTP ${res.status})`);
-      const data = await res.json();
-      return (data.models || [])
-        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-        .slice(0, 18)
-        .map((m) => {
-          const id = m.name.replace(/^models\//, '');
-          return {
-            id,
-            name: m.displayName || id,
-            tier: id.includes('pro') ? 'frontier' : id.includes('lite') ? 'fast' : 'balanced',
-            capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-            contextWindow: m.inputTokenLimit || 128000,
-            inputCostPer1M: null,
-            outputCostPer1M: null,
-            enabled: true
-          };
-        });
-    }
-
-    const headers = {};
-    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-    const res = await fetchWithBackoff(`${cleanBase}/models`, { method: 'GET', headers });
-    if (!res.ok) throw new Error(`Endpoint discovery failed (HTTP ${res.status})`);
-    const data = await res.json();
-    return (data.data || []).slice(0, 24).map((m) => ({
-      id: m.id,
-      name: m.id,
-      tier: /o3|pro|sonnet|opus|large|r1|70b/i.test(m.id)
-        ? 'frontier'
-        : /mini|haiku|flash|8b|small/i.test(m.id)
-          ? 'fast'
-          : 'balanced',
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
+      { credentials: 'include' }
+    );
+    const data = await readProviderApiResponse(response);
+    return (data.models || []).map((model) => ({
+      id: model.id,
+      name: model.name || model.id,
+      tier: 'balanced',
       capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-      contextWindow: m.context_length || 128000,
+      contextWindow: model.contextWindow || 128000,
       inputCostPer1M: null,
       outputCostPer1M: null,
       enabled: true
@@ -1216,8 +1008,12 @@ const ProviderAdapter = {
   },
 
   async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
-    if (provider.serverConnectionId) {
-      const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`, {
+    if (!provider.serverConnectionId || !provider.workspaceId) {
+      throw new Error('This provider must be saved in the secure workspace vault before it can execute.');
+    }
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
+      {
         method: 'POST',
         credentials: 'include',
         signal,
@@ -1229,305 +1025,26 @@ const ProviderAdapter = {
           userPrompt,
           jsonMode
         })
-      });
-      const data = await readProviderApiResponse(response);
-      const inputTokens = typeof data.inputTokens === 'number' ? data.inputTokens : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-      const outputTokens = typeof data.outputTokens === 'number' ? data.outputTokens : Math.ceil((data.text || '').length / 4);
-      const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
-        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-        : 0;
-      return {
-        text: data.text,
-        latencyMs: data.latencyMs || 0,
-        inputTokens,
-        outputTokens,
-        tokensReported: Boolean(data.tokensReported),
-        estimatedCost
-      };
-    }
-
-    const apiKey = await VaultCrypto.decryptSecret(provider.encryptedKey);
-    const tpl = PROVIDER_TEMPLATES[provider.typeId];
-    if (!apiKey && tpl && !tpl.supportsZeroKeyRuntime) {
-      throw new Error(`Provider "${provider.name}" requires an API key.`);
-    }
-
-    const startedAt = performance.now();
-
-    try {
-      const proxyRes = await fetch('/api/proxy/chat', {
-        method: 'POST',
-        credentials: 'include',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(apiKey ? { 'x-byok-key': apiKey } : {})
-        },
-        body: JSON.stringify({
-          providerId: provider.typeId,
-          modelId: model.id,
-          systemPrompt,
-          userPrompt,
-          jsonMode,
-          baseUrl: provider.baseUrl
-        })
-      });
-      if (proxyRes.ok) {
-        const data = await proxyRes.json();
-        const inputTokens =
-          typeof data.inputTokens === 'number'
-            ? data.inputTokens
-            : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-        const outputTokens =
-          typeof data.outputTokens === 'number' ? data.outputTokens : Math.ceil((data.text || '').length / 4);
-        const estimatedCost =
-          model.inputCostPer1M != null && model.outputCostPer1M != null
-            ? (inputTokens / 1_000_000) * model.inputCostPer1M + (outputTokens / 1_000_000) * model.outputCostPer1M
-            : 0;
-        return {
-          text: data.text,
-          latencyMs: data.latencyMs || Math.round(performance.now() - startedAt),
-          inputTokens,
-          outputTokens,
-          tokensReported: Boolean(data.tokensReported),
-          estimatedCost
-        };
       }
-      if (proxyRes.status === 403 || proxyRes.status === 401 || proxyRes.status === 422) {
-        const errData = await proxyRes.json().catch(() => ({}));
-        throw new Error(errData.message || `Proxy rejected request (${proxyRes.status})`);
-      }
-    } catch (err) {
-      if (err.name === 'AbortError' || (err.message && !err.message.includes('Failed to fetch'))) {
-        throw err;
-      }
-    }
-
-    const cleanBase = (provider.baseUrl || tpl?.defaultBaseUrl || '').replace(/\/$/, '');
-    let text = '';
-    let inputTokens = null;
-    let outputTokens = null;
-
-    if (provider.typeId === 'gemini') {
-      const url = `${cleanBase}/models/${encodeURIComponent(model.id)}:generateContent?key=${encodeURIComponent(apiKey || '')}`;
-      const res = await fetchWithBackoff(url, {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          ...(systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-          ...(jsonMode ? { generationConfig: { responseMimeType: 'application/json' } } : {})
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Gemini error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-      inputTokens = data?.usageMetadata?.promptTokenCount ?? null;
-      outputTokens = data?.usageMetadata?.candidatesTokenCount ?? null;
-    } else if (provider.typeId === 'anthropic') {
-      const res = await fetchWithBackoff(`${cleanBase}/messages`, {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': apiKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-dangerous-direct-browser-access': 'true'
-        },
-        body: JSON.stringify({
-          model: model.id,
-          max_tokens: 4096,
-          ...(systemPrompt ? { system: systemPrompt } : {}),
-          messages: [{ role: 'user', content: userPrompt }]
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`Anthropic error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.content?.map((b) => b.text || '').join('') || '';
-      inputTokens = data?.usage?.input_tokens ?? null;
-      outputTokens = data?.usage?.output_tokens ?? null;
-    } else {
-      const messages = [];
-      if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
-      messages.push({ role: 'user', content: userPrompt });
-
-      const headers = { 'Content-Type': 'application/json' };
-      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
-      if (provider.organizationId && provider.typeId === 'openai') {
-        headers['OpenAI-Organization'] = provider.organizationId;
-      }
-
-      const res = await fetchWithBackoff(`${cleanBase}/chat/completions`, {
-        method: 'POST',
-        signal,
-        headers,
-        body: JSON.stringify({
-          model: model.id,
-          messages,
-          ...(jsonMode ? { response_format: { type: 'json_object' } } : {})
-        })
-      });
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(`${provider.name} error (${res.status}): ${errText.slice(0, 180)}`);
-      }
-      const data = await res.json();
-      text = data?.choices?.[0]?.message?.content || '';
-      inputTokens = data?.usage?.prompt_tokens ?? null;
-      outputTokens = data?.usage?.completion_tokens ?? null;
-    }
-
-    const latencyMs = Math.round(performance.now() - startedAt);
-    const tokensReported = typeof inputTokens === 'number' && typeof outputTokens === 'number';
-    const finalIn = tokensReported ? inputTokens : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-    const finalOut = tokensReported ? outputTokens : Math.ceil(text.length / 4);
-    const estimatedCost =
-      model.inputCostPer1M != null && model.outputCostPer1M != null
-        ? (finalIn / 1_000_000) * model.inputCostPer1M + (finalOut / 1_000_000) * model.outputCostPer1M
-        : 0;
-
+    );
+    const data = await readProviderApiResponse(response);
+    const inputTokens = typeof data.inputTokens === 'number'
+      ? data.inputTokens
+      : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
+    const outputTokens = typeof data.outputTokens === 'number'
+      ? data.outputTokens
+      : Math.ceil((data.text || '').length / 4);
+    const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
+      ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
+      : 0;
     return {
-      text,
-      latencyMs,
-      inputTokens: finalIn,
-      outputTokens: finalOut,
-      tokensReported,
+      text: data.text,
+      latencyMs: data.latencyMs || 0,
+      inputTokens,
+      outputTokens,
+      tokensReported: Boolean(data.tokensReported),
       estimatedCost
     };
-  }
-};
-
-const ModelRouter = {
-  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
-    const eligibleProviders = providers.filter(
-      (p) =>
-        p.enabled &&
-        !excludeProviderIds.includes(p.id) &&
-        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
-        (p.models || []).some((m) => m.enabled !== false)
-    );
-
-    if (eligibleProviders.length === 0) return null;
-
-    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
-      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
-      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
-      if (prefProv && prefModel) {
-        return {
-          provider: prefProv,
-          model: prefModel,
-          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
-        };
-      }
-    }
-
-    const candidates = [];
-    for (const prov of eligibleProviders) {
-      for (const model of prov.models || []) {
-        if (model.enabled === false) continue;
-        let score = 50;
-
-        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
-        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
-        score += matchedCaps * 12;
-
-        if (prov.status === 'tested') score += 15;
-
-        if (routingStrategy === 'cost') {
-          if (model.tier === 'fast') score += 30;
-          if (model.tier === 'balanced') score += 18;
-          if (model.inputCostPer1M === 0) score += 25;
-        } else if (routingStrategy === 'quality') {
-          if (model.tier === 'frontier') score += 35;
-          if (model.tier === 'balanced') score += 15;
-        } else {
-          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
-          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
-          else if (model.tier === 'balanced') score += 24;
-        }
-
-        candidates.push({ provider: prov, model, score });
-      }
-    }
-
-    candidates.sort((a, b) => b.score - a.score);
-    const best = candidates[0];
-    if (!best) return null;
-
-    return {
-      provider: best.provider,
-      model: best.model,
-      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
-    };
-  }
-};
-
-const SharedContextEngine = {
-  assembleTaskContext({ project, task, completedTasks, projectMemories, attachments }) {
-    const sections = [];
-
-    if (project?.description) {
-      sections.push(`Project Scope — ${project.name}:\n${project.description}`);
-    }
-
-    const decisions = projectMemories.filter((m) => m.category === 'decision').slice(0, 6);
-    if (decisions.length > 0) {
-      sections.push(
-        `Architectural & Project Decisions:\n` +
-          decisions.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    const upstreamDeps = (task.dependencies || [])
-      .map((depId) => completedTasks.find((t) => t.id === depId))
-      .filter(Boolean);
-    if (upstreamDeps.length > 0) {
-      sections.push(
-        `Upstream Agent Handoffs:\n` +
-          upstreamDeps
-            .map((u) => `[${u.id}] ${u.title} (${u.assignedAgentName}):\n${(u.output || '').slice(0, 2200)}`)
-            .join('\n\n')
-      );
-    }
-
-    const keywords = `${task.title} ${task.description}`
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 4);
-    const relevantDiscoveries = projectMemories
-      .filter((m) => m.category !== 'decision')
-      .filter((m) => {
-        const hay = `${m.title} ${m.summary}`.toLowerCase();
-        return keywords.some((kw) => hay.includes(kw));
-      })
-      .slice(0, 4);
-
-    if (relevantDiscoveries.length > 0) {
-      sections.push(
-        `Relevant Shared Discoveries:\n` +
-          relevantDiscoveries.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    if (attachments && attachments.length > 0) {
-      sections.push(
-        `Attached Reference Files:\n` +
-          attachments
-            .map((att) => `File: ${att.name}\n\`\`\`\n${(att.content || '').slice(0, 3000)}\n\`\`\``)
-            .join('\n\n')
-      );
-    }
-
-    return sections.length > 0
-      ? sections.join('\n\n')
-      : 'No prior dependencies or stored project memory entries matched this task.';
   }
 };
 

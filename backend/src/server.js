@@ -9,7 +9,6 @@ import { createProviderRouter } from './routes/providers.js';
 import { DatabaseConfigurationError } from './db/pool.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
-function loopback(a=''){return a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1';}
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
