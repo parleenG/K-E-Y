@@ -125,12 +125,17 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const build=await db.query('SELECT id,workspace_id,project_id,title,objective,current_version,status,created_at,updated_at FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3',[workspaceId,req.params.id,'active']);
       if(!build.rowCount) return null;
-      const versions=await db.query('SELECT * FROM build_artifact_versions WHERE workspace_id=$1 AND build_id=$2 ORDER BY version DESC LIMIT 50',[workspaceId,req.params.id]);
-      return {build:build.rows[0],versions:versions.rows};
+      const versions=await db.query(
+        'SELECT id,build_id,version,source_run_id,change_request,change_summary,language,created_at FROM build_artifact_versions WHERE workspace_id=$1 AND build_id=$2 ORDER BY version DESC LIMIT 50',
+        [workspaceId,req.params.id]
+      );
+      const current=await db.query('SELECT * FROM build_artifact_versions WHERE workspace_id=$1 AND build_id=$2 AND version=$3',
+        [workspaceId,req.params.id,build.rows[0].current_version]);
+      return {build:build.rows[0],versions:versions.rows,currentVersion:current.rows[0]||null};
     });
     if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
     res.setHeader('Cache-Control','no-store');
-    return res.json({build:publicBuild(result.build),versions:result.versions.map(publicVersion)});
+    return res.json({build:publicBuild(result.build),versions:result.versions,currentVersion:result.currentVersion?publicVersion(result.currentVersion):null});
   }));
 
   router.post('/:id/versions',authenticate,asyncRoute(async(req,res)=>{
