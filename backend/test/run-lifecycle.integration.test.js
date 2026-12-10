@@ -51,7 +51,7 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const idempotencyKey='run-ci-'+randomUUID();
 
   const payload={
-   workspaceId,objective:'Create a verified research summary.',
+   workspaceId,objective:'Create a verified research summary.',concurrency:3,
    tasks:[
     {key:'research',title:'Research sources',instructions:'Find primary sources.',dependsOn:[]},
     {key:'synthesis',title:'Synthesize findings',instructions:'Use the research task output.',dependsOn:['research']}
@@ -62,6 +62,8 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const createdBody=await created.json();
   assert.equal(createdBody.run.status,'queued');
   assert.equal(createdBody.tasks.length,2);
+  const storedRun=await admin.query('SELECT input FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,createdBody.run.id]);
+  assert.equal(storedRun.rows[0].input.concurrency,3);
   assert.deepEqual(createdBody.tasks.map((task)=>task.status).sort(),['pending','ready']);
 
   const duplicate=await fetch(base,{method:'POST',headers:{...headers,'idempotency-key':idempotencyKey},body:JSON.stringify(payload)});
@@ -69,6 +71,10 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const duplicateBody=await duplicate.json();
   assert.equal(duplicateBody.reused,true);
   assert.equal(duplicateBody.run.id,createdBody.run.id);
+
+  const invalidConcurrency=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,objective:'Invalid concurrency.',concurrency:9,tasks:[{key:'one',title:'One'}]})});
+  assert.equal(invalidConcurrency.status,400);
+  assert.equal((await invalidConcurrency.json()).error.code,'INVALID_CONCURRENCY');
 
   const cycle=await fetch(base,{method:'POST',headers,body:JSON.stringify({
    workspaceId,objective:'Invalid cyclic tasks.',
