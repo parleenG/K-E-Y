@@ -39,13 +39,16 @@ const logins = [
 ];
 
 function replaceEnvValue(contents, key, value) {
-  const pattern = new RegExp('^' + key + '=.*
-  const line = key + '=' + value;
-  return pattern.test(contents)
-    ? contents.replace(pattern, line)
-    : contents.trimEnd() + '\n' + line + '\n';
+  const lines = contents.split('\\n');
+  const index = lines.findIndex((line) => line.startsWith(key + '='));
+  const nextLine = key + '=' + value;
+  if (index >= 0) {
+    lines[index] = nextLine;
+    return lines.join('\\n');
+  }
+  const prefix = contents && !contents.endsWith('\\n') ? contents + '\\n' : contents;
+  return prefix + nextLine + '\\n';
 }
-
 async function ensureGroupRole(name) {
   const { rows } = await client.query(
     'SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = $1',
