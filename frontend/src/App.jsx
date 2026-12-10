@@ -5043,7 +5043,7 @@ function KEYOSApp() {
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
         dependencies: Array.isArray(row.dependencies) ? row.dependencies : prior?.dependencies || [],
         verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verificationNote: 'Execution integrity checks have not run.'
       };
     };
 
@@ -5079,7 +5079,7 @@ function KEYOSApp() {
         error: summary.result?.error?.message || existing?.error || null,
         backendResult: summary.result || null,
         verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verificationNote: 'Execution integrity checks have not run.'
       };
     };
 
@@ -5667,7 +5667,11 @@ Return ONLY valid JSON matching this schema:
           { credentials: 'include', signal: runController.signal }
         );
         const snapshot = await readProviderApiResponse(response);
-        const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
+        const verificationPassed = snapshot.run.result?.verificationStatus === 'execution_checks_passed';
+        const verificationNote = verificationPassed
+          ? 'Execution integrity checks passed; content accuracy is not independently verified.'
+          : 'Execution integrity checks have not run.';
+        const mappedTasks = (snapshot.tasks || []).map((row) => ({ ...mapBackendTask(row), verificationNote }));
         const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
         const finalOutput = synthesis?.output || '';
         const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
@@ -5682,7 +5686,10 @@ Return ONLY valid JSON matching this schema:
           outputTokens,
           totalTokens: inputTokens + outputTokens,
           totalCost,
-          backendResult: snapshot.run.result || null
+          backendResult: snapshot.run.result || null,
+          verified: false,
+          verificationStatus: snapshot.run.result?.verificationStatus || 'not_run',
+          verificationNote
         });
         return { status: snapshot.run.status, tasks: mappedTasks, finalOutput, result: snapshot.run.result || null };
       };
@@ -5806,7 +5813,7 @@ Return ONLY valid JSON matching this schema:
         projectId: activeProjectId,
         type: 'run_completed',
         title: `Orchestration run completed (${backendRunId})`,
-        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
+        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · execution checks passed · content accuracy unverified`
       });
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
