@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS public.schema_migrations (
 
 -- Fresh environments must create the restricted group roles before grants.
 -- Existing roles are preserved, but unsafe attributes fail the migration closed.
-DO $
+DO $$
 DECLARE
   role_name text;
   role_row record;
@@ -32,7 +32,7 @@ BEGIN
     END IF;
   END LOOP;
 END
-$;
+$$;
 
 -- Keep the application migration ledger private to privileged migration access.
 ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
