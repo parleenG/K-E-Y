@@ -5031,7 +5031,7 @@ function KEYOSApp() {
         backendTaskId: row.id || prior?.backendTaskId,
         title: row.title || prior?.title || row.task_key,
         description: row.instructions || prior?.description || '',
-        status: row.status || fallbackStatus,
+        status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
         output: result.text || result.output || result.error?.message || '',
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
