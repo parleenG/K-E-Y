@@ -89,6 +89,11 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const foreign=await fetch(base+'?workspaceId='+otherWorkspaceId,{headers:{cookie}});
   assert.equal(foreign.status,403);
 
+  const list=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal(list.status,200);
+  const listBody=await list.json();
+  assert.equal(listBody.runs[0].result,null);
+
   const detail=await fetch(base+'/'+createdBody.run.id+'?workspaceId='+workspaceId,{headers:{cookie}});
   assert.equal(detail.status,200);
   const detailBody=await detail.json();
