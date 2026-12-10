@@ -82,7 +82,7 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
   }
   async function runOnce() {
     if(busy) return 0; busy=true;
-    try { let count=0; for(const candidate of await findCandidates({limit:10,workerId})) { if(stopped) break; if(await processCandidate(candidate)) count++; } return count; }
+    try { let count=0; for(const candidate of await findCandidates({limit:1,workerId})) { if(stopped) break; if(await processCandidate(candidate)) count++; } return count; }
     finally { busy=false; }
   }
   async function start() { stopped=false; while(!stopped) { try { if(await runOnce()===0) await new Promise(r=>setTimeout(r,pollIntervalMs)); } catch(error) { logger.error('KEY worker loop error',{code:failure(error).code}); await new Promise(r=>setTimeout(r,pollIntervalMs)); } } }
