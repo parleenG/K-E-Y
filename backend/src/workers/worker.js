@@ -31,7 +31,7 @@ async function findCandidates({limit=10,workerId}) {
       `SELECT workspace_id,run_id,user_id FROM run_queue
        WHERE available_at<=now() AND (lease_until IS NULL OR lease_until<=now())
        ORDER BY available_at,created_at
-       FOR UPDATE SKIP LOCKED LIMIT $1`,
+       LIMIT $1 FOR UPDATE SKIP LOCKED`,
       [Math.max(1,Math.min(Number(limit)||10,25))]
     );
     for(const row of selected.rows) {
