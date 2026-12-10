@@ -89,6 +89,8 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId,projectId=null,objective,idempotencyKey=null}=req.body||{};
+    const concurrency=Number(req.body?.concurrency??2);
+    if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8) throw apiError(400,'INVALID_CONCURRENCY','Concurrency must be an integer between 1 and 8.');
     validateWorkspace(workspaceId);
     if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
     if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
@@ -129,7 +131,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       const runId=randomUUID();
       const runInsert=await db.query(
         'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at',
-        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api'}]
+        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api',concurrency}]
       );
       await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
       const taskIds=new Map();
