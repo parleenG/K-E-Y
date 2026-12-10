@@ -16,7 +16,7 @@ export function parseArtifactCodeBlocks(source) {
   const blocks = [];
   const sourceFiles = new Map();
   let totalBytes = 0;
-  const codeBlockRegex = /(?:^|\\n)\x60\x60\x60([a-zA-Z0-9_./-]*)([^\\r\\n]*)\\r?\\n([\\s\\S]*?)\\r?\\n?\x60\x60\x60/g;
+  const codeBlockRegex = new RegExp('(?:^|\\n)\\x60\\x60\\x60([a-zA-Z0-9_./-]*)([^\\r\\n]*)\\r?\\n([\\s\\S]*?)\\r?\\n?\\x60\\x60\\x60', 'g');
   let match;
 
   while ((match = codeBlockRegex.exec(String(source || ''))) !== null) {
@@ -31,19 +31,16 @@ export function parseArtifactCodeBlocks(source) {
     const language = filePath
       ? ({ js: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', jsx: 'jsx', tsx: 'tsx', html: 'html', htm: 'html', css: 'css', json: 'json', md: 'markdown' }[extension] || token)
       : token;
-    const block = { lang: language, code, filePath: filePath || null };
-    blocks.push(block);
+    blocks.push({ lang: language, code, filePath: filePath || null });
 
-    if (!filePath || !isSafeSourcePath(filePath) || sourceFiles.has(filePath)) {
-      if (filePath && isSafeSourcePath(filePath)) sourceFiles.set(filePath, { path: filePath, content: code, language });
-      continue;
-    }
-
+    if (!filePath || !isSafeSourcePath(filePath)) continue;
     const bytes = new TextEncoder().encode(code).byteLength;
-    if (bytes > MAX_FILE_BYTES || sourceFiles.size >= MAX_FILES || totalBytes + bytes > MAX_TOTAL_BYTES) {
-      continue;
-    }
-    totalBytes += bytes;
+    if (bytes > MAX_FILE_BYTES) continue;
+    const existing = sourceFiles.get(filePath);
+    if (!existing && sourceFiles.size >= MAX_FILES) continue;
+    const nextTotal = totalBytes - (existing ? new TextEncoder().encode(existing.content).byteLength : 0) + bytes;
+    if (nextTotal > MAX_TOTAL_BYTES) continue;
+    totalBytes = nextTotal;
     sourceFiles.set(filePath, { path: filePath, content: code, language });
   }
 
