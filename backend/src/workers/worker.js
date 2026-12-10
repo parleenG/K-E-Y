@@ -59,11 +59,13 @@ async function releaseCandidate(candidate) {
       }
       await db.query(
         `UPDATE run_queue q SET
-           available_at=COALESCE((
-             SELECT min(t.next_attempt_at) FROM run_tasks t
-             WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id
-               AND t.status='ready' AND t.next_attempt_at>now()
-           ),now()),
+           available_at=CASE
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
+               SELECT min(t.next_attempt_at) FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()
+             )
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='running') THEN now()+interval '5 seconds'
+             ELSE now() END,
            lease_until=NULL,leased_by=NULL
          WHERE q.workspace_id=$1 AND q.run_id=$2`,
         [candidate.workspaceId,candidate.runId]
