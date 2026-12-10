@@ -269,7 +269,7 @@ export function createProviderRouter({
         const body={
           contents:[{role:'user',parts:[{text:userPrompt}]}],
           ...(systemPrompt?{systemInstruction:{parts:[{text:systemPrompt}]}}:{}),
-          ...(jsonMode?{generationConfig:{responseMimeType:'application/json'}}:{})
+          generationConfig:{maxOutputTokens:4096,...(jsonMode?{responseMimeType:'application/json'}:{})}
         };
         response=await fetchImpl(baseUrl+'/models/'+encodeURIComponent(modelId)+':generateContent',{
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
@@ -292,6 +292,7 @@ export function createProviderRouter({
       } else {
         const body={
           model:modelId,
+          max_tokens:4096,
           messages:[...(systemPrompt?[{role:'system',content:systemPrompt}]:[]),{role:'user',content:userPrompt}],
           ...(jsonMode?{response_format:{type:'json_object'}}:{})
         };
