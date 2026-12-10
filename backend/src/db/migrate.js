@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
-import { getDatabaseSslOptions, getRepositoryRoot } from './connection-options.js';
+import { getDatabaseSslOptions } from './connection-options.js';
 
 const { Client } = pg;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,7 +31,7 @@ if (!databaseUrl) {
     lockAcquired = true;
     await client.query('CREATE TABLE IF NOT EXISTS public.schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     const files = (await readdir(migrationsDirectory))
-      .filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/.test(name))
+      .filter((name) => /^\d+_[a-z0-9_-]+\.sql$/.test(name))
       .sort();
 
     for (const file of files) {
@@ -43,7 +43,7 @@ if (!databaseUrl) {
         await client.query(sql);
         await client.query('INSERT INTO public.schema_migrations (version) VALUES ($1)', [file]);
         await client.query('COMMIT');
-        process.stdout.write('Applied migration: ' + file + '\\n');
+        process.stdout.write('Applied migration: ' + file + '\n');
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
