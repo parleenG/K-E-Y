@@ -95,7 +95,7 @@ export function createProviderTaskExecutor({
       'Instructions: '+String(task.instructions||'Follow the task title and supplied input.'),
       'Task input (JSON): '+JSON.stringify(task.input||{}),
       'Completed dependency results (JSON): '+dependencyContext
-    ].join('\\n\\n');
+    ].join('\n\n');
     if(userPrompt.length>100000) {
       const error=new Error('Task prompt exceeds the execution limit.');
       error.code='TASK_INPUT_TOO_LARGE';throw error;
