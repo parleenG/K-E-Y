@@ -5096,37 +5096,45 @@ function KEYOSApp() {
 
   const handleCancelRun = useCallback(
     async (runId) => {
+      const existingRun = runs.find((run) => run.id === runId);
+      const backendRunId = existingRun?.backendRunId;
+      if (backendRunId && backendOnline && authUser) {
+        try {
+          const response = await fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId })
+          });
+          if (!response.ok) {
+            showToast('KEY could not cancel this run. It may already be finished; its server status was left unchanged.', 'warning');
+            return;
+          }
+        } catch {
+          showToast('The backend could not be reached, so the run was not marked cancelled.', 'warning');
+          return;
+        }
+      }
+
       const ctrl = runControllersRef.current.get(runId);
       if (ctrl) {
         ctrl.abort();
         runControllersRef.current.delete(runId);
       }
-
       setRuns((prev) =>
-        prev.map((r) =>
-          r.id === runId
+        prev.map((run) =>
+          run.id === runId
             ? {
-                ...r,
+                ...run,
                 status: 'cancelled',
                 error: 'Orchestration run cancelled by user.',
-                tasks: (r.tasks || []).map((t) =>
-                  t.status === 'running' || t.status === 'pending' ? { ...t, status: 'cancelled' } : t
+                tasks: (run.tasks || []).map((task) =>
+                  task.status === 'running' || task.status === 'pending' ? { ...task, status: 'cancelled' } : task
                 )
               }
-            : r
+            : run
         )
       );
-
-      const backendRunId = runs.find((run) => run.id === runId)?.backendRunId;
-      if (backendOnline && authUser && backendRunId) {
-        fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId })
-        }).catch(() => {});
-      }
-
       showToast(`Cancelled orchestration run ${runId}.`, 'info');
     },
     [backendOnline, authUser, workspaceId, runs, showToast]
