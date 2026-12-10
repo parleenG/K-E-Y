@@ -12,10 +12,25 @@ The API response deliberately omits ciphertext, nonce, wrapped key and plaintext
 - Establish key versioning, rotation and re-wrapping procedures before rotating a production key. Never rotate the active key without a migration plan for existing wrapped data keys.
 - Restrict vault decryption to the provider execution service. Do not expose decrypt endpoints or return decrypted credentials to the browser.
 - Redact authorization headers, request bodies, provider error bodies and secrets from logs, traces and support diagnostics.
-- Apply strict egress allowlists to provider hosts, use TLS certificate verification, request timeouts, per-user/workspace quotas and abuse controls.
+- Apply strict egress allowlists to provider hosts, use TLS certificate verification, request timeouts, per-user/workspace quotas and abuse controls. The current Express rate-limit defaults are process-local; use a shared Redis-compatible store before running multiple API instances so limits cannot be bypassed by load balancing.
 - Ensure disconnect/delete removes the encrypted credential and that deletion/retention policy covers backups and audit metadata.
 - Review provider sharing permissions. Workspace members should not automatically be allowed to reveal, export or replace another member's provider credential.
 - Explain clearly that prompts and files sent to an AI provider are processed by that provider under its own terms and retention settings. BYOK protects the credential; it does not keep prompt content from the selected provider.
+
+## Provider-specific authorization reality
+
+| Provider/API product | Official authentication position | KEY implementation decision |
+| --- | --- | --- |
+| OpenAI API | API keys and short-lived workload identity federation credentials are documented. This is not a general consumer ChatGPT-account OAuth grant. | Keep API-key BYOK. Consider workload identity federation only for eligible customer cloud identities and after a separate integration review. |
+| Anthropic Claude Platform API | API keys and workload identity federation are supported. Claude Platform OAuth for linked billing is a separate beta product with eligibility and identity-provider requirements. | Keep API-key BYOK as the standard path. Evaluate linked-billing OAuth only after Anthropic approves KEY's app and commercial use. |
+| Google Gemini Developer API | The current `generativelanguage.googleapis.com/v1beta` integration uses an API key. Google Cloud's Gemini platform supports Application Default Credentials, which is a different Cloud/Vertex-style integration path. | Keep BYOK for the existing Gemini Developer API connector. Treat Google Cloud/Vertex AI as a distinct connector with its own project, region, IAM and billing setup. |
+
+Official references:
+- OpenAI API authentication: https://developers.openai.com/api/reference/overview
+- OpenAI workload identity federation: https://developers.openai.com/api/docs/guides/api-keys
+- Anthropic authentication: https://platform.claude.com/docs/en/manage-claude/authentication
+- Anthropic linked-billing OAuth beta: https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview
+- Google Cloud Gemini authentication: https://docs.cloud.google.com/gemini/platform/models/start
 
 ## Authorization vs API keys
 
