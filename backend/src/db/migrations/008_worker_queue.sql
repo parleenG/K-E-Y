@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS run_queue (
   FOREIGN KEY (workspace_id,user_id) REFERENCES workspace_memberships(workspace_id,user_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS run_queue_available_idx ON run_queue (available_at,lease_until,created_at);
+INSERT INTO run_queue (workspace_id,run_id,user_id)
+  SELECT workspace_id,id,created_by FROM runs WHERE status IN ('queued','running')
+  ON CONFLICT (workspace_id,run_id) DO NOTHING;
 ALTER TABLE run_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE run_queue FORCE ROW LEVEL SECURITY;
 CREATE POLICY run_queue_workspace_access ON run_queue
