@@ -1,7 +1,7 @@
 export function shouldUseDirectResponse(objective, isBuildIntent = () => false) {
   const text = String(objective || '').trim();
   if (!text || isBuildIntent(text)) return false;
-  if (text.length > 1200) return false;
+  if (text.length > 5000) return false;
 
   const explicitWork = /\b(implement|deploy|refactor|debug|troubleshoot|fix the (?:bug|issue|code)|audit|investigate|research (?:in depth|thoroughly|comprehensively)|architect|system design|design an? (?:system|platform|architecture)|migrate|integrate|automate|orchestrate|multi[- ]agent|multiple agents|step[- ]by[- ]step plan|project roadmap|comprehensive report|detailed technical report|full implementation|migration|design.*(architecture|system|platform)|step[- ]by[- ]step)\b/i;
   if (explicitWork.test(text)) return false;
