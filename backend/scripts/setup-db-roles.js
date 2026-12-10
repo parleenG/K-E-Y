@@ -1,7 +1,7 @@
 import '../src/config/env.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { accessSync, chmodSync, constants, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -141,6 +141,7 @@ function buildConnectionUrl(baseUrl, username, password) {
 async function main() {
   await client.connect();
   await client.query('BEGIN');
+  let committed = false;
 
   try {
     for (const group of groups) await ensureGroupRole(group);
@@ -157,6 +158,7 @@ async function main() {
     writeFileSync(temporaryPath, envContents, { mode: 0o600 });
     chmodSync(temporaryPath, 0o600);
     await client.query('COMMIT');
+    committed = true;
 
     renameSync(temporaryPath, envPath);
     chmodSync(envPath, 0o600);
@@ -167,6 +169,11 @@ async function main() {
       : 'Existing login credentials were preserved; no password rotation was performed.\n');
     process.stdout.write('Passwords and connection strings were not displayed.\n');
   } catch (error) {
+    if (!committed) {
+      try { unlinkSync(temporaryPath); } catch {}
+    } else if (existsSync(temporaryPath)) {
+      process.stderr.write('Database roles were committed, but the .env replacement did not finish. The restricted temporary credential file remains at .env.tmp.\n');
+    }
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
