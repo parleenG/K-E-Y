@@ -29,9 +29,9 @@ test('registration, login, session lookup and logout work with restricted Postgr
   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
   const base='http://127.0.0.1:'+server.address().port+'/api/v1/auth';
   const origin={origin:'http://localhost:5173','content-type':'application/json'};
-  const registration=await fetch(base+'/register',{method:'POST',headers:origin,body:JSON.stringify({email:userEmail,displayName:'CI Account',password:'correct-horse-battery-123'})});
+  const registration=await fetch(base+'/register',{method:'POST',headers:origin,body:JSON.stringify({email:userEmail,displayName:'CI Account',password:'correct-horse-battery-123',dateOfBirth:'1990-01-01'})});
   assert.equal(registration.status,201);
-  const created=await registration.json();assert.equal(created.user.email,userEmail);assert.equal(created.user.emailVerified,false);
+  const created=await registration.json();assert.equal(created.user.email,userEmail);assert.equal(created.user.emailVerified,false);assert.equal(created.user.ageVerified18Plus,true);
   const setCookie=registration.headers.get('set-cookie');assert.ok(setCookie?.includes('HttpOnly'));assert.ok(setCookie?.includes('SameSite=Lax'));
   const cookie=setCookie.split(';')[0];
   const me=await fetch(base+'/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.id,created.user.id);

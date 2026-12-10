@@ -4530,7 +4530,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
     setErrorMsg('');
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/sign-in/email', {
+      const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -4564,12 +4564,12 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
     }
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/sign-up/email', {
+      const res = await fetch('/api/v1/auth/register', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name.trim() || email.split('@')[0],
+          displayName: name.trim() || email.split('@')[0],
           email: email.trim(),
           password,
           dateOfBirth
@@ -4580,7 +4580,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         setErrorMsg(
           String(data?.message || '').includes('AGE_GATE')
             ? 'Registration denied: 18+ age verification failed on server.'
-            : 'Unable to complete registration. Verify your details and password length (10+ chars).'
+            : 'Unable to complete registration. Verify your details and password length (12+ chars).'
         );
         return;
       }
@@ -4691,7 +4691,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
     setLoading(true);
     setErrorMsg('');
     try {
-      const res = await fetch('/api/auth/sign-in/email-otp', {
+      const res = await fetch('/api/v1/auth/login-otp', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -4713,7 +4713,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
   };
 
   const handleSignOut = async () => {
-    await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'include' }).catch(() => {});
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     onAuthSuccess?.(null);
     showToast('Session revoked and signed out.', 'info');
     onClose();
@@ -4735,7 +4735,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">KEY Account & 18+ Gate</h2>
-              <p className="text-[11px] text-slate-400">Better-Auth · HttpOnly SameSite=Strict · 2FA</p>
+              <p className="text-[11px] text-slate-400">KEY Auth · HttpOnly SameSite=Lax · 18+ Gate</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
@@ -5178,7 +5178,7 @@ function KEYOSApp() {
         if (!cancelled) setBackendOnline(res.ok);
         if (!res.ok) return;
 
-        const meRes = await fetch('/api/v1/me', { credentials: 'include' }).catch(() => null);
+        const meRes = await fetch('/api/v1/auth/me', { credentials: 'include' }).catch(() => null);
         if (!meRes || !meRes.ok) return;
         const md = await meRes.json().catch(() => null);
         if (cancelled || !md?.user) return;
