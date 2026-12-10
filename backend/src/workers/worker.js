@@ -49,24 +49,32 @@ async function findCandidates({limit=10,workerId}) {
 }
 
 async function releaseCandidate(candidate) {
-  await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-    const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
-    if(!run.rowCount||['completed','failed','cancelled'].includes(run.rows[0].status)) {
-      await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
-      return;
-    }
-    await db.query(
-      `UPDATE run_queue q SET
-         available_at=COALESCE((
-           SELECT min(t.next_attempt_at) FROM run_tasks t
-           WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id
-             AND t.status='ready' AND t.next_attempt_at>now()
-         ),now()),
-         lease_until=NULL,leased_by=NULL
-       WHERE q.workspace_id=$1 AND q.run_id=$2`,
-      [candidate.workspaceId,candidate.runId]
-    );
-  });
+  try {
+    await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
+      if(!run.rowCount||['completed','failed','cancelled'].includes(run.rows[0].status)) {
+        await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+        return;
+      }
+      await db.query(
+        `UPDATE run_queue q SET
+           available_at=COALESCE((
+             SELECT min(t.next_attempt_at) FROM run_tasks t
+             WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id
+               AND t.status='ready' AND t.next_attempt_at>now()
+           ),now()),
+           lease_until=NULL,leased_by=NULL
+         WHERE q.workspace_id=$1 AND q.run_id=$2`,
+        [candidate.workspaceId,candidate.runId]
+      );
+    });
+  } catch(error) {
+    if(error.code!=='WORKSPACE_ACCESS_DENIED') throw error;
+    const client=await workerPool.connect();
+    try {
+      await client.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+    } finally { client.release(); }
+  }
 }
 
 const worker=createTaskWorker({
