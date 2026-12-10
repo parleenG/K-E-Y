@@ -22,5 +22,5 @@ test('provider credentials are represented by envelope-encryption fields', async
   assert.match(sql, /secret_ciphertext bytea NOT NULL/);
   assert.match(sql, /secret_nonce bytea NOT NULL/);
   assert.match(sql, /wrapped_data_key bytea NOT NULL/);
-  assert.doesNotMatch(sql, /api_key\\s+text/i);
+  assert.doesNotMatch(sql, /api_key\s+text/i);
 });

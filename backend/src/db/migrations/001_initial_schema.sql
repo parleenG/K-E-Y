@@ -139,7 +139,7 @@ CREATE TABLE run_tasks (
  UNIQUE (run_id,task_key),
  FOREIGN KEY (workspace_id,run_id) REFERENCES runs(workspace_id,id) ON DELETE CASCADE,
  FOREIGN KEY (workspace_id,assigned_agent_id) REFERENCES agents(workspace_id,id) ON DELETE RESTRICT,
- FOREIGN KEY (workspace_id,assigned_provider_connection_id) REFERENCES provider_connections(workspace_id,id) ON DELETE SET NULL
+ FOREIGN KEY (workspace_id,assigned_provider_connection_id) REFERENCES provider_connections(workspace_id,id) ON DELETE RESTRICT
 );
 CREATE INDEX run_tasks_run_status_idx ON run_tasks (workspace_id,run_id,status);
 
