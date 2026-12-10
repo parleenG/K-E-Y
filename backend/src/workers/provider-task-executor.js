@@ -132,6 +132,6 @@ export function createProviderTaskExecutor({
     }
     const text=extractText(provider,data);
     if(typeof text!=='string'||!text.trim()) throw providerError();
-    return {provider,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt};
+    return {provider,providerConnectionId:task.providerConnectionId,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt};
   };
 }
