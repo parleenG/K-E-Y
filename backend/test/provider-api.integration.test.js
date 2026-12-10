@@ -102,7 +102,7 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
    secretNonce:stored.rows[0].secret_nonce,
    wrappedDataKey:stored.rows[0].wrapped_data_key,
    encryptionKeyVersion:stored.rows[0].encryption_key_version
-  });
+  },{workspaceId,connectionId,provider:'openai'});
   assert.equal(decrypted,apiKey);
 
   const disabled=await fetch(base+'/'+connectionId+'/disable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
@@ -120,7 +120,7 @@ test('provider credentials are encrypted, tenant-scoped and never returned by AP
    secretNonce:replacementRow.rows[0].secret_nonce,
    wrappedDataKey:replacementRow.rows[0].wrapped_data_key,
    encryptionKeyVersion:replacementRow.rows[0].encryption_key_version
-  }),replacement);
+  },{workspaceId,connectionId,provider:'openai'}),replacement);
   const revalidate=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
   assert.equal(revalidate.status,200);
 

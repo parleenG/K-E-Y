@@ -92,11 +92,12 @@ export function createProviderRouter({
     if(organizationId!=null&&(typeof organizationId!=='string'||organizationId.length>200)) {
       return res.status(400).json({error:{code:'INVALID_ORGANIZATION',message:'Organization ID is invalid.'}});
     }
-    const encrypted=vaultProvider().encrypt(apiKey.trim());
+    const connectionId=randomUUID();
+    const encrypted=vaultProvider().encrypt(apiKey.trim(),{workspaceId,connectionId,provider});
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
         'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
-        [randomUUID(),workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect']
+        [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect']
       );
       const connection=result.rows[0];
       await audit(db,req.auth.userId,workspaceId,'provider.credential_created',connection.id,{provider});
@@ -113,13 +114,13 @@ export function createProviderRouter({
     if(typeof apiKey!=='string'||!apiKey.trim()||Buffer.byteLength(apiKey.trim(),'utf8')>8192) {
       return res.status(400).json({error:{code:'INVALID_CREDENTIAL',message:'A valid provider API key is required.'}});
     }
-    const encrypted=vaultProvider().encrypt(apiKey.trim());
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
       const existing=await findConnection(db,workspaceId,req.params.id);
       if(!existing) return null;
       if(!canManage(existing,req.auth.userId,membership.role)) {
         const error=new Error('You do not have permission to manage this provider connection.');error.status=403;error.code='FORBIDDEN';throw error;
       }
+      const encrypted=vaultProvider().encrypt(apiKey.trim(),{workspaceId,connectionId:existing.id,provider:existing.provider});
       const result=await db.query(
         'UPDATE provider_connections SET secret_ciphertext=$1,secret_nonce=$2,wrapped_data_key=$3,encryption_key_version=$4,status=$5,last_validated_at=NULL,updated_at=now() WHERE workspace_id=$6 AND id=$7 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
         [encrypted.secretCiphertext,encrypted.secretNonce,encrypted.wrappedDataKey,encrypted.encryptionKeyVersion,'needs_reconnect',workspaceId,req.params.id]
@@ -223,7 +224,7 @@ export function createProviderRouter({
         secretNonce:row.secret_nonce,
         wrappedDataKey:row.wrapped_data_key,
         encryptionKeyVersion:row.encryption_key_version
-      });
+      },{workspaceId:row.workspace_id,connectionId:row.id,provider:row.provider});
       return {row,secret,baseUrl:providerUrl(row)};
     });
   }

@@ -6,11 +6,13 @@ import { createEnvelopeCipher } from '../src/security/provider-vault.js';
 test('envelope encryption round-trips a secret without storing plaintext',()=>{
   const key=randomBytes(32),vault=createEnvelopeCipher({masterKey:key,keyVersion:'unit-v1'});
   const secret='sk-test-provider-secret-do-not-store-plaintext';
-  const encrypted=vault.encrypt(secret);
+  const context={workspaceId:'workspace-a',connectionId:'connection-a',provider:'openai'};
+  const encrypted=vault.encrypt(secret,context);
   assert.equal(encrypted.secretNonce.length,12);
   assert.equal(encrypted.wrappedDataKey.length,60);
   assert.equal(encrypted.secretCiphertext.toString('utf8').includes(secret),false);
-  assert.equal(vault.decrypt(encrypted),secret);
+  assert.equal(vault.decrypt(encrypted,context),secret);
+  assert.throws(()=>vault.decrypt(encrypted,{...context,workspaceId:'workspace-b'}));
 });
 test('tampering and key-version mismatches fail closed',()=>{
   const vault=createEnvelopeCipher({masterKey:randomBytes(32),keyVersion:'unit-v1'});
