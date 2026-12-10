@@ -325,6 +325,7 @@ export function createProviderRouter({
     let models;
     try {
       models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
+      if(models.length===0) throw new Error('Provider returned no models.');
     } catch {
       await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
         await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
