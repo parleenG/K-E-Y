@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
+import { verifyExecutionIntegrity } from './verification.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
@@ -69,9 +70,30 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
       }
       const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
-        const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,id',[candidate.workspaceId,candidate.runId]);
-        await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'not_run'}]);
-        await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Verification has not run.',{taskCount:tasks.rowCount,verified:false}]);
+        await db.query("UPDATE runs SET status='verifying',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId]);
+        await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'Deterministic execution integrity checks started.',{}]);
+        const tasks=await db.query('SELECT id,task_key,title,status,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,id',[candidate.workspaceId,candidate.runId]);
+        const dependencies=await db.query(
+          `SELECT d.task_id,p.status AS parent_status
+           FROM run_task_dependencies d
+           JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
+           WHERE d.workspace_id=$1 AND d.run_id=$2`,
+          [candidate.workspaceId,candidate.runId]
+        );
+        const verification=verifyExecutionIntegrity({tasks:tasks.rows,dependencies:dependencies.rows});
+        const result={
+          tasks:tasks.rows.map(({id,status,...task})=>task),
+          ...verification,
+          error:verification.passed?null:{code:'EXECUTION_VERIFICATION_FAILED',message:'Execution integrity checks failed. Review task evidence before using this result.'}
+        };
+        if(verification.passed) {
+          await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,result]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_completed',$3,$4)",[candidate.workspaceId,candidate.runId,'Execution integrity checks passed; content accuracy remains unverified.',{checks:verification.checks,evidence:verification.evidence}]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,'Run completed. Execution checks passed; content accuracy is not verified.',{taskCount:tasks.rowCount,verified:false,verificationStatus:verification.verificationStatus}]);
+        } else {
+          await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,result]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_failed',$3,$4)",[candidate.workspaceId,candidate.runId,'Execution integrity checks failed.',{checks:verification.checks,evidence:verification.evidence}]);
+        }
         await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
         return;
       }
