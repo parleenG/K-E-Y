@@ -17,6 +17,7 @@ test('My Builds displays project files and exports a source ZIP', () => {
 test('build follow-ups merge changed files while retaining unchanged files', () => {
   assert.match(app, /mergeBuildSourceFiles\(targetBuild\?\.sourceFiles \|\| \[\], extractedBuild\.sourceFiles \|\| \[\]\)/);
   assert.match(app, /Existing project source files:/);
+  assert.match(app, /Existing build context:/);
   assert.match(app, /Keep unchanged source files and update only files required by the request/);
 });
 
