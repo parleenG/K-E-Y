@@ -7,14 +7,17 @@ function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
   return {code,message:'Task execution failed. Check provider availability and task input.'};
 }
-export function createTaskWorker({databaseContext={withWorkspaceTransaction},executeTask,findCandidates,releaseCandidate=async()=>{},workerId=randomUUID(),pollIntervalMs=1000,logger={error(){}}}={}) {
+export function createTaskWorker({databaseContext={withWorkspaceTransaction},executeTask,findCandidates,releaseCandidate=async()=>{},workerId=randomUUID(),pollIntervalMs=1000,concurrency=2,logger={error(){}}}={}) {
   if(typeof executeTask!=='function') throw new TypeError('executeTask adapter is required.');
   if(typeof findCandidates!=='function') throw new TypeError('findCandidates service query is required.');
-  let stopped=false,busy=false;
+  let stopped=false;
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      const run=await db.query('SELECT status,input FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return null;
+      const runConcurrency=Math.max(1,Math.min(8,Number(run.rows[0].input?.concurrency)||2));
+      const active=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until>now()",[candidate.workspaceId,candidate.runId]);
+      if(active.rows[0].count>=runConcurrency) return null;
       const expired=await db.query("UPDATE run_tasks SET status='ready',lease_until=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key",[candidate.workspaceId,candidate.runId]);
       for(const recovered of expired.rows) await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'task.recovered','An expired worker lease was recovered.',{taskKey:recovered.task_key}]);
       const selected=await db.query(`SELECT t.* FROM run_tasks t WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())
@@ -40,6 +43,8 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
   }
   async function settle(candidate,task,outcome) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return;
       const locked=await db.query('SELECT status,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,task.id]);
       if(!locked.rowCount||locked.rows[0].status!=='running') return;
       if(outcome.ok) {
@@ -58,6 +63,7 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
           await db.query("UPDATE run_tasks SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready')",[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.failed',$3,$4)",[candidate.workspaceId,candidate.runId,'Run failed after a task exhausted retries.',{failedTask:task.task_key,error:err}]);
+          await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
           return;
         }
       }
@@ -66,32 +72,60 @@ export function createTaskWorker({databaseContext={withWorkspaceTransaction},exe
         const tasks=await db.query('SELECT task_key,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,id',[candidate.workspaceId,candidate.runId]);
         await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'not_run'}]);
         await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Verification has not run.',{taskCount:tasks.rowCount,verified:false}]);
+        await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+        return;
       }
+      await db.query(
+        `UPDATE run_queue q SET available_at=CASE
+          WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
+          WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
+            SELECT min(t.next_attempt_at) FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()
+          )
+          WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='running') THEN now()+interval '5 seconds'
+          ELSE now()+interval '30 seconds' END,
+          lease_until=NULL,leased_by=NULL
+         WHERE q.workspace_id=$1 AND q.run_id=$2`,
+        [candidate.workspaceId,candidate.runId]
+      );
     });
   }
   async function processCandidate(candidate) {
+    const task=await claim(candidate);
+    await releaseCandidate(candidate);
+    if(!task) return false;
+    let outcome;
     try {
-      const task=await claim(candidate);
-      if(!task) return false;
-      let outcome;
-      try {
-        const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
-        outcome={ok:true,result};
-      } catch(error) {
-        logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
-        outcome={ok:false,error};
-      }
-      await settle(candidate,task,outcome);
-      return true;
-    } finally {
-      await releaseCandidate(candidate);
+      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts}});
+      outcome={ok:true,result};
+    } catch(error) {
+      logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+      outcome={ok:false,error};
     }
+    await settle(candidate,task,outcome);
+    return true;
   }
   async function runOnce() {
-    if(busy) return 0; busy=true;
-    try { let count=0; for(const candidate of await findCandidates({limit:1,workerId})) { if(stopped) break; if(await processCandidate(candidate)) count++; } return count; }
-    finally { busy=false; }
+    let count=0;
+    for(const candidate of await findCandidates({limit:1,workerId})) {
+      if(stopped) break;
+      if(await processCandidate(candidate)) count++;
+    }
+    return count;
   }
-  async function start() { stopped=false; while(!stopped) { try { if(await runOnce()===0) await new Promise(r=>setTimeout(r,pollIntervalMs)); } catch(error) { logger.error('KEY worker loop error',{code:failure(error).code}); await new Promise(r=>setTimeout(r,pollIntervalMs)); } } }
+  async function workerLoop() {
+    while(!stopped) {
+      try {
+        if(await runOnce()===0) await new Promise(resolve=>setTimeout(resolve,pollIntervalMs));
+      } catch(error) {
+        logger.error('KEY worker loop error',{code:failure(error).code});
+        await new Promise(resolve=>setTimeout(resolve,pollIntervalMs));
+      }
+    }
+  }
+  async function start() {
+    stopped=false;
+    const count=Math.max(1,Math.min(8,Number(concurrency)||2));
+    await Promise.all(Array.from({length:count},()=>workerLoop()));
+  }
   return {runOnce,start,stop(){stopped=true;},processCandidate};
 }

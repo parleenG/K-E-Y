@@ -1,3 +1,4 @@
+import '../config/env.js';
 import pg from 'pg';
 import { createDatabaseContext } from '../db/pool.js';
 import { createTaskWorker } from './task-worker.js';
@@ -58,11 +59,13 @@ async function releaseCandidate(candidate) {
       }
       await db.query(
         `UPDATE run_queue q SET
-           available_at=COALESCE((
-             SELECT min(t.next_attempt_at) FROM run_tasks t
-             WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id
-               AND t.status='ready' AND t.next_attempt_at>now()
-           ),now()),
+           available_at=CASE
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
+               SELECT min(t.next_attempt_at) FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()
+             )
+             WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='running') THEN now()+interval '5 seconds'
+             ELSE now() END,
            lease_until=NULL,leased_by=NULL
          WHERE q.workspace_id=$1 AND q.run_id=$2`,
         [candidate.workspaceId,candidate.runId]
@@ -83,6 +86,7 @@ const worker=createTaskWorker({
   findCandidates,
   releaseCandidate,
   pollIntervalMs:Number(process.env.KEY_WORKER_POLL_MS||1000),
+  concurrency:Number(process.env.KEY_WORKER_CONCURRENCY||2),
   logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
 });
 let stopping=false;

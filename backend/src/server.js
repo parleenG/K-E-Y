@@ -1,3 +1,4 @@
+import './config/env.js';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';

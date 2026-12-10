@@ -28,7 +28,7 @@ Migrations that create the role require a database migration identity with CREAT
 Run the API as usual, and deploy a second process from the same backend image:
 
 ```sh
-npm --prefix backend run worker
+npm run worker
 ```
 
 Required environment:
@@ -40,8 +40,9 @@ Required environment:
 Optional:
 - `KEY_WORKER_POOL_MAX` (default 5)
 - `KEY_WORKER_POLL_MS` (default 1000)
+- `KEY_WORKER_CONCURRENCY` (default 2; global worker-process concurrency, capped at 8)
 
-Scale by running multiple worker instances. Queue leases prevent two workers from taking the same run. Task leases allow recovery after a worker exits unexpectedly. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
+Scale by running multiple worker instances. Each run stores its requested concurrency (1–8), while each worker process has its own global concurrency cap. Independent DAG tasks can run concurrently up to both limits. Queue leases prevent duplicate task claims. Task leases allow recovery after a worker exits unexpectedly. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
 
 ## Operational notes
 

@@ -1089,69 +1089,6 @@ const ModelRouter = {
   }
 };
 
-const SharedContextEngine = {
-  assembleTaskContext({ project, task, completedTasks, projectMemories, attachments }) {
-    const sections = [];
-
-    if (project?.description) {
-      sections.push(`Project Scope — ${project.name}:\n${project.description}`);
-    }
-
-    const decisions = projectMemories.filter((m) => m.category === 'decision').slice(0, 6);
-    if (decisions.length > 0) {
-      sections.push(
-        `Architectural & Project Decisions:\n` +
-          decisions.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    const upstreamDeps = (task.dependencies || [])
-      .map((depId) => completedTasks.find((t) => t.id === depId))
-      .filter(Boolean);
-    if (upstreamDeps.length > 0) {
-      sections.push(
-        `Upstream Agent Handoffs:\n` +
-          upstreamDeps
-            .map((u) => `[${u.id}] ${u.title} (${u.assignedAgentName}):\n${(u.output || '').slice(0, 2200)}`)
-            .join('\n\n')
-      );
-    }
-
-    const keywords = `${task.title} ${task.description}`
-      .toLowerCase()
-      .split(/\W+/)
-      .filter((w) => w.length > 4);
-    const relevantDiscoveries = projectMemories
-      .filter((m) => m.category !== 'decision')
-      .filter((m) => {
-        const hay = `${m.title} ${m.summary}`.toLowerCase();
-        return keywords.some((kw) => hay.includes(kw));
-      })
-      .slice(0, 4);
-
-    if (relevantDiscoveries.length > 0) {
-      sections.push(
-        `Relevant Shared Discoveries:\n` +
-          relevantDiscoveries.map((d) => `- ${d.title}: ${d.summary}`).join('\n')
-      );
-    }
-
-    if (attachments && attachments.length > 0) {
-      sections.push(
-        `Attached Reference Files:\n` +
-          attachments
-            .map((att) => `File: ${att.name}\n\`\`\`\n${(att.content || '').slice(0, 3000)}\n\`\`\``)
-            .join('\n\n')
-      );
-    }
-
-    return sections.length > 0
-      ? sections.join('\n\n')
-      : 'No prior dependencies or stored project memory entries matched this task.';
-  }
-};
-
-
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
@@ -1170,6 +1107,7 @@ function SectionHeader({ title, subtitle, action }) {
 
 function RunStatusBadge({ status }) {
   const styles = {
+    queued: 'bg-slate-100 text-slate-700 border-slate-200',
     planning: 'bg-blue-50 text-blue-700 border-blue-200',
     running: 'bg-blue-50 text-blue-700 border-blue-200',
     completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -5093,59 +5031,54 @@ function KEYOSApp() {
     setEvents((prev) => [entry, ...prev].slice(0, 120));
   }, []);
 
-  const syncRunToBackend = useCallback(
-    (runObj) => {
-      if (!backendOnline || !authUser) return;
-      fetch('/api/v1/runs', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-workspace-id': workspaceId
-        },
-        body: JSON.stringify(runObj)
-      }).catch(() => {});
-    },
-    [backendOnline, authUser, workspaceId]
-  );
-
   const handleCancelRun = useCallback(
     async (runId) => {
+      const existingRun = runs.find((run) => run.id === runId);
+      const backendRunId = existingRun?.backendRunId;
+      if (backendRunId) {
+        if (!backendOnline || !authUser) {
+          showToast('Reconnect to KEY before cancelling this server run.', 'warning');
+          return;
+        }
+        try {
+          const response = await fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId })
+          });
+          if (!response.ok) {
+            showToast('KEY could not cancel this run. It may already be finished; its server status was left unchanged.', 'warning');
+            return;
+          }
+        } catch {
+          showToast('The backend could not be reached, so the run was not marked cancelled.', 'warning');
+          return;
+        }
+      }
+
       const ctrl = runControllersRef.current.get(runId);
       if (ctrl) {
         ctrl.abort();
         runControllersRef.current.delete(runId);
       }
-
       setRuns((prev) =>
-        prev.map((r) =>
-          r.id === runId
+        prev.map((run) =>
+          run.id === runId
             ? {
-                ...r,
+                ...run,
                 status: 'cancelled',
                 error: 'Orchestration run cancelled by user.',
-                tasks: (r.tasks || []).map((t) =>
-                  t.status === 'running' || t.status === 'pending' ? { ...t, status: 'cancelled' } : t
+                tasks: (run.tasks || []).map((task) =>
+                  task.status === 'running' || task.status === 'pending' ? { ...task, status: 'cancelled' } : task
                 )
               }
-            : r
+            : run
         )
       );
-
-      if (backendOnline && authUser) {
-        fetch(`/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-workspace-id': workspaceId
-          }
-        }).catch(() => {});
-      }
-
       showToast(`Cancelled orchestration run ${runId}.`, 'info');
     },
-    [backendOnline, authUser, workspaceId, showToast]
+    [backendOnline, authUser, workspaceId, runs, showToast]
   );
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
@@ -5278,16 +5211,21 @@ function KEYOSApp() {
         prev.map((r) => {
           if (r.id !== runId) return r;
           const next = typeof updater === 'function' ? updater(r) : { ...r, ...updater };
-          syncRunToBackend(next);
           return next;
         })
       );
     };
 
     try {
+      if (!backendOnline || !authUser || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+        throw new Error('Sign in to a KEY workspace before starting a server-executed run.');
+      }
+      const serverProviders = providers.filter((provider) =>
+        provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
+      );
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = ModelRouter.selectRoute({
-        providers,
+        providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
         routingStrategy
@@ -5365,19 +5303,21 @@ Return ONLY valid JSON matching this schema:
         throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
       }
 
-      const validIds = new Set(plannedTasks.map((t) => t.id));
+      const taskKeyMap = new Map(
+        plannedTasks.map((task, index) => [task.id || `T${index + 1}`, `T${index + 1}`])
+      );
       const hydratedTasks = plannedTasks.map((t, idx) => {
         const matchedAgent =
           agents.find((a) => a.enabled && a.role === t.role) ||
           agents.find((a) => a.enabled && a.role !== 'planner' && a.role !== 'synthesizer') ||
           agents[0];
         return {
-          id: t.id || `T${idx + 1}`,
+          id: `T${idx + 1}`,
           title: t.title || `Sub-task ${idx + 1}`,
           description: t.description || objective,
           complexity: t.complexity || 'medium',
           requiredCapabilities: t.requiredCapabilities || ['reasoning'],
-          dependencies: (t.dependencies || []).filter((d) => validIds.has(d) && d !== t.id),
+          dependencies: [...new Set((t.dependencies || []).map((key) => taskKeyMap.get(key)).filter((key) => key && key !== `T${idx + 1}`))],
           assignedAgentId: matchedAgent.id,
           assignedAgentName: matchedAgent.name,
           status: 'pending',
@@ -5400,238 +5340,283 @@ Return ONLY valid JSON matching this schema:
         detail: hydratedTasks.map((t) => `${t.id}: ${t.title}`).join(' · ')
       });
 
-      const taskStates = hydratedTasks.map((t) => ({ ...t }));
-
-      while (true) {
-        if (runController.signal.aborted) {
-          throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      const routedTasks = hydratedTasks.map((task) => {
+        const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
+        const route = ModelRouter.selectRoute({
+          providers: serverProviders,
+          agent,
+          task,
+          routingStrategy
+        });
+        if (!route?.provider?.serverConnectionId) {
+          throw new Error('Every task needs a connected provider stored in the server-side workspace vault.');
         }
-        const pending = taskStates.filter((t) => t.status === 'pending');
-        const running = taskStates.filter((t) => t.status === 'running');
-        if (pending.length === 0 && running.length === 0) break;
+        task.providerId = route.provider.id;
+        task.modelId = route.model.id;
+        return task;
+      });
 
-        const readyBatch = pending
-          .filter((t) =>
-            (t.dependencies || []).every((depId) => {
-              const dep = taskStates.find((x) => x.id === depId);
-              return dep && dep.status === 'completed';
-            })
-          )
-          .slice(0, Math.max(1, maxConcurrency));
+      const synthAgent = agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
+      const synthRoute = ModelRouter.selectRoute({
+        providers: serverProviders,
+        agent: synthAgent,
+        task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
+        routingStrategy
+      });
+      if (!synthRoute?.provider?.serverConnectionId) {
+        throw new Error('A connected server-vault provider is required for final synthesis.');
+      }
 
-        if (readyBatch.length === 0) {
-          for (const p of pending) {
-            p.status = 'blocked';
+      const memoryContext = projectMemories.slice(0, 8).map((memory) => ({
+        category: memory.category,
+        title: String(memory.title || '').slice(0, 160),
+        summary: String(memory.summary || '').slice(0, 1400)
+      }));
+      const attachmentContext = (attachments || []).slice(0, 5).map((attachment) => ({
+        name: String(attachment.name || 'Attachment').slice(0, 160),
+        content: String(attachment.content || '').slice(0, 3000)
+      }));
+      const projectContext = activeProject ? {
+        name: String(activeProject.name || '').slice(0, 160),
+        description: String(activeProject.description || '').slice(0, 3000)
+      } : null;
+
+      const backendTasks = routedTasks.map((task) => {
+        const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
+        return {
+          key: task.id,
+          title: String(task.title || 'Untitled task').slice(0, 200),
+          instructions: String(task.description || objective).slice(0, 50000),
+          providerConnectionId: serverProviders.find((provider) => provider.id === task.providerId)?.serverConnectionId,
+          modelId: task.modelId,
+          dependsOn: task.dependencies || [],
+          input: {
+            modelId: task.modelId,
+            requiredCapabilities: task.requiredCapabilities || [],
+            complexity: task.complexity || 'medium',
+            agentRole: agent?.role || 'worker',
+            project: projectContext,
+            memories: memoryContext,
+            attachments: attachmentContext
           }
-          updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-          break;
+        };
+      });
+
+      backendTasks.push({
+        key: 'final_synthesis',
+        title: 'Final synthesis',
+        instructions: [
+          'Synthesize the completed specialist outputs into one clear, accurate final deliverable for the original objective.',
+          'Preserve important implementation details and distinguish confirmed results from assumptions.',
+          buildRequested ? 'If the objective asks for a build, preserve the complete runnable HTML/CSS/JS artifact in a fenced code block.' : ''
+        ].filter(Boolean).join(' '),
+        providerConnectionId: synthRoute.provider.serverConnectionId,
+        modelId: synthRoute.model.id,
+        dependsOn: routedTasks.map((task) => task.id),
+        input: {
+          modelId: synthRoute.model.id,
+          objective,
+          buildRequested,
+          outputFormat: 'markdown'
         }
+      });
 
-        await Promise.all(
-          readyBatch.map(async (task) => {
-            task.status = 'running';
-            const agent = agents.find((a) => a.id === task.assignedAgentId) || agents[0];
-            const route = ModelRouter.selectRoute({
-              providers,
-              agent,
-              task,
-              routingStrategy
-            });
+      const createResponse = await fetch('/api/v1/runs', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `key-${runId}`
+        },
+        body: JSON.stringify({
+          workspaceId,
+          projectId: null,
+          objective,
+          idempotencyKey: `key-${runId}`,
+          concurrency: maxConcurrency,
+          tasks: backendTasks
+        })
+      });
+      const created = await readProviderApiResponse(createResponse);
+      const backendRunId = created.run.id;
+      updateRun({ backendRunId, status: created.run.status });
+      if (runController.signal.aborted) {
+        fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/cancel`, {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId })
+        }).catch(() => {});
+        throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      }
+      const taskTemplates = new Map([
+        ...routedTasks.map((task) => [task.id, task]),
+        ['final_synthesis', {
+          id: 'final_synthesis',
+          title: 'Final synthesis',
+          role: 'synthesizer',
+          assignedAgentName: synthAgent?.name || 'Synthesizer',
+          providerId: synthRoute.provider.id,
+          modelId: synthRoute.model.id,
+          requiredCapabilities: ['synthesis', 'summarization'],
+          dependencies: routedTasks.map((task) => task.id),
+          verified: false,
+          verificationNote: 'Independent verification has not run.'
+        }]
+      ]);
 
-            if (!route) {
-              task.status = 'failed';
-              task.output = 'No eligible model available for task routing.';
-              updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-              return;
-            }
+      const mapBackendTask = (row) => {
+        const template = taskTemplates.get(row.task_key) || {};
+        const result = row.result && typeof row.result === 'object' ? row.result : {};
+        const provider = serverProviders.find((item) => item.serverConnectionId === row.assigned_provider_connection_id);
+        const model = provider?.models?.find((item) => item.id === template.modelId);
+        const inputTokens = Number(result.inputTokens) || 0;
+        const outputTokens = Number(result.outputTokens) || 0;
+        const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
+          ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
+          : 0;
+        return {
+          ...template,
+          id: row.task_key,
+          backendTaskId: row.id,
+          title: row.title,
+          status: row.status === 'ready' ? 'pending' : row.status,
+          output: result.text || result.output || result.error?.message || '',
+          inputTokens,
+          outputTokens,
+          latencyMs: Number(result.latencyMs) || null,
+          estimatedCost,
+          retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
+          verified: false,
+          verificationNote: 'Independent verification has not run.'
+        };
+      };
 
-            task.providerId = route.provider.id;
-            task.modelId = route.model.id;
-            updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-
-            const contextBlock = SharedContextEngine.assembleTaskContext({
-              project: activeProject,
-              task,
-              completedTasks: taskStates.filter((t) => t.status === 'completed'),
-              projectMemories,
-              attachments
-            });
-
-            const fullTaskPrompt = `Assigned Task: ${task.title}
-${task.description}
-
-Shared Project & Upstream Context:
-${contextBlock}
-
-Deliver a thorough, concrete, high-signal output for this task.`;
-
-            try {
-              const res = await ProviderAdapter.generateCompletion({
-                provider: route.provider,
-                model: route.model,
-                systemPrompt: agent.systemPrompt,
-                userPrompt: fullTaskPrompt,
-                signal: runController.signal
-              });
-
-              task.status = 'completed';
-              task.output = res.text;
-              task.latencyMs = res.latencyMs;
-              task.inputTokens = res.inputTokens;
-              task.outputTokens = res.outputTokens;
-              task.estimatedCost = res.estimatedCost;
-              task.verified = res.text.trim().length > 40;
-              task.verificationNote = task.verified
-                ? `Output validated (${res.outputTokens} tokens, ${res.latencyMs}ms via ${route.provider.name})`
-                : 'Output shorter than expected threshold.';
-
-              emitEvent({
-                projectId: activeProjectId,
-                type: 'task_completed',
-                title: `[${task.id}] ${task.title} completed`,
-                detail: `${agent.name} via ${route.model.id} (${res.latencyMs}ms)`
-              });
-            } catch (err) {
-              if (runController.signal.aborted || err.name === 'AbortError') {
-                task.status = 'cancelled';
-                updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-                return;
-              }
-
-              const fallbackRoute = ModelRouter.selectRoute({
-                providers,
-                agent: { ...agent, preferredModelId: 'auto' },
-                task,
-                routingStrategy,
-                excludeProviderIds: [route.provider.id]
-              });
-
-              if (fallbackRoute) {
-                try {
-                  task.retries = 1;
-                  task.providerId = fallbackRoute.provider.id;
-                  task.modelId = fallbackRoute.model.id;
-                  const fbRes = await ProviderAdapter.generateCompletion({
-                    provider: fallbackRoute.provider,
-                    model: fallbackRoute.model,
-                    systemPrompt: agent.systemPrompt,
-                    userPrompt: fullTaskPrompt,
-                    signal: runController.signal
-                  });
-                  task.status = 'completed';
-                  task.output = fbRes.text;
-                  task.latencyMs = fbRes.latencyMs;
-                  task.inputTokens = fbRes.inputTokens;
-                  task.outputTokens = fbRes.outputTokens;
-                  task.estimatedCost = fbRes.estimatedCost;
-                  task.verified = fbRes.text.trim().length > 40;
-                  task.verificationNote = `Recovered via failover to ${fallbackRoute.provider.name} (${fbRes.latencyMs}ms)`;
-                  emitEvent({
-                    projectId: activeProjectId,
-                    type: 'task_recovered',
-                    title: `[${task.id}] Recovered via provider failover`,
-                    detail: `Failed over to ${fallbackRoute.provider.name} (${fallbackRoute.model.id})`
-                  });
-                  updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-                  return;
-                } catch {
-                  // Fall through
-                }
-              }
-
-              task.status = 'failed';
-              task.output = err.message;
-              emitEvent({
-                projectId: activeProjectId,
-                type: 'task_failed',
-                title: `[${task.id}] ${task.title} failed`,
-                detail: err.message
-              });
-            }
-
-            updateRun({ tasks: taskStates.map((t) => ({ ...t })) });
-          })
+      const refreshBackendRun = async () => {
+        const response = await fetch(
+          `/api/v1/runs/${encodeURIComponent(backendRunId)}?workspaceId=${encodeURIComponent(workspaceId)}`,
+          { credentials: 'include', signal: runController.signal }
         );
+        const snapshot = await readProviderApiResponse(response);
+        const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
+        const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
+        const finalOutput = synthesis?.output || '';
+        const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
+        const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
+        const totalCost = mappedTasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+        updateRun({
+          backendRunId,
+          status: snapshot.run.status,
+          tasks: mappedTasks,
+          finalOutput,
+          inputTokens,
+          outputTokens,
+          totalTokens: inputTokens + outputTokens,
+          totalCost,
+          backendResult: snapshot.run.result || null
+        });
+        return { status: snapshot.run.status, tasks: mappedTasks, finalOutput, result: snapshot.run.result || null };
+      };
+
+      updateRun({
+        backendRunId,
+        status: created.run.status,
+        tasks: (created.tasks || []).map(mapBackendTask)
+      });
+      emitEvent({
+        projectId: activeProjectId,
+        type: 'backend_run_queued',
+        title: 'Run accepted by KEY execution service',
+        detail: `${backendTasks.length} tasks persisted for background execution.`
+      });
+
+      let latestSnapshot;
+      try {
+        latestSnapshot = await refreshBackendRun();
+      } catch {
+        latestSnapshot = { status: created.run.status, tasks: [], finalOutput: '', result: null };
+      }
+      if (latestSnapshot.status !== 'completed' && latestSnapshot.status !== 'failed' && latestSnapshot.status !== 'cancelled') {
+        await new Promise((resolve, reject) => {
+          let finished = false;
+          let checking = false;
+          let stream = null;
+          let pollTimer = null;
+          const finish = (error) => {
+            if (finished) return;
+            finished = true;
+            stream?.close();
+            if (pollTimer) clearInterval(pollTimer);
+            runController.signal.removeEventListener('abort', onAbort);
+            if (error) reject(error);
+            else resolve();
+          };
+          const onAbort = () => finish(Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' }));
+          const checkStatus = async () => {
+            if (finished || checking) return;
+            checking = true;
+            try {
+              latestSnapshot = await refreshBackendRun();
+              if (['completed', 'failed', 'cancelled'].includes(latestSnapshot.status)) finish();
+            } catch (error) {
+              if (runController.signal.aborted || error.name === 'AbortError') finish(error);
+            } finally {
+              checking = false;
+            }
+          };
+          runController.signal.addEventListener('abort', onAbort, { once: true });
+          if (typeof EventSource !== 'undefined') {
+            stream = new EventSource(
+              `/api/v1/runs/${encodeURIComponent(backendRunId)}/events?workspaceId=${encodeURIComponent(workspaceId)}`,
+              { withCredentials: true }
+            );
+            stream.addEventListener('run_event', (message) => {
+              try {
+                const event = JSON.parse(message.data);
+                emitEvent({
+                  projectId: activeProjectId,
+                  type: event.type,
+                  title: event.message || event.type,
+                  detail: event.payload?.taskKey || ''
+                });
+              } catch {
+                // Ignore malformed event payloads; the snapshot remains authoritative.
+              }
+              void checkStatus();
+            });
+            stream.onerror = () => void checkStatus();
+          }
+          pollTimer = setInterval(() => void checkStatus(), 2500);
+          void checkStatus();
+        });
       }
 
       if (runController.signal.aborted) {
         throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
       }
-
-      const completedTasks = taskStates.filter((t) => t.status === 'completed');
-      const failedTasks = taskStates.filter((t) => t.status !== 'completed');
-
-      if (completedTasks.length === 0) {
-        throw new Error('All scheduled tasks failed to execute. Check provider credentials and network connectivity.');
+      if (latestSnapshot.status === 'failed') {
+        throw new Error(latestSnapshot.result?.error?.message || 'A task failed and the backend stopped the run.');
       }
-
-      const synthAgent = agents.find((a) => a.role === 'synthesizer' && a.enabled) || agents[0];
-      const synthRoute =
-        ModelRouter.selectRoute({
-          providers,
-          agent: synthAgent,
-          task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
-          routingStrategy
-        }) || plannerRoute;
-
-      const synthPrompt = `Synthesize the verified outputs from the specialist agents below into one unified, clear, production-grade final deliverable for the user's objective.
-
-Original Objective:
-"${objective}"
-
-Completed Agent Outputs:
-${completedTasks.map((t) => `[${t.id}] ${t.title} (${t.assignedAgentName}):\n${t.output}`).join('\n\n')}
-${
-  buildRequested
-    ? '\nCRITICAL REQUIREMENT: Preserve the complete, self-contained runnable ```html ... ``` code block in full without truncation so KEY OS can render the live interactive application in the My Builds preview sandbox.'
-    : ''
-}
-${
-  failedTasks.length > 0
-    ? `\nNote: The following tasks did not complete and should be transparently noted as limitations:\n${failedTasks
-        .map((f) => `- [${f.id}] ${f.title}: ${f.output}`)
-        .join('\n')}`
-    : ''
-}`;
-
-      const synthRes = await ProviderAdapter.generateCompletion({
-        provider: synthRoute.provider,
-        model: synthRoute.model,
-        systemPrompt: synthAgent.systemPrompt,
-        userPrompt: synthPrompt,
-        signal: runController.signal
-      });
+      if (latestSnapshot.status === 'cancelled') {
+        throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
+      }
+      if (latestSnapshot.status !== 'completed') {
+        throw new Error('The backend did not return a completed run state.');
+      }
+      if (!latestSnapshot.finalOutput) {
+        throw new Error('All tasks completed, but the final synthesis task returned no output.');
+      }
 
       const extractedBuild = extractRunnableBuildArtifact({
         objective,
         runId,
         projectId: activeProjectId,
-        markdownText: synthRes.text,
-        taskOutputs: completedTasks.map((t) => t.output)
+        markdownText: latestSnapshot.finalOutput,
+        taskOutputs: latestSnapshot.tasks.filter((task) => task.id !== 'final_synthesis').map((task) => task.output)
       });
-
       if (extractedBuild) {
         setBuilds((prev) => [extractedBuild, ...prev]);
         setSelectedBuildId(extractedBuild.id);
         showToast(`Build "${extractedBuild.title}" published to My Builds.`, 'success');
       }
-
-      const totalInput =
-        taskStates.reduce((acc, t) => acc + (t.inputTokens || 0), 0) + (synthRes.inputTokens || 0);
-      const totalOutput =
-        taskStates.reduce((acc, t) => acc + (t.outputTokens || 0), 0) + (synthRes.outputTokens || 0);
-      const totalCost =
-        taskStates.reduce((acc, t) => acc + (t.estimatedCost || 0), 0) + (synthRes.estimatedCost || 0);
-
-      updateRun({
-        status: 'completed',
-        tasks: taskStates,
-        finalOutput: synthRes.text,
-        inputTokens: totalInput,
-        outputTokens: totalOutput,
-        totalTokens: totalInput + totalOutput,
-        totalCost
-      });
 
       setMemories((prev) => [
         {
@@ -5639,8 +5624,8 @@ ${
           projectId: activeProjectId,
           category: 'discovery',
           title: `Run ${runId}: ${objective.slice(0, 64)}`,
-          summary: synthRes.text.replace(/[#*`]/g, '').slice(0, 260) + '...',
-          source: `Supervisor Synthesis (${runId})`,
+          summary: latestSnapshot.finalOutput.replace(/[#*`]/g, '').slice(0, 260) + '...',
+          source: `KEY Supervisor Synthesis (${backendRunId})`,
           createdAt: new Date().toISOString()
         },
         ...prev
@@ -5649,8 +5634,8 @@ ${
       emitEvent({
         projectId: activeProjectId,
         type: 'run_completed',
-        title: `Orchestration run completed (${runId})`,
-        detail: `${completedTasks.length}/${taskStates.length} tasks verified · ${(totalInput + totalOutput).toLocaleString()} tokens`
+        title: `Orchestration run completed (${backendRunId})`,
+        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
       });
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
