@@ -21,10 +21,11 @@ Unknown API routes return structured `501 NOT_IMPLEMENTED`. The server must neve
 ## Security findings
 1. The UI stores workspace, project, session, provider, run, and memory-related state in browser local storage. Browser storage is user-controlled and exposed to same-origin script execution; it is not a secure multi-user database.
 2. The UI AES-GCM vault persists encryption key material in local storage. Keeping the decryption key beside ciphertext weakens protection substantially. Replace with a server-side encrypted secret vault or carefully designed user-held key model.
-3. Provider credentials must never appear in logs, analytics, URLs, error messages, or client-readable server responses.
-4. Every project, run, memory, provider, and billing resource needs server-side tenant/workspace authorization.
-5. Billing, exports, account deletion, invitations, and credential changes need authorization, audit trails, idempotency where appropriate, and abuse protection.
-6. Age/consent requirements must be defined for target markets and enforced server-side where applicable; frontend-only gates are not access control.
+3. The UI sends decrypted BYOK credentials in the `x-byok-key` HTTP header to key-validation and chat-proxy endpoints. The API must require HTTPS outside local development, redact this header from all logs/traces/errors, avoid persisting it, and never return it to clients.
+4. Provider credentials must never appear in logs, analytics, URLs, error messages, or client-readable server responses.
+5. Every project, run, memory, provider, and billing resource needs server-side tenant/workspace authorization.
+6. Billing, exports, account deletion, invitations, and credential changes need authorization, audit trails, idempotency where appropriate, and abuse protection.
+7. Age/consent requirements must be defined for target markets and enforced server-side where applicable; frontend-only gates are not access control.
 
 ## Next engineering sequence
 1. Reproducible frontend builds and responsive UI checks.
