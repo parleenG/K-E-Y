@@ -36,7 +36,7 @@ function csvCell(value) {
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   let text = String(value);
-  if (/^[\s]*[=+@\-]/.test(text)) text = "'" + text;
+  if (/^\s*[-=+@]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
