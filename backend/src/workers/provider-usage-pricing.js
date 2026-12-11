@@ -14,6 +14,10 @@ export function calculatePricedUsage(usage, rates) {
   const cacheCreate=usage.cacheCreationInputTokens;
   const reasoning=usage.reasoningOutputTokens;
   const reasoningIncluded=rates.reasoning_output_included_in_output===true;
+  const cachedMustBeZero=rates.cached_input_must_be_zero===true;
+  if (cachedMustBeZero && (!validCount(cached) || cached !== 0)) {
+    return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'UNSUPPORTED_USAGE_CATEGORY'};
+  }
   if (reasoningIncluded && reasoning !== null && reasoning !== undefined && !validCount(reasoning)) {
     return {status:'unavailable',estimatedCost:null,snapshot:null};
   }
@@ -54,7 +58,8 @@ export function calculatePricedUsage(usage, rates) {
     cachedInputUsdPerMillion:rates.cached_input_usd_per_million===null?null:String(rates.cached_input_usd_per_million),
     cacheCreationUsdPerMillion:rates.cache_creation_usd_per_million===null?null:String(rates.cache_creation_usd_per_million),
     reasoningOutputUsdPerMillion:rates.reasoning_output_usd_per_million===null?null:String(rates.reasoning_output_usd_per_million),
-    reasoningOutputIncludedInOutput:reasoningIncluded
+    reasoningOutputIncludedInOutput:reasoningIncluded,
+    cachedInputMustBeZero:cachedMustBeZero
   },componentsUsd:components}};
 }
 
@@ -62,7 +67,7 @@ export async function priceProviderUsageAttempt(db,{provider,modelId,startedAt,u
   const result=await db.query(
     `SELECT id,currency,input_usd_per_million,output_usd_per_million,
       cached_input_usd_per_million,cache_creation_usd_per_million,reasoning_output_usd_per_million,
-      reasoning_output_included_in_output,input_tokens_min,input_tokens_max,
+      reasoning_output_included_in_output,cached_input_must_be_zero,input_tokens_min,input_tokens_max,
       effective_from,effective_to,source_url,source_note,verified_at,catalogue_version
      FROM provider_model_pricing
      WHERE provider=$1 AND model_id=$2
