@@ -1871,7 +1871,7 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
   );
 }
 
-function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) {
+function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, providers, showToast }) {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
@@ -1879,21 +1879,16 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
   const handleCreateAgent = (e) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    setAgents((prev) => [
-      ...prev,
-      {
-        id: `agent-${Date.now()}`,
-        name: newName.trim(),
-        role: newRole.trim() || 'specialist',
-        runtimeType: 'native',
-        description: 'Custom user-configured specialist agent.',
-        capabilities: ['reasoning', 'analysis', 'coding'],
-        preferredProviderId: 'auto',
-        preferredModelId: 'auto',
-        enabled: true,
-        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized KEY OS agent.`
-      }
-    ]);
+    onCreateAgent({
+      name: newName.trim(),
+      role: newRole.trim() || 'specialist',
+      description: 'Custom user-configured specialist agent.',
+      capabilities: ['reasoning', 'analysis', 'coding'],
+      preferredProviderId: 'auto',
+      preferredModelId: 'auto',
+      enabled: true,
+      systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized KEY OS agent.`
+    });
     setNewName('');
     setNewPrompt('');
     showToast('Added specialist agent to workforce.', 'success');
@@ -1926,11 +1921,7 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  setAgents((prev) =>
-                    prev.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a))
-                  )
-                }
+                onClick={() => onUpdateAgent(agent.id, { enabled: !agent.enabled })}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
                   agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
                 }`}
@@ -1950,22 +1941,10 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === 'auto') {
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' }
-                          : a
-                      )
-                    );
+                    onUpdateAgent(agent.id, { preferredProviderId: 'auto', preferredModelId: 'auto' });
                   } else {
                     const [pId, mId] = val.split('::');
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: pId, preferredModelId: mId }
-                          : a
-                      )
-                    );
+                    onUpdateAgent(agent.id, { preferredProviderId: pId, preferredModelId: mId });
                   }
                 }}
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
@@ -5456,6 +5435,93 @@ function KEYOSApp() {
     [backendOnline, authUser, workspaceId, runs, showToast]
   );
 
+  const handleCreateProject = async (project) => {
+    if (backendOnline && authUser?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+      try {
+        const response = await fetch('/api/v1/projects', {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId, name: project.name, description: project.description || '' })
+        });
+        const data = await readProviderApiResponse(response);
+        setProjects((previous) => [data.project, ...previous]);
+        setActiveProjectId(data.project.id);
+        showToast(`Created project "${data.project.name}".`, 'success');
+        return;
+      } catch (error) {
+        showToast(error.message || 'Project could not be saved to the workspace.', 'error');
+        return;
+      }
+    }
+    setProjects((previous) => [project, ...previous]);
+    setActiveProjectId(project.id);
+    showToast(`Created project "${project.name}". It is stored on this device until you sign in.`, 'info');
+  };
+
+  const handleCreateAgent = async (agent) => {
+    if (backendOnline && authUser?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+      try {
+        const response = await fetch('/api/v1/agents', {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId, name: agent.name, role: agent.role, capabilities: agent.capabilities,
+            modelId: agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+            configuration: {
+              description: agent.description, systemPrompt: agent.systemPrompt,
+              preferredProviderId: agent.preferredProviderId, preferredModelId: agent.preferredModelId,
+              enabled: agent.enabled !== false
+            }
+          })
+        });
+        const data = await readProviderApiResponse(response);
+        const saved = data.agent;
+        setAgents((previous) => [...previous, {
+          id: saved.id, name: saved.name, role: saved.role, runtimeType: 'native',
+          description: saved.description || '', capabilities: saved.capabilities || [],
+          preferredProviderId: saved.preferredProviderId || 'auto',
+          preferredModelId: saved.preferredModelId || 'auto',
+          enabled: saved.enabled !== false, systemPrompt: saved.systemPrompt || ''
+        }]);
+        showToast('Specialist agent saved to your workspace.', 'success');
+        return;
+      } catch (error) {
+        showToast(error.message || 'Agent could not be saved to the workspace.', 'error');
+        return;
+      }
+    }
+    setAgents((previous) => [...previous, { ...agent, id: 'agent-' + Date.now() }]);
+    showToast('Specialist added on this device. Sign in to sync it across devices.', 'info');
+  };
+
+  const handleUpdateAgent = async (agentId, patch) => {
+    const current = agents.find((agent) => agent.id === agentId);
+    if (!current) return;
+    const next = { ...current, ...patch };
+    setAgents((previous) => previous.map((agent) => agent.id === agentId ? next : agent));
+    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(agentId)) return;
+    try {
+      const providerConnectionId = next.preferredProviderId === 'auto'
+        ? null
+        : providers.find((provider) => provider.id === next.preferredProviderId)?.serverConnectionId || null;
+      const response = await fetch('/api/v1/agents/' + encodeURIComponent(agentId), {
+        method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId, name: next.name, role: next.role, capabilities: next.capabilities,
+          modelId: next.preferredModelId !== 'auto' ? next.preferredModelId : null,
+          providerConnectionId,
+          configuration: {
+            description: next.description, systemPrompt: next.systemPrompt,
+            preferredProviderId: next.preferredProviderId, preferredModelId: next.preferredModelId,
+            enabled: next.enabled !== false
+          }
+        })
+      });
+      await readProviderApiResponse(response);
+    } catch (error) {
+      setAgents((previous) => previous.map((agent) => agent.id === agentId ? current : agent));
+      showToast(error.message || 'Agent update could not be saved.', 'error');
+    }
+  };
+
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
   const projectRuns = useMemo(
     () => runs.filter((r) => r.projectId === activeProjectId),
@@ -6617,7 +6683,8 @@ Return ONLY valid JSON matching this schema:
               {activeTab === 'agents' && (
                 <AgentsManagementWorkspace
                   agents={agents}
-                  setAgents={setAgents}
+                  onCreateAgent={handleCreateAgent}
+                  onUpdateAgent={handleUpdateAgent}
                   providers={providers}
                   showToast={showToast}
                 />
@@ -6689,11 +6756,7 @@ Return ONLY valid JSON matching this schema:
                     setActiveProjectId(id);
                     setActiveTab('orchestrator');
                   }}
-                  onCreateProject={(proj) => {
-                    setProjects((prev) => [proj, ...prev]);
-                    setActiveProjectId(proj.id);
-                    showToast(`Created project "${proj.name}".`, 'success');
-                  }}
+                  onCreateProject={handleCreateProject}
                 />
               )}
 
