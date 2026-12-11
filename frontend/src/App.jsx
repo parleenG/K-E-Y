@@ -3,6 +3,7 @@ import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-arti
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
+import { buildProviderTelemetry, selectProviderRoute } from './lib/provider-routing.js';
 import {
   Command,
   Folder,
@@ -1017,70 +1018,7 @@ const ProviderAdapter = {
   }
 };
 
-const ModelRouter = {
-  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
-    const eligibleProviders = providers.filter(
-      (p) =>
-        p.enabled &&
-        !excludeProviderIds.includes(p.id) &&
-        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
-        (p.models || []).some((m) => m.enabled !== false)
-    );
-
-    if (eligibleProviders.length === 0) return null;
-
-    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
-      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
-      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
-      if (prefProv && prefModel) {
-        return {
-          provider: prefProv,
-          model: prefModel,
-          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
-        };
-      }
-    }
-
-    const candidates = [];
-    for (const prov of eligibleProviders) {
-      for (const model of prov.models || []) {
-        if (model.enabled === false) continue;
-        let score = 50;
-
-        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
-        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
-        score += matchedCaps * 12;
-
-        if (prov.status === 'tested') score += 15;
-
-        if (routingStrategy === 'cost') {
-          if (model.tier === 'fast') score += 30;
-          if (model.tier === 'balanced') score += 18;
-          if (model.inputCostPer1M === 0) score += 25;
-        } else if (routingStrategy === 'quality') {
-          if (model.tier === 'frontier') score += 35;
-          if (model.tier === 'balanced') score += 15;
-        } else {
-          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
-          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
-          else if (model.tier === 'balanced') score += 24;
-        }
-
-        candidates.push({ provider: prov, model, score });
-      }
-    }
-
-    candidates.sort((a, b) => b.score - a.score);
-    const best = candidates[0];
-    if (!best) return null;
-
-    return {
-      provider: best.provider,
-      model: best.model,
-      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
-    };
-  }
-};
+// Provider routing is isolated in a pure, tested policy module.
 
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
@@ -5270,6 +5208,7 @@ function KEYOSApp() {
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
         output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
         modelId,
@@ -5657,11 +5596,12 @@ function KEYOSApp() {
       const serverProviders = providers.filter((provider) =>
         provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
       );
+      const providerTelemetry = buildProviderTelemetry(runs);
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
       const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
       updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
-      const plannerRoute = directResponse ? null : ModelRouter.selectRoute({
+      const plannerRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
@@ -5678,7 +5618,7 @@ function KEYOSApp() {
         ...provider,
         models: (provider.models || []).filter((model) => model.tier === 'fast' && model.enabled !== false)
       })).filter((provider) => provider.models.length > 0);
-      const directRoute = directResponse ? ModelRouter.selectRoute({
+      const directRoute = directResponse ? selectProviderRoute({ providerTelemetry,
         providers: fastProviders.length ? fastProviders : serverProviders,
         agent: null,
         task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
@@ -5832,7 +5772,7 @@ Return ONLY valid JSON matching this schema:
 
       const routedTasks = hydratedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
-        const route = directResponse ? directRoute : ModelRouter.selectRoute({
+        const route = directResponse ? directRoute : selectProviderRoute({ providerTelemetry,
           providers: serverProviders,
           agent,
           task,
@@ -5847,7 +5787,7 @@ Return ONLY valid JSON matching this schema:
       });
 
       const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = directResponse ? null : ModelRouter.selectRoute({
+      const synthRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
@@ -5868,7 +5808,7 @@ Return ONLY valid JSON matching this schema:
           !(provider.id === synthRoute.provider.id && model.id === synthRoute.model.id)
         )
       })).filter((provider) => provider.models.length > 0);
-      const verifierRoute = directResponse ? null : ModelRouter.selectRoute({
+      const verifierRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: verifierProviders,
         agent: verifierAgent,
         task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
@@ -6070,9 +6010,7 @@ Return ONLY valid JSON matching this schema:
         const model = provider?.models?.find((item) => item.id === template.modelId);
         const inputTokens = Number(result.inputTokens) || 0;
         const outputTokens = Number(result.outputTokens) || 0;
-        const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-          ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-          : 0;
+        const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
         return {
           ...template,
           id: row.task_key,
@@ -6080,6 +6018,7 @@ Return ONLY valid JSON matching this schema:
           title: row.title,
           status: row.status === 'ready' ? 'pending' : row.status,
           output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
           inputTokens,
           outputTokens,
           latencyMs: Number(result.latencyMs) || null,
