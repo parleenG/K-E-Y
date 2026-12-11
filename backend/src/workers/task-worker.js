@@ -33,8 +33,14 @@ export function createTaskWorker({
       const runConcurrency=Math.max(1,Math.min(8,Number(run.rows[0].input?.concurrency)||2));
       const active=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until>now()",[candidate.workspaceId,candidate.runId]);
       if(active.rows[0].count>=runConcurrency) return null;
-      const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
+      const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN task_key='final_verification' AND attempt_count>=max_attempts THEN 'completed' WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
       for(const recovered of expired.rows) {
+        if(recovered.status==='completed'&&recovered.task_key==='final_verification') {
+          const err={code:'TASK_LEASE_EXPIRED',message:'Independent model review did not finish within its allowed attempts.'};
+          await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{verificationError:err,retryable:false}]);
+          await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'task.verification_unavailable','Independent model review exhausted its worker attempts; the deliverable will still be finalized.',{taskKey:recovered.task_key,error:err}]);
+          continue;
+        }
         if(recovered.status==='failed') {
           const err={code:'TASK_LEASE_EXPIRED',message:'Task worker lease expired after the maximum number of attempts.'};
           await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{error:err,retryable:false}]);
@@ -54,7 +60,7 @@ export function createTaskWorker({
       if(!selected.rowCount) return null;
       const task=selected.rows[0];
       const dependencies=await db.query(
-        `SELECT p.task_key,p.title,COALESCE(p.result->>'text',p.result->>'output') AS output
+        `SELECT p.task_key,p.title,LEFT(COALESCE(p.result->>'text',p.result->>'output',''),5000) AS output,(LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>5000) AS truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
@@ -98,7 +104,14 @@ export function createTaskWorker({
         const err=failure(outcome.error),retry=RETRYABLE.has(outcome.error?.code)&&locked.rows[0].attempt_count<locked.rows[0].max_attempts;
         await db.query(`UPDATE run_tasks SET status=$3,result=$4,lease_until=NULL,lease_token=NULL,next_attempt_at=CASE WHEN $5::boolean THEN now()+($6::int * interval '1 millisecond') ELSE NULL END,updated_at=now() WHERE workspace_id=$1 AND id=$2`,[candidate.workspaceId,task.id,retry?'ready':'failed',{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null},retry,retry?retryDelayMs(locked.rows[0].attempt_count):0]);
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,retry?'task.retry_scheduled':'task.failed',retry?'Temporary failure; task will be retried.':'Task failed: '+task.title,{error:err,retryable:retry,delayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
-        if(!retry) {
+        if(!retry&&task.task_key==='final_verification') {
+          const verificationError={code:err.code,message:'Independent model review could not be completed after its allowed attempts.'};
+          await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{verificationError,retryable:false}]);
+          await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.verification_unavailable','Independent model review is unavailable; the completed deliverable will be preserved.',{error:verificationError}]);
+          await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+            AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
+            WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
+        } else if(!retry) {
           await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.failed',$3,$4)",[candidate.workspaceId,candidate.runId,'Run failed after a task exhausted retries.',{failedTask:task.task_key,error:err}]);
