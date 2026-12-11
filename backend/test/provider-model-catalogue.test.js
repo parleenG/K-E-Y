@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizeProviderModels, providerModelsUrl } from '../src/providers/model-catalogue.js';
 
 test('DeepSeek discovery uses its documented models endpoint without a legacy /v1 prefix', () => {
-  assert.equal(providerModelsUrl('deepseek', 'https://api.deepseek.com'), 'https://api.deepseek.com/models');
+  assert.equal(providerModelsUrl('deepseek', 'https://api.deepseek.com/v1'), 'https://api.deepseek.com/models');
   const models = normalizeProviderModels('deepseek', {
     data: [{ id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', context_window: 1048576, max_output_tokens: 393216 }]
   });
