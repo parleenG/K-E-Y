@@ -49,3 +49,11 @@ test('build artifacts are created and hydrated with their persisted project asso
   assert.ok(app.includes("projectId: saved.build.projectId || activeProjectId"));
   assert.ok(app.includes("title: extractedBuild.title"));
 });
+
+test('independent review is routed only to an unused provider type',()=>{
+  assert.ok(app.includes('const usedProviderTypes = new Set('));
+  assert.ok(app.includes('const verifierProviders = serverProviders.filter('));
+  assert.ok(app.includes("key: 'final_verification'"));
+  assert.ok(app.includes("providerConnectionId: verificationRoute.provider.serverConnectionId"));
+  assert.ok(app.includes("dependsOn: ['final_synthesis']"));
+});
