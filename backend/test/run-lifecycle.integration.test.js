@@ -43,6 +43,8 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const databaseContext=createDatabaseContext(runtime);
   const app=express();app.use(express.json());
   app.use('/api/v1/runs',createRunRouter({databaseContext}));
+  app.use('/api/v1/run-limit',createRunRouter({databaseContext,maxActiveRuns:1,maxActiveTasks:100}));
+  app.use('/api/v1/task-limit',createRunRouter({databaseContext,maxActiveRuns:10,maxActiveTasks:2}));
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR',message:error.message}}));
   server=app.listen(0,'127.0.0.1');
   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
@@ -72,6 +74,14 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const duplicateBody=await duplicate.json();
   assert.equal(duplicateBody.reused,true);
   assert.equal(duplicateBody.run.id,createdBody.run.id);
+
+  const runLimited=await fetch(base.replace('/runs','/run-limit'),{method:'POST',headers,body:JSON.stringify({...payload,objective:'Run quota check.',tasks:[{key:'one',title:'One'}]})});
+  assert.equal(runLimited.status,429);
+  assert.equal((await runLimited.json()).error.code,'WORKSPACE_ACTIVE_RUN_LIMIT');
+
+  const taskLimited=await fetch(base.replace('/runs','/task-limit'),{method:'POST',headers,body:JSON.stringify({...payload,objective:'Task quota check.',tasks:[{key:'one',title:'One'}]})});
+  assert.equal(taskLimited.status,429);
+  assert.equal((await taskLimited.json()).error.code,'WORKSPACE_ACTIVE_TASK_LIMIT');
 
   const invalidConcurrency=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,objective:'Invalid concurrency.',concurrency:9,tasks:[{key:'one',title:'One'}]})});
   assert.equal(invalidConcurrency.status,400);
