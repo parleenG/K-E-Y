@@ -120,7 +120,7 @@ test('provider executor rejects oversized user-configured agent instructions',as
 
 for (const providerCase of [
   {provider:'xai',baseUrl:'https://api.x.ai/v1',modelId:'grok-2-latest'},
-  {provider:'perplexity',baseUrl:'https://api.perplexity.ai',modelId:'sonar-pro'}
+  {provider:'perplexity',baseUrl:'https://api.perplexity.ai',modelId:'perplexity/kimi-k3'}
 ]) {
   test(`provider executor supports ${providerCase.provider} through its fixed OpenAI-compatible endpoint`,async()=>{
     let request;
@@ -156,7 +156,7 @@ for (const providerCase of [
       userId:'user-1',workspaceId:'workspace-1',
       task:{...task,input:{...task.input,modelId:providerCase.modelId}}
     });
-    assert.equal(request.url,providerCase.baseUrl+'/chat/completions');
+    assert.equal(request.url,providerCase.baseUrl+(providerCase.provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions'));
     assert.equal(request.options.headers.Authorization,'Bearer provider-secret');
     assert.equal(result.provider,providerCase.provider);
     assert.equal(result.providerConnectionId,'provider-1');
