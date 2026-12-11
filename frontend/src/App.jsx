@@ -4,6 +4,7 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
+import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -63,7 +64,8 @@ import {
   Users,
   Mic,
   Volume2,
-  VolumeX
+  VolumeX,
+  CircleHelp
 } from 'lucide-react';
 
 // ============================================================================
@@ -3578,7 +3580,7 @@ function MyBuildsWorkspace({
 // 12. PROVIDERS & MODELS STUDIO
 // ============================================================================
 
-function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
+function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, onOpenGuide, workspaceId, authUser }) {
   useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
@@ -3885,7 +3887,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Your credentials stay in your encrypted K.E.Y. workspace vault.</p>
         </div>
-        <button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Open secure vault</button>
+        <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Open secure vault</button></div>
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -6434,6 +6436,7 @@ Return ONLY valid JSON matching this schema:
       icon: Server,
       count: providers.filter((p) => p.enabled && (p.status === 'connected' || p.status === 'tested')).length
     },
+    { id: 'help', label: 'Help Center', icon: CircleHelp },
     { id: 'memory', label: 'Shared Memory', icon: Database, count: projectMemories.length },
     { id: 'history', label: 'Chat History', icon: History, count: chatSessions.length },
     { id: 'usage', label: 'Usage & Cost', icon: TrendingUp },
@@ -6943,7 +6946,12 @@ Return ONLY valid JSON matching this schema:
                   showToast={showToast}
                   emitEvent={(evt) => emitEvent({ projectId: activeProjectId, ...evt })}
                   onOpenVault={() => setVaultOpen(true)}
+                  onOpenGuide={() => setActiveTab('help')}
                 />
+              )}
+
+              {activeTab === 'help' && (
+                <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
               )}
 
               {activeTab === 'memory' && (
