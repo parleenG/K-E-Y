@@ -163,7 +163,8 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(finalizedReview.rows[0].status,'completed');
     assert.equal(finalizedReview.rows[0].result.verified,false);
     assert.equal(finalizedReview.rows[0].result.verificationStatus,'model_review_unavailable');
-    assert.equal(finalizedReview.rows[0].result.tasks.find((row)=>row.task_key==='final_synthesis').result.text,'The requested deliverable is complete.');
+    const preservedSynthesis=await admin.query('SELECT result FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewSynthesisId]);
+    assert.equal(preservedSynthesis.rows[0].result.text,'The requested deliverable is complete.');
 
     // A stale attempt must not overwrite a result after another worker has taken ownership.
     const fencedTaskId=randomUUID(),replacementToken=randomUUID();
