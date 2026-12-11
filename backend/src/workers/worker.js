@@ -4,6 +4,7 @@ import { createDatabaseContext } from '../db/pool.js';
 import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
+import { createRunVerifier } from './verification.js';
 
 const {Pool}=pg;
 const connectionString=process.env.KEY_WORKER_DATABASE_URL;
@@ -84,6 +85,7 @@ async function releaseCandidate(candidate) {
 const worker=createTaskWorker({
   databaseContext,
   executeTask:createProviderTaskExecutor({databaseContext}),
+  verifyRun:createRunVerifier({databaseContext}),
   findCandidates,
   releaseCandidate,
   pollIntervalMs:Number(process.env.KEY_WORKER_POLL_MS||1000),
