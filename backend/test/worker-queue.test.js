@@ -11,7 +11,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verifiedRunId=randomUUID(),verifiedSynthesisTaskId=randomUUID(),verifiedTaskId=randomUUID(),unavailableRunId=randomUUID(),unavailableSynthesisTaskId=randomUUID(),unavailableTaskId=randomUUID(),expiredVerifierRunId=randomUUID(),expiredSynthesisTaskId=randomUUID(),expiredVerifierTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -163,13 +163,81 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(heartbeatResult.rows[0].status,'completed');
     assert.equal(heartbeatResult.rows[0].lease_token,null);
 
+    // A verifier on a different model can mark the completed synthesis as independently verified.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[verifiedRunId,workspaceId,userId,'Independent verification pass',{concurrency:1}]);
+    await admin.query(
+      "INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,input) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','ready',$4),($5,$2,$3,'final_verification','Independent verification','pending',$6)",
+      [verifiedSynthesisTaskId,workspaceId,verifiedRunId,{modelId:'model-synthesis' },verifiedTaskId,{modelId:'model-review'}]
+    );
+    await admin.query('INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',[workspaceId,verifiedRunId,verifiedTaskId,verifiedSynthesisTaskId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,verifiedRunId,userId]);
+    const verificationWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async({task})=>task.key==='final_synthesis'
+        ?{text:'Completed deliverable.'}
+        :{text:JSON.stringify({
+          verdict:'pass',
+          summary:'The deliverable meets the objective.',
+          checks:[{criterion:'The requested behavior is present.',status:'pass',evidence:'The synthesis contains the requested behavior.'}]
+        })}
+    });
+    assert.equal(await verificationWorker.processCandidate({userId,workspaceId,runId:verifiedRunId}),true);
+    assert.equal(await verificationWorker.processCandidate({userId,workspaceId,runId:verifiedRunId}),true);
+    const verifiedState=await admin.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,verifiedRunId]);
+    assert.equal(verifiedState.rows[0].status,'completed');
+    assert.equal(verifiedState.rows[0].result.verified,true);
+    assert.equal(verifiedState.rows[0].result.verificationStatus,'passed');
+
+    // A provider failure in the verifier must not discard an otherwise completed deliverable.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[unavailableRunId,workspaceId,userId,'Verification unavailable',{concurrency:1}]);
+    await admin.query(
+      "INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,input,result) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','completed',$4,$5),($6,$2,$3,'final_verification','Independent verification','ready',$7,NULL)",
+      [unavailableSynthesisTaskId,workspaceId,unavailableRunId,{modelId:'model-synthesis'},{text:'Completed deliverable.'},unavailableTaskId,{modelId:'model-review'}]
+    );
+    await admin.query('INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',[workspaceId,unavailableRunId,unavailableTaskId,unavailableSynthesisTaskId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,unavailableRunId,userId]);
+    const unavailableWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{const error=new Error('Verifier provider unavailable');error.code='PROVIDER_CONFIGURATION_ERROR';throw error;}
+    });
+    assert.equal(await unavailableWorker.processCandidate({userId,workspaceId,runId:unavailableRunId}),true);
+    const unavailableState=await admin.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,unavailableRunId]);
+    assert.equal(unavailableState.rows[0].status,'completed');
+    assert.equal(unavailableState.rows[0].result.verified,false);
+    assert.equal(unavailableState.rows[0].result.verificationStatus,'unavailable');
+
+    // An exhausted verifier lease also completes the deliverable without falsely verifying it.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'running',$5)",[expiredVerifierRunId,workspaceId,userId,'Verifier lease expired',{concurrency:1}]);
+    await admin.query(
+      "INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,input,result) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','completed',$4,$5),($6,$2,$3,'final_verification','Independent verification','running',$7,NULL)",
+      [expiredSynthesisTaskId,workspaceId,expiredVerifierRunId,{modelId:'model-synthesis'},{text:'Completed deliverable.'},expiredVerifierTaskId,{modelId:'model-review'}]
+    );
+    await admin.query("UPDATE run_tasks SET attempt_count=2,max_attempts=2,lease_until=now()-interval '1 second',lease_token=$3 WHERE workspace_id=$1 AND id=$2",[workspaceId,expiredVerifierTaskId,randomUUID()]);
+    await admin.query('INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',[workspaceId,expiredVerifierRunId,expiredVerifierTaskId,expiredSynthesisTaskId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,expiredVerifierRunId,userId]);
+    const expiredVerifierWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{throw new Error('Expired verifier must not execute again.');}
+    });
+    assert.equal(await expiredVerifierWorker.processCandidate({userId,workspaceId,runId:expiredVerifierRunId}),false);
+    const expiredVerifierState=await admin.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,expiredVerifierRunId]);
+    assert.equal(expiredVerifierState.rows[0].status,'completed');
+    assert.equal(expiredVerifierState.rows[0].result.verified,false);
+    assert.equal(expiredVerifierState.rows[0].result.verificationStatus,'unavailable');
+
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
       {code:'WORKSPACE_ACCESS_DENIED'}
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verifiedRunId,unavailableRunId,expiredVerifierRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
