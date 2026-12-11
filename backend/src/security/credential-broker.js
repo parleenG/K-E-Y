@@ -37,13 +37,20 @@ function ttlSeconds(value = process.env.KEY_CREDENTIAL_SESSION_TTL_SECONDS) {
   return parsed;
 }
 
-export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now = () => Date.now() } = {}) {
+export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now = () => Date.now(), verifyVolatile = false } = {}) {
   if (!client) throw new TypeError('A Redis-compatible volatile client is required.');
   const sessionTtl = ttlSeconds(ttl);
 
+  let readyPromise;
   async function ready() {
-    if (client.isOpen === false && typeof client.connect === 'function') await client.connect();
-    if (typeof client.ping === 'function') await client.ping();
+    if (!readyPromise) {
+      readyPromise = (async () => {
+        if (client.isOpen === false && typeof client.connect === 'function') await client.connect();
+        if (verifyVolatile) await assertVolatileCredentialStore(client);
+        if (typeof client.ping === 'function') await client.ping();
+      })().catch((error) => { readyPromise = undefined; throw error; });
+    }
+    await readyPromise;
   }
 
   async function put(scope, secret) {
@@ -103,7 +110,10 @@ let environmentClient;
 export function getEnvironmentCredentialBroker() {
   if (environmentBroker) return environmentBroker;
   const url = process.env.KEY_CREDENTIAL_REDIS_URL;
-  if (!url) throw new CredentialBrokerConfigurationError('KEY_CREDENTIAL_REDIS_URL is required for shared ephemeral provider sessions.');
+  if (!url) {
+    const unavailable = async () => { throw new CredentialBrokerConfigurationError('KEY_CREDENTIAL_REDIS_URL is required for shared ephemeral provider sessions.'); };
+    return Object.freeze({ put: unavailable, get: unavailable, inspect: unavailable, renew: unavailable, remove: unavailable, ttlSeconds: ttlSeconds() });
+  }
   const parsed = new URL(url);
   const production = process.env.NODE_ENV === 'production';
   if (production && parsed.protocol !== 'rediss:') {
@@ -120,7 +130,7 @@ export function getEnvironmentCredentialBroker() {
   });
 
   const ttl = ttlSeconds();
-  environmentBroker = createCredentialBroker({ client: environmentClient, ttl });
+  environmentBroker = createCredentialBroker({ client: environmentClient, ttl, verifyVolatile: true });
   return environmentBroker;
 }
 
