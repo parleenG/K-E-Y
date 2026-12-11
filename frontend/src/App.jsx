@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import './orchestrator-polish.css';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -1409,9 +1410,9 @@ function OrchestratorWorkspace({
 
   if (orderedRuns.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
+      <div className="key-orchestrator key-orchestrator--empty flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
         <div className="w-full max-w-2xl space-y-6">
-          <div className="text-center space-y-2">
+          <div className="key-orchestrator__intro text-center space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-medium">
               <Sparkles className="w-3.5 h-3.5" />
               <span>{activeProject?.name || 'Core Workspace'} · {eligibleModelCount} Active Models</span>
@@ -1426,7 +1427,7 @@ function OrchestratorWorkspace({
 
           <form
             onSubmit={handleDispatch}
-            className="bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
+            className="key-orchestrator__composer bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
           >
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -1450,6 +1451,7 @@ function OrchestratorWorkspace({
             )}
 
             <textarea
+              aria-label="Describe the objective for KEY"
               rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -1554,7 +1556,7 @@ function OrchestratorWorkspace({
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="key-orchestrator__suggestions flex flex-wrap items-center justify-center gap-2">
             {starterWorkflows.map((sw, i) => (
               <button
                 key={i}
@@ -1572,7 +1574,7 @@ function OrchestratorWorkspace({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0">
+    <div className="key-orchestrator key-orchestrator--active flex-1 flex flex-col min-h-0 min-w-0">
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
         <div className="max-w-3xl mx-auto space-y-6">
           {orderedRuns.map((run) => {
@@ -1738,7 +1740,7 @@ function OrchestratorWorkspace({
       <div className="px-4 sm:px-6 pb-3 pt-1.5 shrink-0">
         <form
           onSubmit={handleDispatch}
-          className="max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
+          className="key-orchestrator__composer key-orchestrator__composer--compact max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
         >
           {routingPopoverOpen && (
             <div className="absolute bottom-full left-2 mb-2 w-64 rounded-xl bg-white border border-slate-200 shadow-lg p-3 space-y-2.5 z-30 text-xs">
@@ -1838,6 +1840,7 @@ function OrchestratorWorkspace({
               <span>Local</span>
             </button>
             <textarea
+              aria-label="Send a follow-up objective"
               rows={1}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
