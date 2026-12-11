@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),independentRunId=randomUUID(),independentTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -127,6 +127,31 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(verifiedStage.result.verification.semanticVerification,'not_performed');
     assert.equal(verifiedStage.result.verification.checks.every(check=>check.passed),true);
 
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[independentRunId,workspaceId,userId,'Independent review lifecycle',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','ready')",[independentTaskId,workspaceId,independentRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,independentRunId,userId]);
+    const independentlyVerifyingWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>({text:'The final deliverable is ready for independent review.'}),
+      verifyRun:async()=>({
+        verified:true,verificationStatus:'independently_verified',
+        checks:[{id:'objective_present',label:'Objective present',passed:true,details:'Objective recorded.'}],
+        semanticReview:{performed:true,independent:true,passed:true,status:'passed'}
+      })
+    });
+    const independentCandidate={userId,workspaceId,runId:independentRunId};
+    assert.equal(await independentlyVerifyingWorker.processCandidate(independentCandidate),true);
+    assert.equal(await independentlyVerifyingWorker.processCandidate(independentCandidate),true);
+    const independentResult=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,independentRunId]);
+      return result.rows[0];
+    });
+    assert.equal(independentResult.status,'completed');
+    assert.equal(independentResult.result.verified,true);
+    assert.equal(independentResult.result.verificationStatus,'independently_verified');
+
     // A stale attempt must not overwrite a result after another worker has taken ownership.
     const fencedTaskId=randomUUID(),replacementToken=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
@@ -200,7 +225,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,independentRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
