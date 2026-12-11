@@ -29,3 +29,28 @@ test('unreported billable categories keep the full estimate unavailable',()=>{
   assert.equal(result.status,'unavailable');
   assert.equal(result.estimatedCost,null);
 });
+
+test('zero usage in an unsupported category does not block an otherwise complete estimate',()=>{
+  const result=calculatePricedUsage({
+    inputTokens:100,outputTokens:50,cachedInputTokens:0,
+    cacheCreationInputTokens:0,reasoningOutputTokens:null
+  },base);
+  assert.equal(result.status,'priced');
+  assert.equal(result.estimatedCost,0.0006);
+  assert.equal(calculatePricedUsage({
+    inputTokens:100,outputTokens:50,cachedInputTokens:1
+  },base).status,'unavailable');
+});
+
+test('provider-reported reasoning tokens already included in output are not double counted',()=>{
+  const result=calculatePricedUsage({
+    inputTokens:100,outputTokens:50,reasoningOutputTokens:10
+  },{
+    ...base,
+    reasoning_output_included_in_output:true
+  });
+  assert.equal(result.status,'priced');
+  assert.equal(result.estimatedCost,0.0006);
+  assert.equal(result.snapshot.rates.reasoningOutputIncludedInOutput,true);
+  assert.equal(result.snapshot.componentsUsd.reasoningOutput,0);
+});
