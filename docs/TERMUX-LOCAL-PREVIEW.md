@@ -92,7 +92,7 @@ The connected Supabase project has the K.E.Y. core schema and the additive My Bu
 npm run db:migrate
 ```
 
-It should report no pending migrations after the branch containing migration 017 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
+It should report no pending migrations after the branch containing migration 018 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
 
 ## 6. Start the integrated application
 
