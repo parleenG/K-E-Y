@@ -1827,6 +1827,16 @@ function OrchestratorWorkspace({
             >
               <Mic className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={toggleLocalRecording}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={localRecording ? 'Stop local Whisper recording' : 'Record follow-up for local Whisper'}
+              aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Local</span>
+            </button>
             <textarea
               rows={1}
               value={prompt}
