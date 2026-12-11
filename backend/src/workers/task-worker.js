@@ -74,13 +74,16 @@ export function createTaskWorker({
         ORDER BY t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[candidate.workspaceId,candidate.runId]);
       if(!selected.rowCount) return null;
       const task=selected.rows[0];
+      const dependencyLimit=task.task_key==='final_verification'?5000:20000;
       const dependencies=await db.query(
-        `SELECT p.task_key,p.title,COALESCE(p.result->>'text',p.result->>'output') AS output
+        `SELECT p.task_key,p.title,
+           LEFT(COALESCE(p.result->>'text',p.result->>'output',''),$4::int) AS output,
+           LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>$4::int AS truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
          ORDER BY p.created_at,p.id`,
-        [candidate.workspaceId,candidate.runId,task.id]
+        [candidate.workspaceId,candidate.runId,task.id,dependencyLimit]
       );
       const leaseToken=randomUUID();
       const updated=await db.query("UPDATE run_tasks SET status='running',attempt_count=attempt_count+1,lease_until=now()+($3::int * interval '1 millisecond'),lease_token=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING attempt_count,max_attempts,lease_token",[candidate.workspaceId,task.id,leaseMs,leaseToken]);
