@@ -19,7 +19,7 @@
     "db:migrate": "npm --workspace backend run db:migrate",
     "start": "npm --workspace backend run start",
     "worker": "npm --workspace backend run worker",
-    "db:setup-roles": "npm --workspace backend run db:setup-roles",
+    "db:setup-roles": "npm --workspace backend run db:setup-roles --",
     "db:smoke": "npm --workspace backend run db:smoke"
   },
   "devDependencies": {
