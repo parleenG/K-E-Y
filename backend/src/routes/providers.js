@@ -11,7 +11,7 @@ const PROVIDERS={
   openai:{name:'OpenAI',baseUrl:'https://api.openai.com/v1'},
   anthropic:{name:'Anthropic',baseUrl:'https://api.anthropic.com/v1'},
   gemini:{name:'Google Gemini',baseUrl:'https://generativelanguage.googleapis.com/v1beta'},
-  deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com'},
+  deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1'},
   groq:{name:'Groq',baseUrl:'https://api.groq.com/openai/v1'},
   mistral:{name:'Mistral',baseUrl:'https://api.mistral.ai/v1'},
   openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'},
