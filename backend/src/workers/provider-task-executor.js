@@ -8,7 +8,9 @@ const PROVIDER_ENDPOINTS = Object.freeze({
   deepseek:'https://api.deepseek.com/v1',
   groq:'https://api.groq.com/openai/v1',
   mistral:'https://api.mistral.ai/v1',
-  openrouter:'https://openrouter.ai/api/v1'
+  openrouter:'https://openrouter.ai/api/v1',
+  xai:'https://api.x.ai/v1',
+  perplexity:'https://api.perplexity.ai'
 });
 const MAX_RESPONSE_BYTES=1024*1024;
 
