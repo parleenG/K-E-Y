@@ -1790,14 +1790,14 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
       {activeRun && (verificationTask || verificationStatus !== 'not_run') && (
         <div className={`rounded-xl border p-3.5 space-y-2 ${verificationTone}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-semibold">Independent verification</div>
+            <div className="text-xs font-semibold">Independent model review</div>
             <span className="text-[10px] font-semibold uppercase tracking-wide">
               {verificationStatus.replaceAll('_', ' ')}
             </span>
           </div>
           <p className="text-xs leading-relaxed">
             {verificationStatus === 'in_progress'
-              ? 'A separate reviewer is checking the synthesized result against the objective and specialist evidence.'
+              ? 'A separate model is reviewing the synthesized result against the objective and specialist evidence.'
               : activeRun.verification?.summary
                 || (verificationStatus === 'limited_independence'
                   ? 'The review passed, but it used the same provider and model as synthesis, so KEY does not mark the run independently verified.'
