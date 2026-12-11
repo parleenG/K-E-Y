@@ -44,14 +44,21 @@ function modelRecord(model, { id, name, contextWindow, maxOutputTokens } = {}) {
 }
 
 function joinEndpoint(baseUrl, path) {
-  return baseUrl.replace(/\\/+$/, '') + path;
+  const normalizedBase = String(baseUrl || '').replace(/\/$/, '');
+  return normalizedBase + path;
 }
 
 export function providerModelsUrl(provider, baseUrl) {
-  if (provider === 'perplexity') return joinEndpoint(baseUrl, '/router/v1/models');
-  if (provider === 'deepseek') return joinEndpoint(baseUrl.replace(/\\/v1$/, ''), '/models');
-  if (provider === 'anthropic') return joinEndpoint(baseUrl, '/models?limit=1000&lifecycle%5B%5D=active');
-  return joinEndpoint(baseUrl, '/models');
+  const normalizedBase = String(baseUrl || '').replace(/\/$/, '');
+  if (provider === 'perplexity') return joinEndpoint(normalizedBase, '/router/v1/models');
+  if (provider === 'deepseek') {
+    const rootBase = normalizedBase.endsWith('/v1')
+      ? normalizedBase.slice(0, -3)
+      : normalizedBase;
+    return joinEndpoint(rootBase, '/models');
+  }
+  if (provider === 'anthropic') return joinEndpoint(normalizedBase, '/models?limit=1000&lifecycle%5B%5D=active');
+  return joinEndpoint(normalizedBase, '/models');
 }
 
 function isAvailableModel(model) {
