@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import { createRedisRateLimiter } from './security/redis-rate-limiter.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createChatSessionRouter } from './routes/chat-sessions.js';
@@ -17,14 +18,19 @@ import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const credentialBroker=getEnvironmentCredentialBroker();
-const rateLimitFactory=(options)=>createRedisRateLimiter({credentialBroker,...options});
+const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
+  ? (options)=>createRedisRateLimiter({credentialBroker,...options})
+  : undefined;
+const globalRateLimiter=rateLimitFactory
+  ? rateLimitFactory({scope:'http-api',windowMs:60000,limit:120,keyGenerator:(req)=>req.ip||'unknown'})
+  : rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false});
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
 app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
-app.use(rateLimitFactory({scope:'http-api',windowMs:60000,limit:120,keyGenerator:(req)=>req.ip||'unknown'}));
+app.use(globalRateLimiter);
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
 app.get('/api/v1/health',async(_req,res)=>{
  let broker='ok';
