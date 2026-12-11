@@ -21,7 +21,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
   const oldEffectiveFrom = '2025-01-01T00:00:00.000Z';
   const oldEffectiveTo = '2026-06-01T00:00:00.000Z';
   const currentEffectiveFrom = '2026-06-01T00:00:00.000Z';
-  const futureEffectiveFrom = new Date(Date.now() + 60_000);
+  const futureEffectiveFrom = new Date(Date.now() + 3_600_000);
   let oldRateId;
   let currentRateId;
 
@@ -46,7 +46,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
       usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000}
     });
     assert.equal(geminiLowTier.status,'priced');
-    assert.equal(geminiLowTier.estimatedCost,0.00026);
+    assert.ok(Math.abs(geminiLowTier.estimatedCost-0.00026)<1e-12);
     assert.deepEqual(geminiLowTier.snapshot.inputTokenRange,{minInclusive:0,maxExclusive:200001});
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputIncludedInOutput,true);
 
@@ -63,10 +63,14 @@ test('versioned pricing selects effective rates and preserves finalized historic
       usage:{inputTokens:1000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:0}
     });
     assert.equal(geminiFlashLite.status,'priced');
-    assert.equal(geminiFlashLite.estimatedCost,0.0005);
+    assert.ok(Math.abs(geminiFlashLite.estimatedCost-0.0005)<1e-12);
+    const geminiCachedInput = await priceProviderUsageAttempt(db, {
+      provider:'gemini',modelId:'gemini-2.5-flash-lite',startedAt:new Date(),
+      usage:{inputTokens:1000,outputTokens:1000,cachedInputTokens:1,cacheCreationInputTokens:null,reasoningOutputTokens:0}
+    });
+    assert.equal(geminiCachedInput.status,'unavailable');
 
-    await db.query('INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4)',
-      [userId,email,'Pricing Integration Test','18-plus-v1']);
+    await db.query(
       'INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4)',
       [userId,email,'Pricing Integration Test','18-plus-v1']
     );
