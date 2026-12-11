@@ -5188,7 +5188,6 @@ function KEYOSApp() {
         const legacyMemories = (Array.isArray(memories) ? memories : []).filter((memory) =>
           memory && typeof memory.id === 'string' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memory.id)
         );
-        const migratedMemories = [];
         for (const memory of legacyMemories.slice(0, 100)) {
           const legacyProject = projects.find((project) => project.id === memory.projectId);
           const targetProject = serverProjects.find((project) => legacyProject && project.name === legacyProject.name) || serverProjects[0];
@@ -5205,7 +5204,6 @@ function KEYOSApp() {
             })
           });
           const data = await readProviderApiResponse(response);
-          migratedMemories.push(data.memory);
           if (!cancelled) {
             setMemories((previous) => [data.memory, ...previous.filter((item) => item.id !== memory.id)]);
           }
