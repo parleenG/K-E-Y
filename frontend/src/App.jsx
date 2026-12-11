@@ -8,7 +8,6 @@ import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
-import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
 import { buildUsageLedgerRows, usageRowsToCsv } from './lib/usage-ledger.js';
 import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
 import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
@@ -221,8 +220,6 @@ const ProviderAdapter = Object.freeze({
       tier: existing.find((item) => item.id === model.id)?.tier || 'balanced',
       capabilities: existing.find((item) => item.id === model.id)?.capabilities || ['reasoning', 'analysis'],
       enabled: existing.find((item) => item.id === model.id)?.enabled !== false,
-      inputCostPer1M: existing.find((item) => item.id === model.id)?.inputCostPer1M ?? null,
-      outputCostPer1M: existing.find((item) => item.id === model.id)?.outputCostPer1M ?? null
     }));
   },
 
@@ -274,8 +271,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['planning', 'reasoning', 'coding', 'synthesis', 'verification', 'analysis'],
         contextWindow: 1048576,
-        inputCostPer1M: 0.10,
-        outputCostPer1M: 0.40
       },
       {
         id: 'gemini-2.5-pro',
@@ -283,8 +278,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['architecture', 'reasoning', 'coding', 'verification', 'synthesis'],
         contextWindow: 2097152,
-        inputCostPer1M: 1.25,
-        outputCostPer1M: 5.00
       },
       {
         id: 'gemini-2.5-flash-lite',
@@ -292,8 +285,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'summarization', 'extraction'],
         contextWindow: 1048576,
-        inputCostPer1M: 0.05,
-        outputCostPer1M: 0.20
       }
     ]
   },
@@ -316,8 +307,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['planning', 'architecture', 'reasoning', 'coding', 'synthesis', 'verification'],
         contextWindow: 128000,
-        inputCostPer1M: 2.50,
-        outputCostPer1M: 10.00
       },
       {
         id: 'gpt-4o-mini',
@@ -325,8 +314,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'summarization', 'coding', 'analysis'],
         contextWindow: 128000,
-        inputCostPer1M: 0.15,
-        outputCostPer1M: 0.60
       },
       {
         id: 'o3-mini',
@@ -334,8 +321,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['reasoning', 'architecture', 'coding', 'verification'],
         contextWindow: 200000,
-        inputCostPer1M: 1.10,
-        outputCostPer1M: 4.40
       }
     ]
   },
@@ -358,8 +343,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['architecture', 'coding', 'reasoning', 'synthesis', 'verification'],
         contextWindow: 200000,
-        inputCostPer1M: 3.00,
-        outputCostPer1M: 15.00
       },
       {
         id: 'claude-3-5-haiku-latest',
@@ -367,8 +350,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'summarization', 'coding'],
         contextWindow: 200000,
-        inputCostPer1M: 0.80,
-        outputCostPer1M: 4.00
       }
     ]
   },
@@ -391,8 +372,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['coding', 'reasoning', 'analysis', 'synthesis', 'summarization'],
         contextWindow: 64000,
-        inputCostPer1M: 0.27,
-        outputCostPer1M: 1.10
       },
       {
         id: 'deepseek-reasoner',
@@ -400,8 +379,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['architecture', 'reasoning', 'verification', 'coding'],
         contextWindow: 64000,
-        inputCostPer1M: 0.55,
-        outputCostPer1M: 2.19
       }
     ]
   },
@@ -424,8 +401,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['reasoning', 'coding', 'analysis', 'summarization', 'formatting'],
         contextWindow: 128000,
-        inputCostPer1M: 0.59,
-        outputCostPer1M: 0.79
       },
       {
         id: 'llama-3.1-8b-instant',
@@ -433,8 +408,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'extraction', 'summarization'],
         contextWindow: 128000,
-        inputCostPer1M: 0.05,
-        outputCostPer1M: 0.08
       }
     ]
   },
@@ -457,8 +430,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
         contextWindow: 131072,
-        inputCostPer1M: 2.00,
-        outputCostPer1M: 10.00
       }
     ]
   },
@@ -481,8 +452,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['architecture', 'coding', 'reasoning', 'synthesis'],
         contextWindow: 128000,
-        inputCostPer1M: 2.00,
-        outputCostPer1M: 6.00
       },
       {
         id: 'mistral-small-latest',
@@ -490,8 +459,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'summarization'],
         contextWindow: 128000,
-        inputCostPer1M: 0.10,
-        outputCostPer1M: 0.30
       }
     ]
   },
@@ -529,8 +496,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['architecture', 'coding', 'reasoning', 'synthesis'],
         contextWindow: 200000,
-        inputCostPer1M: 3.00,
-        outputCostPer1M: 15.00
       },
       {
         id: 'openai/gpt-4o-mini',
@@ -538,8 +503,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'formatting', 'summarization'],
         contextWindow: 128000,
-        inputCostPer1M: 0.15,
-        outputCostPer1M: 0.60
       }
     ]
   },
@@ -562,8 +525,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['coding', 'reasoning', 'analysis', 'formatting'],
         contextWindow: 32768,
-        inputCostPer1M: 0,
-        outputCostPer1M: 0
       },
       {
         id: 'llama3.2:latest',
@@ -571,8 +532,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'fast',
         capabilities: ['classification', 'summarization', 'formatting'],
         contextWindow: 32768,
-        inputCostPer1M: 0,
-        outputCostPer1M: 0
       }
     ]
   },
@@ -595,8 +554,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['reasoning', 'coding', 'analysis', 'summarization'],
         contextWindow: 32768,
-        inputCostPer1M: 0,
-        outputCostPer1M: 0
       }
     ]
   },
@@ -619,8 +576,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['coding', 'architecture', 'verification'],
         contextWindow: 200000,
-        inputCostPer1M: null,
-        outputCostPer1M: null
       }
     ]
   },
@@ -643,8 +598,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['coding', 'architecture', 'verification'],
         contextWindow: 200000,
-        inputCostPer1M: null,
-        outputCostPer1M: null
       }
     ]
   },
@@ -667,8 +620,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'frontier',
         capabilities: ['reasoning', 'analysis', 'planning'],
         contextWindow: 128000,
-        inputCostPer1M: null,
-        outputCostPer1M: null
       }
     ]
   },
@@ -691,8 +642,6 @@ const PROVIDER_TEMPLATES = {
         tier: 'balanced',
         capabilities: ['analysis', 'synthesis', 'planning'],
         contextWindow: 128000,
-        inputCostPer1M: null,
-        outputCostPer1M: null
       }
     ]
   }
@@ -2284,14 +2233,11 @@ function UsageCostWorkspace({ runs, workspaceId }) {
   }, [rows, query, statusFilter]);
   const totals = useMemo(() => {
     const reported = rows.filter((row) => row.inputTokens !== null && row.outputTokens !== null);
-    const priced = rows.filter((row) => Number.isFinite(row.estimatedCost));
     return {
-      input: reported.reduce((sum, row) => sum + row.inputTokens, 0),
-      output: reported.reduce((sum, row) => sum + row.outputTokens, 0),
-      reportedTasks: reported.length,
-      cost: priced.reduce((sum, row) => sum + row.estimatedCost, 0),
-      pricedTasks: priced.length
-    };
+       input: reported.reduce((sum, row) => sum + row.inputTokens, 0),
+       output: reported.reduce((sum, row) => sum + row.outputTokens, 0),
+       reportedTasks: reported.length
+     };
   }, [rows]);
 
   const exportCsv = () => {
@@ -2395,9 +2341,9 @@ function UsageCostWorkspace({ runs, workspaceId }) {
           <div className="text-xl font-semibold text-slate-900 mt-1">{totals.output.toLocaleString()}</div>
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Known estimated cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{totals.pricedTasks} tasks with known model pricing</div>
+          <div className="text-[11px] text-slate-500">Known server estimates (USD)</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{serverUsage.summary?.knownEstimatedCostUsd == null ? 'Unavailable' : '$' + Number(serverUsage.summary.knownEstimatedCostUsd).toFixed(4)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{serverUsage.summary ? `${serverUsage.summary.pricedEvents || 0} of ${serverUsage.summary.totalEvents || 0} provider calls priced · ${serverUsage.summary.unpricedEvents || 0} unpriced` : 'Server pricing summary unavailable'}</div>
         </div>
       </div>
 
@@ -3971,8 +3917,6 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       tier: customModelTier,
       capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
       contextWindow: 128000,
-      inputCostPer1M: null,
-      outputCostPer1M: null,
       enabled: true
     };
     if (!connectedProvider) {
@@ -4090,7 +4034,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
             </form>
             <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model routing</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} catalogue / discovered models · enable only the models you want K.E.Y. to route to.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} enabled</span></div>
-              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">{model.inputCostPer1M != null && model.outputCostPer1M != null ? `$${model.inputCostPer1M.toFixed(2)} / $${model.outputCostPer1M.toFixed(2)}` : 'Provider pricing'}</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
+              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">'Server catalogue'</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
               <form onSubmit={handleAddCustomModel} className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3"><input type="text" value={customModelId} onChange={(event) => setCustomModelId(event.target.value)} placeholder="Add a custom model ID…" className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-slate-400" /><select value={customModelTier} onChange={(event) => setCustomModelTier(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="frontier">Frontier</option></select><button type="submit" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100">Add model</button></form>
             </section>
           </main>
@@ -5524,13 +5468,10 @@ function KEYOSApp() {
         (result.provider && item.typeId === result.provider)
       );
       const modelId = result.model || row.input?.modelId || '';
-      const model = provider?.models?.find((item) => item.id === modelId);
       const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
       const inputTokens = usageReported ? result.inputTokens : null;
       const outputTokens = usageReported ? result.outputTokens : null;
-      const estimatedCost = usageReported
-        ? calculateEstimatedCost(model, inputTokens, outputTokens)
-        : null;
+      const estimatedCost = null; // Cost is sourced from immutable server usage-event pricing only.
       const prior = existingTasks.find((task) => task.id === row.task_key);
       return {
         ...(prior || {}),
@@ -5569,7 +5510,7 @@ function KEYOSApp() {
       const reportedTasks = tasks.filter((task) => task.usageReported);
       const inputTokens = reportedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = reportedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
-      const totalCost = sumEstimatedCosts(tasks);
+      const totalCost = null;
       return {
         ...(existing || {}),
         id: existing?.id || `run-${summary.id}`,
@@ -5937,7 +5878,7 @@ function KEYOSApp() {
       inputTokens: 0,
       outputTokens: 0,
       totalTokens: 0,
-      totalCost: 0,
+      totalCost: null,
       finalOutput: '',
       error: null
     };
@@ -6130,7 +6071,7 @@ Return ONLY valid JSON matching this schema:
           latencyMs: null,
           inputTokens: 0,
           outputTokens: 0,
-          estimatedCost: 0
+          estimatedCost: null
         };
       });
 
@@ -6386,13 +6327,10 @@ Return ONLY valid JSON matching this schema:
         const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
         const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
         const actualModelId = result.model || template.modelId;
-        const model = provider?.models?.find((item) => item.id === actualModelId);
         const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
         const inputTokens = usageReported ? result.inputTokens : null;
         const outputTokens = usageReported ? result.outputTokens : null;
-        const estimatedCost = usageReported
-          ? calculateEstimatedCost(model, inputTokens, outputTokens)
-          : null;
+        const estimatedCost = null; // Cost is sourced from immutable server usage-event pricing only.
         return {
           ...template,
           id: row.task_key,
@@ -6430,7 +6368,7 @@ Return ONLY valid JSON matching this schema:
         const reportedTasks = mappedTasks.filter((task) => task.usageReported);
         const inputTokens = reportedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = reportedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
-        const totalCost = sumEstimatedCosts(mappedTasks);
+        const totalCost = null;
         updateRun({
           backendRunId,
           status: snapshot.run.status,
