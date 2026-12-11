@@ -38,6 +38,7 @@ export function createTaskWorker({
       if(active.rows[0].count>=runConcurrency) return null;
       const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN task_key='final_verification' AND attempt_count>=max_attempts THEN 'completed' WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
       for(const recovered of expired.rows) {
+        await db.query("UPDATE provider_usage_events SET outcome='unknown',error_code='WORKER_LEASE_EXPIRED',completed_at=COALESCE(completed_at,now()) WHERE workspace_id=$1 AND task_id=$2 AND attempt_number=$3 AND outcome='started'",[candidate.workspaceId,recovered.id,recovered.attempt_count]);
         if(recovered.status==='completed'&&recovered.task_key==='final_verification') {
           const err={code:'TASK_LEASE_EXPIRED',message:'Independent model review did not finish within its allowed attempts.'};
           await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{verificationError:err,retryable:false}]);
