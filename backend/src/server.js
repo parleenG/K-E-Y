@@ -13,7 +13,7 @@ import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { DatabaseConfigurationError } from './db/pool.js';
-import { getEnvironmentCredentialBroker } from './security/credential-broker.js';
+import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const credentialBroker=getEnvironmentCredentialBroker();
@@ -47,4 +47,15 @@ app.use((error,req,res,_next)=>{
  if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
  res.status(status).json({error:{code,message},requestId:req.requestId});
 });
-app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
+const httpServer=app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
+let shuttingDown=false;
+async function shutdown(signal) {
+ if(shuttingDown) return;
+ shuttingDown=true;
+ console.log('KEY API shutting down ('+signal+').');
+ httpServer.close(()=>{});
+ await closeEnvironmentCredentialBroker().catch(()=>{});
+ process.exit(0);
+}
+process.on('SIGTERM',()=>void shutdown('SIGTERM'));
+process.on('SIGINT',()=>void shutdown('SIGINT'));
