@@ -14,6 +14,9 @@ export function calculatePricedUsage(usage, rates) {
   const cacheCreate=usage.cacheCreationInputTokens;
   const reasoning=usage.reasoningOutputTokens;
   const reasoningIncluded=rates.reasoning_output_included_in_output===true;
+  if (reasoningIncluded && reasoning !== null && reasoning !== undefined && !validCount(reasoning)) {
+    return {status:'unavailable',estimatedCost:null,snapshot:null};
+  }
 
   for (const [field,value,rate] of [
     ['cachedInputTokens',cached,rates.cached_input_usd_per_million],
