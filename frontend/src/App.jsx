@@ -1592,7 +1592,7 @@ function OrchestratorWorkspace({
                     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
-                          Synthesized Deliverable · {run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
+                          Synthesized Deliverable · {run.verificationStatus === 'verified' ? 'Independent Review Passed' : run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus?.startsWith('model_review_') ? 'Model Review Needs Attention' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
                           {linkedBuild && (
@@ -6049,7 +6049,18 @@ Return ONLY valid JSON matching this schema:
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
           verificationNote: 'Independent verification has not run.'
-        }]] )
+        }], ...(verifierRoute?.provider?.serverConnectionId ? [['final_verification', {
+          id: 'final_verification',
+          title: 'Independent model review',
+          role: 'reviewer',
+          assignedAgentName: verifierAgent?.name || 'Independent reviewer',
+          providerId: verifierRoute.provider.id,
+          modelId: verifierRoute.model.id,
+          requiredCapabilities: ['verification', 'reasoning', 'analysis'],
+          dependencies: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+          verified: false,
+          verificationNote: 'Independent model review is pending.'
+        }]] : [])] )
       ]);
 
       const mapBackendTask = (row) => {
