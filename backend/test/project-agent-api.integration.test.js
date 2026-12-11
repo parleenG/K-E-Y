@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import express from 'express';
 import { createProjectRouter } from '../src/routes/projects.js';
 import { createAgentRouter } from '../src/routes/agents.js';
+import { createMemoryRouter } from '../src/routes/memory.js';
 
 const userId=randomUUID();
 const workspaceId=randomUUID();
@@ -11,6 +12,7 @@ const secret=randomBytes(32).toString('base64url');
 const tokenHash=createHash('sha256').update(secret).digest();
 const projects=new Map();
 const agents=new Map();
+const memories=new Map();
 const providers=new Set();
 
 function result(rows=[]){return{rows,rowCount:rows.length};}
@@ -35,6 +37,11 @@ const databaseContext={
    if(sql.startsWith('INSERT INTO agents')){const row={id:params[0],workspace_id:params[1],project_id:null,provider_connection_id:params[2],name:params[3],role:params[4],model_id:params[5],capability_tags:params[6],configuration:JSON.parse(params[7]),status:params[8],created_at:new Date(),updated_at:new Date()};agents.set(row.id,row);return result([row]);}
    if(sql.startsWith('SELECT id,name,role,provider_connection_id,model_id,capability_tags,configuration,status FROM agents')){const row=agents.get(params[1]);return result(row&&row.workspace_id===params[0]?[row]:[]);}
    if(sql.startsWith('UPDATE agents SET')){const row=agents.get(params[1]);if(!row||row.workspace_id!==params[0])return result([]);Object.assign(row,{name:params[2],role:params[3],provider_connection_id:params[4],model_id:params[5],capability_tags:params[6],configuration:JSON.parse(params[7]),status:params[8],updated_at:new Date()});return result([row]);}
+   if(sql.includes('FROM memory_items WHERE workspace_id=$1 AND ((project_id=$2)'))return result([...memories.values()].filter((m)=>m.workspace_id===params[0]&&(m.project_id===params[1]||(m.project_id===null&&m.scope===params[2]))));
+   if(sql.startsWith('INSERT INTO memory_items')){const row={id:params[0],workspace_id:params[1],project_id:params[2],owner_user_id:params[3],scope:params[4],source_type:params[5],content:params[6],metadata:JSON.parse(params[7]),created_at:new Date(),updated_at:new Date()};memories.set(row.id,row);return result([row]);}
+   if(sql.startsWith('SELECT id,owner_user_id,scope,source_type,content,metadata,project_id FROM memory_items')){const row=memories.get(params[1]);return result(row&&row.workspace_id===params[0]?[row]:[]);}
+   if(sql.startsWith('UPDATE memory_items SET')){const row=memories.get(params[1]);if(!row||row.workspace_id!==params[0])return result([]);row.content=params[2];row.metadata=JSON.parse(params[3]);row.updated_at=new Date();return result([row]);}
+   if(sql.startsWith('DELETE FROM memory_items')){const row=memories.get(params[1]);if(!row||row.workspace_id!==params[0]||row.owner_user_id!==params[2])return result([]);memories.delete(row.id);return result([{id:row.id}]);}
    throw new Error('Unexpected workspace query: '+sql);
   }},{role:'owner'});
  }
@@ -44,6 +51,7 @@ test('authenticated workspace members can persist projects and agent profiles',a
  const app=express();app.use(express.json());
  app.use('/api/v1/projects',createProjectRouter({databaseContext}));
  app.use('/api/v1/agents',createAgentRouter({databaseContext}));
+ app.use('/api/v1/memory',createMemoryRouter({databaseContext}));
  const server=app.listen(0);t.after(()=>new Promise((resolve)=>server.close(resolve)));
  const address=server.address();
  const base='http://127.0.0.1:'+address.port;
@@ -87,6 +95,23 @@ test('authenticated workspace members can persist projects and agent profiles',a
  })});
  assert.equal(editPausedAgent.response.status,200);
  assert.equal(editPausedAgent.body.agent.status,'paused');
+
+ const createdMemory=await request('/api/v1/memory',{method:'POST',body:JSON.stringify({
+  workspaceId,projectId:createdProject.body.project.id,title:'Tenant boundary decision',
+  summary:'Keep all project records scoped to their workspace.',category:'decision',source:'Manual Project Decision',pinned:true
+ })});
+ assert.equal(createdMemory.response.status,201);
+ assert.equal(createdMemory.body.memory.pinned,true);
+ const listedMemory=await request('/api/v1/memory?workspaceId='+workspaceId+'&projectId='+createdProject.body.project.id);
+ assert.equal(listedMemory.body.memories.length,1);
+ assert.equal(listedMemory.body.memories[0].summary,'Keep all project records scoped to their workspace.');
+ const updatedMemory=await request('/api/v1/memory/'+createdMemory.body.memory.id,{method:'PATCH',body:JSON.stringify({
+  workspaceId,summary:'Updated project decision.',metadata:{pinned:false}
+ })});
+ assert.equal(updatedMemory.body.memory.summary,'Updated project decision.');
+ assert.equal(updatedMemory.body.memory.pinned,false);
+ const deletedMemory=await fetch(base+'/api/v1/memory/'+createdMemory.body.memory.id+'?workspaceId='+workspaceId,{method:'DELETE',headers});
+ assert.equal(deletedMemory.status,204);
 });
 
 test('project and agent APIs reject malformed identifiers and oversized instructions',async(t)=>{
