@@ -1613,6 +1613,9 @@ function OrchestratorWorkspace({
                       {run.verificationNote && (
                         <div className={`rounded-xl border px-3 py-2.5 space-y-2 ${run.verificationStatus === 'structural_checks_passed' ? 'border-emerald-200 bg-emerald-50/60' : run.verificationStatus === 'issues_found' || run.verificationStatus === 'unavailable' ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
                           <p className="text-[11px] text-slate-700">{run.verificationNote}</p>
+                          {run.verificationSummary && (
+                            <p className="text-[11px] leading-relaxed text-slate-600">{run.verificationSummary}</p>
+                          )}
                           {run.verificationChecks?.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               {run.verificationChecks.map((check) => (
@@ -5323,6 +5326,7 @@ function KEYOSApp() {
         verified: summary.result?.verified === true,
         verificationStatus: summary.result?.verificationStatus || 'not_run',
         verificationChecks: summary.result?.verification?.checks || [],
+        verificationSummary: summary.result?.verification?.modelReview?.summary || null,
         verificationNote: summary.result?.verificationStatus === 'verified'
           ? 'Structural checks and a separate-model review passed. Model review is evidence-based assistance, not a mathematical proof.'
           : summary.result?.verificationStatus === 'structural_checks_passed'
