@@ -65,7 +65,7 @@ export function normalizeProviderModels(provider, payload) {
 
   const records = Array.isArray(payload?.data) ? payload.data : [];
   return records
-    .filter((model) => model && model.lifecycle !== 'retired' && model.lifecycle !== 'deprecated')
+    .filter(isAvailableModel)
     .map((model) => modelRecord(model, {
       id: model.id,
       name: model.display_name || model.name || model.id
