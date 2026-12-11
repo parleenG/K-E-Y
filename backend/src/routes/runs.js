@@ -63,7 +63,9 @@ function runSummary(row) {
     result:row.result,createdAt:row.created_at,updatedAt:row.updated_at,startedAt:row.started_at,completedAt:row.completed_at};
 }
 
-export function createRunRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction}}={}) {
+function positiveLimit(value,fallback,maximum) { const parsed=Number(value);return Number.isInteger(parsed)&&parsed>=1&&parsed<=maximum?parsed:fallback; }
+
+export function createRunRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction},maxActiveRuns=positiveLimit(process.env.KEY_MAX_ACTIVE_RUNS_PER_WORKSPACE,5,1000),maxActiveTasks=positiveLimit(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE,100,10000)}={}) {
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req) {
@@ -102,6 +104,8 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     if(idem&&(!/^[a-zA-Z0-9._:-]{8,128}$/.test(idem))) throw apiError(400,'INVALID_IDEMPOTENCY_KEY','Idempotency key must be 8–128 safe characters.');
 
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      // Serialize quota checks per workspace so concurrent API instances cannot oversubscribe it.
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended('key:workspace-run-quota:' || $1,0))",[workspaceId]);
       if(idem) {
         const prior=await db.query(
           'SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
@@ -111,6 +115,20 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
           const taskRows=await db.query('SELECT id,task_key,title,status,assigned_agent_id,assigned_provider_connection_id,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at ASC',[workspaceId,prior.rows[0].id]);
           return {run:prior.rows[0],tasks:taskRows.rows,reused:true};
         }
+      }
+      const activeRunCount=await db.query(
+        "SELECT COUNT(*)::int AS count FROM runs WHERE workspace_id=$1 AND status=ANY($2::text[])",
+        [workspaceId,ACTIVE_RUNS]
+      );
+      if(activeRunCount.rows[0].count>=maxActiveRuns) {
+        throw apiError(429,'WORKSPACE_ACTIVE_RUN_LIMIT','This workspace has reached its active run limit. Wait for a run to finish or cancel one before starting another.');
+      }
+      const activeTaskCount=await db.query(
+        "SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",
+        [workspaceId,ACTIVE_RUNS,['pending','ready','running','waiting_approval','verifying']]
+      );
+      if(activeTaskCount.rows[0].count+tasks.length>maxActiveTasks) {
+        throw apiError(429,'WORKSPACE_ACTIVE_TASK_LIMIT','This workspace has reached its active task limit. Wait for tasks to finish or cancel an active run before starting another.');
       }
       if(projectId) {
         const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
