@@ -13,6 +13,14 @@ function fakeRedis({now=()=>Date.now(),save='',appendonly='no',evictionPolicy='n
     async expire(key,seconds){const item=values.get(key);if(!item||item.expiresAt<=now()){values.delete(key);return 0;}item.expiresAt=now()+seconds*1000;return 1;},
     async ttl(key){const item=values.get(key);if(!item||item.expiresAt<=now()){values.delete(key);return -2;}return Math.ceil((item.expiresAt-now())/1000);},
     async del(key){return values.delete(key)?1:0;},
+    async eval(_script,{keys,arguments:args}) {
+      const key=keys[0],windowMs=Number(args[0]);
+      let item=values.get(key);
+      if(!item||item.expiresAt<=now()) item={value:0,expiresAt:now()+windowMs};
+      item.value+=1;
+      values.set(key,item);
+      return [item.value,Math.max(0,item.expiresAt-now())];
+    },
     async configGet(name){if(name==='save')return {save};if(name==='appendonly')return {appendonly};if(name==='maxmemory-policy')return {'maxmemory-policy':evictionPolicy};return {'slowlog-log-slower-than':slowlogThreshold};}
   };
 }
@@ -66,4 +74,23 @@ test('volatile store verification rejects Redis snapshots and append-only persis
   await assertVolatileCredentialStore(fakeRedis({evictionPolicy:'allkeys-lru'})).then(()=>assert.fail('eviction must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
   await assertVolatileCredentialStore(fakeRedis({slowlogThreshold:'10000'})).then(()=>assert.fail('slowlog must be disabled'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
   await assert.doesNotReject(()=>assertVolatileCredentialStore(fakeRedis()));
+});
+
+test('shared rate limits use atomic Redis counters with isolated scopes and fixed windows',async()=>{
+  let now=5_000;
+  const broker=createCredentialBroker({client:fakeRedis({now:()=>now}),ttl:86400,now:()=>now});
+  const request={scope:'provider-chat',identifier:'user-a',limit:2,windowMs:60000};
+  assert.deepEqual(await broker.consumeRateLimit(request),{allowed:true,limit:2,remaining:1,resetAfterMs:60000});
+  assert.deepEqual(await broker.consumeRateLimit(request),{allowed:true,limit:2,remaining:0,resetAfterMs:60000});
+  assert.deepEqual(await broker.consumeRateLimit(request),{allowed:false,limit:2,remaining:0,resetAfterMs:60000});
+  assert.equal((await broker.consumeRateLimit({...request,identifier:'user-b'})).allowed,true);
+  assert.equal((await broker.consumeRateLimit({...request,scope:'provider-validation'})).allowed,true);
+  now+=60001;
+  assert.equal((await broker.consumeRateLimit(request)).allowed,true);
+});
+
+test('shared rate-limit counters reject invalid parameters',async()=>{
+  const broker=createCredentialBroker({client:fakeRedis()});
+  await assert.rejects(()=>broker.consumeRateLimit({scope:'bad scope',identifier:'ip',limit:1,windowMs:1000}),TypeError);
+  await assert.rejects(()=>broker.consumeRateLimit({scope:'auth',identifier:'ip',limit:0,windowMs:1000}),TypeError);
 });
