@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const migrationUrl = new URL('../src/db/migrations/001_initial_schema.sql', import.meta.url);
+const buildPermissionsUrl = new URL('../src/db/migrations/015_build_artifact_runtime_permissions.sql', import.meta.url);
 
 test('initial schema defines tenant-scoped core resources', async () => {
   const sql = await readFile(migrationUrl, 'utf8');
@@ -23,4 +24,11 @@ test('provider credentials are represented by envelope-encryption fields', async
   assert.match(sql, /secret_nonce bytea NOT NULL/);
   assert.match(sql, /wrapped_data_key bytea NOT NULL/);
   assert.doesNotMatch(sql, /api_key\s+text/i);
+});
+
+test('restricted runtime role has only the My Builds permissions required by the API', async () => {
+  const sql = await readFile(buildPermissionsUrl, 'utf8');
+  assert.ok(sql.includes('GRANT SELECT, INSERT, UPDATE ON public.build_artifacts TO key_app_runtime;'));
+  assert.ok(sql.includes('GRANT SELECT, INSERT ON public.build_artifact_versions TO key_app_runtime;'));
+  assert.doesNotMatch(sql, /GRANT ALL|GRANT .* ON ALL TABLES/i);
 });
