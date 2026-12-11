@@ -11,7 +11,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -87,13 +87,81 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(maxActiveTasks,2);
     const completed=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
       const run=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,runId]);
-      const tasks=await db.query('SELECT status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY task_key',[workspaceId,runId]);
+      const tasks=await db.query('SELECT status,lease_token FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY task_key',[workspaceId,runId]);
       return {run:run.rows[0],tasks:tasks.rows};
     });
     assert.equal(completed.run.status,'completed');
     assert.equal(completed.run.result.verified,false);
     assert.deepEqual(completed.run.result.tasks.map(row=>row.title),['First task','Second task']);
     assert.deepEqual(completed.tasks.map(row=>row.status),['completed','completed']);
+    assert.deepEqual(completed.tasks.map(row=>row.lease_token),[null,null]);
+
+    // A stale attempt must not overwrite a result after another worker has taken ownership.
+    const fencedTaskId=randomUUID(),replacementToken=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'fenced','Fenced task','ready')",[fencedTaskId,workspaceId,fencedRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,fencedRunId,userId]);
+    const fencedWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{
+        await admin.query('UPDATE run_tasks SET lease_token=$2,lease_until=now()+interval \'2 minutes\' WHERE workspace_id=$1 AND id=$3',[workspaceId,replacementToken,fencedTaskId]);
+        return {text:'Stale result must be discarded.'};
+      }
+    });
+    assert.equal(await fencedWorker.processCandidate({userId,workspaceId,runId:fencedRunId}),true);
+    const fenced=await admin.query('SELECT status,result,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,fencedTaskId]);
+    assert.equal(fenced.rows[0].status,'running');
+    assert.equal(fenced.rows[0].result,null);
+    assert.equal(fenced.rows[0].lease_token,replacementToken);
+
+    const expiredTaskId=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'running',$5)",[expiredRunId,workspaceId,userId,'Expired lease retry bound',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,attempt_count,max_attempts,lease_until,lease_token) VALUES ($1,$2,$3,'expired','Expired task','running',2,2,now()-interval '1 second',$4)",[expiredTaskId,workspaceId,expiredRunId,randomUUID()]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,expiredRunId,userId]);
+    let expiredExecutionCalls=0;
+    const expiryWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{expiredExecutionCalls++;return {text:'Must not run again.'};}
+    });
+    assert.equal(await expiryWorker.processCandidate({userId,workspaceId,runId:expiredRunId}),false);
+    const expiredState=await admin.query(
+      'SELECT r.status AS run_status,t.status AS task_status,t.result FROM runs r JOIN run_tasks t ON t.workspace_id=r.workspace_id AND t.run_id=r.id WHERE r.workspace_id=$1 AND r.id=$2',
+      [workspaceId,expiredRunId]
+    );
+    assert.equal(expiredExecutionCalls,0);
+    assert.equal(expiredState.rows[0].run_status,'failed');
+    assert.equal(expiredState.rows[0].task_status,'failed');
+    assert.equal(expiredState.rows[0].result.error.code,'TASK_LEASE_EXPIRED');
+
+    // A live worker renews its lease while provider execution is still running.
+    const heartbeatTaskId=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[heartbeatRunId,workspaceId,userId,'Lease heartbeat test',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'heartbeat','Heartbeat task','ready')",[heartbeatTaskId,workspaceId,heartbeatRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,heartbeatRunId,userId]);
+    const heartbeatWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      leaseDurationMs:200,
+      heartbeatIntervalMs:40,
+      executeTask:async()=>{
+        await new Promise(resolve=>setTimeout(resolve,250));
+        const lease=await admin.query(
+          "SELECT lease_until>now()+interval '100 milliseconds' AS renewed FROM run_tasks WHERE workspace_id=$1 AND id=$2",
+          [workspaceId,heartbeatTaskId]
+        );
+        assert.equal(lease.rows[0].renewed,true);
+        return {text:'Lease remained active during long execution.'};
+      }
+    });
+    assert.equal(await heartbeatWorker.processCandidate({userId,workspaceId,runId:heartbeatRunId}),true);
+    const heartbeatResult=await admin.query('SELECT status,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,heartbeatTaskId]);
+    assert.equal(heartbeatResult.rows[0].status,'completed');
+    assert.equal(heartbeatResult.rows[0].lease_token,null);
 
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
@@ -101,7 +169,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,runId]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
