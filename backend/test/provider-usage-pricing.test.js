@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePricedUsage } from '../src/workers/provider-usage-pricing.js';
+import { calculatePricedUsage, priceProviderUsageAttempt } from '../src/workers/provider-usage-pricing.js';
 const base={input_usd_per_million:2,output_usd_per_million:8,cached_input_usd_per_million:null,cache_creation_usd_per_million:null,reasoning_output_usd_per_million:null};
 
 test('missing rate or primary usage never becomes zero cost',()=>{
@@ -53,4 +53,18 @@ test('provider-reported reasoning tokens already included in output are not doub
   assert.equal(result.estimatedCost,0.0006);
   assert.equal(result.snapshot.rates.reasoningOutputIncludedInOutput,true);
   assert.equal(result.snapshot.componentsUsd.reasoningOutput,0);
+});
+
+test('ambiguous overlapping pricing tiers fail closed', async () => {
+  const db = {
+    async query() {
+      return { rowCount: 2, rows: [{}, {}] };
+    }
+  };
+  const result = await priceProviderUsageAttempt(db, {
+    provider:'gemini',modelId:'ambiguous-test',startedAt:new Date(),
+    usage:{inputTokens:100,outputTokens:10}
+  });
+  assert.equal(result.status,'unavailable');
+  assert.equal(result.estimatedCost,null);
 });
