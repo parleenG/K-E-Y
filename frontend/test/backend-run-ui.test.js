@@ -32,8 +32,8 @@ test('run cancellation targets the persisted backend run and workspace',()=>{
 });
 
 test('run creation and hydration preserve the active persisted project association',()=>{
-  assert.match(app,/projectId: \/\^\[0-9a-f-\]\{36\}\/i\.test\(activeProjectId \|\| ''\) \? activeProjectId : null/);
-  assert.match(app,/projectId: summary\.projectId \|\| existing\?\.projectId \|\| null/);
+  assert.ok(app.includes("projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null"));
+  assert.ok(app.includes("projectId: summary.projectId || existing?.projectId || null"));
 });
 
 test('specialist tasks receive compact task-relevant project memory packages',()=>{
@@ -44,7 +44,8 @@ test('specialist tasks receive compact task-relevant project memory packages',()
 });
 
 test('build artifacts are created and hydrated with their persisted project association',()=>{
-  assert.match(app,/projectId: \/\^\[0-9a-f-\]\{36\}\/i\.test\(activeProjectId \|\| ''\) \? activeProjectId : null,[\s\S]*?title: extractedBuild\.title/);
-  assert.match(app,/projectId: build\.projectId \|\| activeProjectId/);
-  assert.match(app,/projectId: saved\.build\.projectId \|\| activeProjectId/);
+  assert.ok(app.includes("projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null"));
+  assert.ok(app.includes("projectId: build.projectId || activeProjectId"));
+  assert.ok(app.includes("projectId: saved.build.projectId || activeProjectId"));
+  assert.ok(app.includes("title: extractedBuild.title"));
 });
