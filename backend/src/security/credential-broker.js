@@ -72,9 +72,17 @@ export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now 
   async function get(scope) {
     await ready();
     const key = redisKey(scope);
-    const secret = await client.get(key);
+    let secret;
+    if (typeof client.getEx === 'function') {
+      secret = await client.getEx(key, { EX: sessionTtl });
+    } else {
+      secret = await client.get(key);
+      if (secret != null) {
+        const renewed = await client.expire(key, sessionTtl);
+        if (!renewed) return null;
+      }
+    }
     if (secret == null) return null;
-    await client.expire(key, sessionTtl);
     return {
       secret,
       expiresAt: new Date(now() + sessionTtl * 1000).toISOString(),
