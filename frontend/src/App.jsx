@@ -187,6 +187,69 @@ function upsertServerProvider(previous, connection) {
   return [...retained, mapServerProvider(connection, existing)];
 }
 
+const ProviderAdapter = Object.freeze({
+  async testConnection(provider) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+    }
+    const startedAt = Date.now();
+    const data = await readProviderApiResponse(await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: provider.workspaceId })
+      }
+    ));
+    return { connection: data.connection, latencyMs: data.latencyMs ?? Date.now() - startedAt };
+  },
+
+  async discoverModels(provider) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+    }
+    const data = await readProviderApiResponse(await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
+      { credentials: 'include' }
+    ));
+    const existing = provider.models || [];
+    return (data.models || []).map((model) => ({
+      ...(existing.find((item) => item.id === model.id) || {}),
+      ...model,
+      name: model.name || model.id,
+      tier: existing.find((item) => item.id === model.id)?.tier || 'balanced',
+      capabilities: existing.find((item) => item.id === model.id)?.capabilities || ['reasoning', 'analysis'],
+      enabled: existing.find((item) => item.id === model.id)?.enabled !== false,
+      inputCostPer1M: existing.find((item) => item.id === model.id)?.inputCostPer1M ?? null,
+      outputCostPer1M: existing.find((item) => item.id === model.id)?.outputCostPer1M ?? null
+    }));
+  },
+
+  async generateCompletion({ provider, model, systemPrompt = '', userPrompt, jsonMode = false, signal }) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('The selected model does not have an active K.E.Y. provider session.');
+    }
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: provider.workspaceId,
+          modelId: model?.id,
+          systemPrompt,
+          userPrompt,
+          jsonMode
+        }),
+        signal
+      }
+    );
+    return readProviderApiResponse(response);
+  }
+});
+
 // ============================================================================
 // 3. PROVIDER & INTEGRATION CATALOG + DEFAULT STATE SEEDS
 // ============================================================================
