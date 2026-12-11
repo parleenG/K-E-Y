@@ -1798,12 +1798,14 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
           <p className="text-xs leading-relaxed">
             {verificationStatus === 'in_progress'
               ? 'A separate model is reviewing the synthesized result against the objective and specialist evidence.'
-              : activeRun.verification?.summary
-                || (verificationStatus === 'limited_independence'
-                  ? 'The review passed, but it used the same provider and model as synthesis, so KEY does not mark the run independently verified.'
-                  : verificationStatus === 'not_run'
-                    ? 'Independent verification has not run.'
-                    : 'The deliverable is available, but KEY cannot mark it independently verified.')}
+              : verificationStatus === 'limited_independence'
+                ? 'The review passed, but it used the same provider and model as synthesis, so KEY does not mark the run independently verified.'
+                : verificationStatus === 'passed'
+                  ? (activeRun.verification?.summary || 'The reviewer accepted the deliverable.') + ' This is an independent model review, not a deterministic proof of correctness.'
+                  : activeRun.verification?.summary
+                    || (verificationStatus === 'not_run'
+                      ? 'Independent verification has not run.'
+                      : 'The deliverable is available, but KEY cannot mark it independently verified.')}
           </p>
           {activeRun.verification?.checks?.length > 0 && (
             <div className="space-y-1.5 pt-1">
