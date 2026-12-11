@@ -2387,44 +2387,224 @@ function SessionsAndHistoryWorkspace({
   );
 }
 
-function UsageCostWorkspace({ runs }) {
-  const totals = useMemo(() => {
+function UsageCostWorkspace({ runs, providers = [] }) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('recent');
+
+  const metrics = useMemo(() => {
     let input = 0;
     let output = 0;
-    let cost = 0;
-    let costKnown = true;
-    for (const r of runs) {
-      input += r.inputTokens || 0;
-      output += r.outputTokens || 0;
-      if ((r.tasks || []).length > 0 && r.totalCost == null) costKnown = false;
-      else cost += r.totalCost || 0;
+    let knownCost = 0;
+    let knownCostRuns = 0;
+    let unknownPricingRuns = 0;
+    for (const run of runs) {
+      input += Number(run.inputTokens) || 0;
+      output += Number(run.outputTokens) || 0;
+      if (typeof run.totalCost === 'number' && Number.isFinite(run.totalCost)) {
+        knownCost += run.totalCost;
+        knownCostRuns += 1;
+      } else if ((run.tasks || []).length > 0) {
+        unknownPricingRuns += 1;
+      }
     }
-    return { input, output, total: input + output, cost: costKnown ? cost : null };
+    return { input, output, total: input + output, knownCost, knownCostRuns, unknownPricingRuns };
   }, [runs]);
 
+  const filteredRuns = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const filtered = runs.filter((run) => {
+      const matchesQuery = !query || [
+        run.objective, run.status, run.id, run.backendRunId,
+        ...(run.tasks || []).flatMap((task) => [task.title, task.modelId, task.providerId])
+      ].some((value) => String(value || '').toLowerCase().includes(query));
+      const status = String(run.status || '').toLowerCase();
+      const matchesStatus = statusFilter === 'all'
+        || (statusFilter === 'completed' && status === 'completed')
+        || (statusFilter === 'failed' && ['failed', 'error'].includes(status))
+        || (statusFilter === 'active' && ['running', 'pending', 'queued', 'in_progress', 'planning'].includes(status));
+      return matchesQuery && matchesStatus;
+    });
+    return filtered.sort((a, b) => {
+      if (sortOrder === 'tokens') return (Number(b.totalTokens) || 0) - (Number(a.totalTokens) || 0);
+      if (sortOrder === 'cost') {
+        const aCost = typeof a.totalCost === 'number' ? a.totalCost : -1;
+        const bCost = typeof b.totalCost === 'number' ? b.totalCost : -1;
+        return bCost - aCost;
+      }
+      return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+    });
+  }, [runs, search, statusFilter, sortOrder]);
+
+  const formatCost = (value) => typeof value === 'number' && Number.isFinite(value) ? '$' + value.toFixed(4) : 'Unavailable';
+  const formatDate = (value) => {
+    if (!value) return 'Date unavailable';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  };
+  const providerName = (id) => providers.find((provider) => provider.id === id)?.name || id || 'Provider unavailable';
+
+  const exportCsv = () => {
+    const columns = ['created_at', 'run_id', 'objective', 'status', 'task_count', 'input_tokens', 'output_tokens', 'total_tokens', 'estimated_cost_usd', 'verification_status'];
+    const safeCell = (value) => {
+      let text = String(value ?? '');
+      if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = filteredRuns.map((run) => [
+      run.createdAt || '',
+      run.backendRunId || run.id || '',
+      run.objective || '',
+      run.status || '',
+      (run.tasks || []).length,
+      Number(run.inputTokens) || 0,
+      Number(run.outputTokens) || 0,
+      Number(run.totalTokens) || ((Number(run.inputTokens) || 0) + (Number(run.outputTokens) || 0)),
+      typeof run.totalCost === 'number' ? run.totalCost : '',
+      run.verificationStatus || 'not_recorded'
+    ]);
+    const csv = [columns, ...rows].map((row) => row.map(safeCell).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'key-usage-ledger.csv';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const inputRatio = metrics.total > 0 ? (metrics.input / metrics.total) * 100 : 0;
+
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="usage-cost space-y-5 min-w-0">
       <SectionHeader
         title="Usage & Cost Intelligence"
-        subtitle="Token consumption and estimated BYOK spend across project orchestration runs."
+        subtitle="Auditable token usage and estimated BYOK spend from recorded orchestration runs. Unknown pricing is never counted as free."
+        action={
+          <button type="button" onClick={exportCsv} disabled={filteredRuns.length === 0} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">
+            <Download className="h-3.5 w-3.5" /><span>Export CSV</span>
+          </button>
+        }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 tabular-nums">
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Total Tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.total.toLocaleString()}</div>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 tabular-nums">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Recorded tokens</div>
+          <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{metrics.total.toLocaleString()}</div>
+          <div className="mt-1 text-[10px] text-slate-500">{metrics.input.toLocaleString()} input · {metrics.output.toLocaleString()} output</div>
         </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Input / Output Split</div>
-          <div className="text-sm font-mono font-semibold text-slate-900 mt-2">
-            {totals.input.toLocaleString()} in · {totals.output.toLocaleString()} out
-          </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Known estimated cost</div>
+          <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{formatCost(metrics.knownCost)}</div>
+          <div className="mt-1 text-[10px] text-slate-500">Across {metrics.knownCostRuns} priced runs</div>
         </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.cost == null ? 'Incomplete pricing data' : '$' + totals.cost.toFixed(4)}</div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Unknown pricing</div>
+          <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{metrics.unknownPricingRuns}</div>
+          <div className="mt-1 text-[10px] text-slate-500">Runs excluded from cost total</div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Recorded runs</div>
+          <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{runs.length}</div>
+          <div className="mt-1 text-[10px] text-slate-500">Current project workspace</div>
         </div>
       </div>
+
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold text-slate-900">Token distribution</h3>
+            <p className="mt-0.5 text-[10px] text-slate-500">Input and output tokens recorded across visible project runs.</p>
+          </div>
+          <div className="flex items-center gap-3 text-[10px] text-slate-500">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-slate-800" />Input</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-slate-300" />Output</span>
+          </div>
+        </div>
+        <div className="usage-cost__bar mt-3 flex h-2.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={metrics.total > 0 ? 'Input tokens ' + Math.round(inputRatio) + ' percent; output tokens ' + Math.round(100 - inputRatio) + ' percent' : 'No token usage recorded'}>
+          <div className="h-full bg-slate-800 transition-[width]" style={{ width: inputRatio + '%' }} />
+          <div className="h-full bg-slate-300 transition-[width]" style={{ width: (100 - inputRatio) + '%' }} />
+        </div>
+        <div className="mt-2 flex justify-between text-[10px] tabular-nums text-slate-500">
+          <span>{metrics.total > 0 ? Math.round(inputRatio) + '% input' : 'No usage recorded'}</span>
+          <span>{metrics.total > 0 ? Math.round(100 - inputRatio) + '% output' : '—'}</span>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200/80 bg-white p-3 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search usage runs" placeholder="Search objective, run ID, model or provider…" className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs outline-none focus:border-slate-400 focus:bg-white" />
+        </div>
+        <label className="flex items-center gap-2 text-[11px] text-slate-500">Status
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter usage by run status" className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
+            <option value="all">All runs</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="active">Active</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-[11px] text-slate-500">Sort
+          <select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)} aria-label="Sort usage runs" className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] text-slate-700">
+            <option value="recent">Most recent</option><option value="cost">Highest known cost</option><option value="tokens">Most tokens</option>
+          </select>
+        </label>
+        <span className="shrink-0 text-[10px] font-mono text-slate-400 tabular-nums">{filteredRuns.length}/{runs.length}</span>
+      </div>
+
+      {runs.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+          <Activity className="mx-auto h-6 w-6 text-slate-400" />
+          <h3 className="mt-2 text-sm font-semibold text-slate-900">No usage recorded yet</h3>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">Run an orchestration task to populate this ledger. Token counts and cost estimates appear only when the run provides usage evidence.</p>
+        </div>
+      ) : filteredRuns.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+          No runs match these filters. <button type="button" onClick={() => { setSearch(''); setStatusFilter('all'); }} className="font-semibold text-slate-800 underline underline-offset-2">Clear filters</button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          {filteredRuns.map((run) => {
+            const tasks = Array.isArray(run.tasks) ? run.tasks : [];
+            const taskModels = [...new Set(tasks.map((task) => {
+              const model = task.modelId || 'Model unavailable';
+              const provider = providerName(task.providerId);
+              return provider + ' · ' + model;
+            }))].slice(0, 3);
+            const tokens = (Number(run.inputTokens) || 0) + (Number(run.outputTokens) || 0);
+            const costText = formatCost(run.totalCost);
+            const verification = String(run.verificationStatus || 'not_recorded').replaceAll('_', ' ');
+            return (
+              <article key={run.id} className="usage-cost__run rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-semibold leading-relaxed text-slate-900">{run.objective || 'Untitled orchestration run'}</h3>
+                    <p className="mt-1 break-all text-[10px] font-mono text-slate-400">{run.backendRunId || run.id}</p>
+                    <p className="mt-1 text-[10px] text-slate-500">{formatDate(run.createdAt)}</p>
+                  </div>
+                  <TaskStatusBadge status={run.status || 'pending'} />
+                </div>
+                <div className="grid grid-cols-3 gap-2 border-y border-slate-100 py-3 tabular-nums">
+                  <div><div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Tokens</div><div className="mt-1 text-sm font-semibold text-slate-900">{tokens.toLocaleString()}</div></div>
+                  <div><div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Tasks</div><div className="mt-1 text-sm font-semibold text-slate-900">{tasks.length}</div></div>
+                  <div><div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Est. cost</div><div className="mt-1 text-sm font-semibold text-slate-900">{costText}</div></div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-500">
+                  <span>{(Number(run.inputTokens) || 0).toLocaleString()} input</span>
+                  <span>{(Number(run.outputTokens) || 0).toLocaleString()} output</span>
+                  <span>Verification: {verification}</span>
+                </div>
+                {taskModels.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Providers & models</div>
+                    <div className="flex flex-wrap gap-1.5">{taskModels.map((model) => <span key={model} className="max-w-full truncate rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{model}</span>)}</div>
+                  </div>
+                )}
+                {run.totalCost == null && tasks.length > 0 && <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[10px] leading-relaxed text-amber-800">Cost is unavailable for one or more task models. This run is excluded from the known-cost total.</p>}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -7262,7 +7442,7 @@ Return ONLY valid JSON matching this schema:
                 />
               )}
 
-              {activeTab === 'usage' && <UsageCostWorkspace runs={projectRuns} />}
+              {activeTab === 'usage' && <UsageCostWorkspace runs={projectRuns} providers={providers} />}
 
               {activeTab === 'billing' && (
                 <BillingAndPlansWorkspace
