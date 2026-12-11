@@ -5700,10 +5700,46 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
+        const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
+        const migratedLegacyIds = new Set();
+        for (const legacy of legacyBuilds) {
+          if (!legacy.id || migratingBuildIdsRef.current.has(legacy.id)) continue;
+          if (typeof legacy.htmlDoc !== 'string' || !legacy.htmlDoc.trim()) continue;
+          migratingBuildIdsRef.current.add(legacy.id);
+          try {
+            const saved = await fetch('/api/v1/builds', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId,
+                projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '') ? legacy.projectId : null,
+                title: String(legacy.title || 'Imported local build').slice(0, 160),
+                objective: String(legacy.objective || 'Imported local build').slice(0, 10000),
+                language: ['html', 'react', 'multi-file'].includes(legacy.language) ? legacy.language : 'html',
+                htmlDoc: legacy.htmlDoc,
+                sourceFiles: Array.isArray(legacy.sourceFiles) ? legacy.sourceFiles : []
+              })
+            }).then(readProviderApiResponse);
+            hydrated.push({
+              id: saved.build.id, workspaceId, projectId: saved.build.projectId || activeProjectId,
+              title: saved.build.title, objective: saved.build.objective,
+              htmlDoc: saved.version.htmlDoc, language: saved.version.language,
+              sourceFiles: saved.version.sourceFiles || [], currentVersion: saved.build.currentVersion,
+              versions: [saved.version], createdAt: saved.build.createdAt, updatedAt: saved.build.updatedAt
+            });
+            migratedLegacyIds.add(legacy.id);
+          } catch (error) {
+            showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
+          } finally {
+            migratingBuildIdsRef.current.delete(legacy.id);
+          }
+        }
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,
-          ...previous.filter((build) => build.localOnly || !serverIds.has(build.id))
+          ...previous.filter((build) =>
+            (build.localOnly && !migratedLegacyIds.has(build.id)) ||
+            (!build.localOnly && !serverIds.has(build.id))
+          )
         ]);
       } catch (error) {
         if (!cancelled) showToast(error.message || 'Unable to restore workspace builds.', 'error');
