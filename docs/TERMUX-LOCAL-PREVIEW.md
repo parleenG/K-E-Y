@@ -10,7 +10,7 @@ This runs the **cumulative K.E.Y. application** on your Android device while usi
 - Access to the K.E.Y. Supabase project `zlmrqkndtwykunetuvnh`.
 - The Supabase database password / connection details. Use the **Session pooler** connection string in the Dashboard. Do not paste database passwords into chat or commit them.
 
-The existing Supabase project already contains K.E.Y.'s core schema, restricted API/worker roles and RLS. The My Builds tables and grants have now been added. Do not create a second local database or rerun the initial schema from scratch.
+The existing Supabase project already contains K.E.Y.'s core schema, restricted API/worker roles and RLS. The My Builds tables and grants have now been added. Chat history is also persisted in Supabase and orchestration runs retain their chat-session association. Legacy local chat history and local-only builds are imported into the workspace on sign-in. Do not create a second local database or rerun the initial schema from scratch.
 
 Optional Whisper and OmniVoice Python services are not required for the core app.
 
@@ -92,7 +92,7 @@ The connected Supabase project has the K.E.Y. core schema and the additive My Bu
 npm run db:migrate
 ```
 
-It should report no pending migrations after the branch containing migration 016 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
+It should report no pending migrations after the branch containing migration 017 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
 
 ## 6. Start the integrated application
 
