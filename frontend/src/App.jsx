@@ -6267,18 +6267,29 @@ Return ONLY valid JSON matching this schema:
       }
       
 
-      setMemories((prev) => [
-        {
-          id: `mem-${Date.now()}`,
-          projectId: activeProjectId,
-          category: 'discovery',
-          title: `Run ${runId}: ${objective.slice(0, 64)}`,
-          summary: latestSnapshot.finalOutput.replace(/[#*`]/g, '').slice(0, 260) + '...',
-          source: `KEY Supervisor Synthesis (${backendRunId})`,
-          createdAt: new Date().toISOString()
-        },
-        ...prev
-      ]);
+      const synthesizedMemory = {
+        id: `mem-${Date.now()}`,
+        projectId: activeProjectId,
+        category: 'discovery',
+        title: `Run ${runId}: ${objective.slice(0, 64)}`,
+        summary: latestSnapshot.finalOutput.replace(/[#*`]/g, '').slice(0, 260) + '...',
+        source: `KEY Supervisor Synthesis (${backendRunId})`,
+        createdAt: new Date().toISOString()
+      };
+      setMemories((previous) => [synthesizedMemory, ...previous]);
+      if (backendOnline && authUser?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId) && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '')) {
+        fetch('/api/v1/memory', {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspaceId, projectId: activeProjectId, title: synthesizedMemory.title,
+            summary: synthesizedMemory.summary, category: 'discovery', source: synthesizedMemory.source
+          })
+        }).then(readProviderApiResponse).then((data) => {
+          setMemories((previous) => previous.map((memory) => memory.id === synthesizedMemory.id ? data.memory : memory));
+        }).catch(() => {
+          showToast('Run completed, but its summary could not be saved to project memory.', 'warning');
+        });
+      }
 
       emitEvent({
         projectId: activeProjectId,
