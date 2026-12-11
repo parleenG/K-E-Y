@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
+import { deriveRunVerification } from './verification.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
@@ -95,9 +96,16 @@ export function createTaskWorker({
           WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
       } else {
         const err=failure(outcome.error),retry=RETRYABLE.has(outcome.error?.code)&&locked.rows[0].attempt_count<locked.rows[0].max_attempts;
-        await db.query(`UPDATE run_tasks SET status=$3,result=$4,lease_until=NULL,lease_token=NULL,next_attempt_at=CASE WHEN $5::boolean THEN now()+($6::int * interval '1 millisecond') ELSE NULL END,updated_at=now() WHERE workspace_id=$1 AND id=$2`,[candidate.workspaceId,task.id,retry?'ready':'failed',{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null},retry,retry?retryDelayMs(locked.rows[0].attempt_count):0]);
-        await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,retry?'task.retry_scheduled':'task.failed',retry?'Temporary failure; task will be retried.':'Task failed: '+task.title,{error:err,retryable:retry,delayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
-        if(!retry) {
+        const verificationUnavailable=task.task_key==='final_verification'&&!retry;
+        const nextTaskStatus=retry?'ready':verificationUnavailable?'completed':'failed';
+        const taskResult=verificationUnavailable
+          ?{verificationError:err,retryable:false}
+          :{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null};
+        await db.query(`UPDATE run_tasks SET status=$3,result=$4,lease_until=NULL,lease_token=NULL,next_attempt_at=CASE WHEN $5::boolean THEN now()+($6::int * interval '1 millisecond') ELSE NULL END,updated_at=now() WHERE workspace_id=$1 AND id=$2`,[candidate.workspaceId,task.id,nextTaskStatus,taskResult,retry,retry?retryDelayMs(locked.rows[0].attempt_count):0]);
+        const eventType=retry?'task.retry_scheduled':verificationUnavailable?'verification.unavailable':'task.failed';
+        const eventMessage=retry?'Temporary failure; task will be retried.':verificationUnavailable?'Independent verification was unavailable after its allowed attempts.':'Task failed: '+task.title;
+        await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,eventType,eventMessage,{error:err,retryable:retry,delayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
+        if(!retry&&!verificationUnavailable) {
           await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.failed',$3,$4)",[candidate.workspaceId,candidate.runId,'Run failed after a task exhausted retries.',{failedTask:task.task_key,error:err}]);
@@ -107,9 +115,12 @@ export function createTaskWorker({
       }
       const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
-        const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
-        await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'not_run'}]);
-        await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Verification has not run.',{taskCount:tasks.rowCount,verified:false}]);
+        const tasks=await db.query('SELECT task_key,title,attempt_count,result,assigned_provider_connection_id,input,status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+        const verification=deriveRunVerification(tasks.rows);
+        const runResult={tasks:tasks.rows,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
+        await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,runResult]);
+        const completionMessage=verification.verified?'All tasks completed and independent verification passed.':'All tasks completed; verification status: '+verification.status+'.';
+        await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,completionMessage,{taskCount:tasks.rowCount,verified:verification.verified,verificationStatus:verification.status}]);
         await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
         return true;
       }
