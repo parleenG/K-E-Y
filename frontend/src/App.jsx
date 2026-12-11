@@ -5354,8 +5354,10 @@ function KEYOSApp() {
         completedAt: summary.completedAt || null,
         error: summary.result?.error?.message || existing?.error || null,
         backendResult: summary.result || null,
-        verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verified: summary.result?.verified === true,
+        verificationStatus: summary.result?.verificationStatus || 'not_run',
+        verification: summary.result?.verification || null,
+        verificationNote: summary.result?.verification?.summary || 'Independent verification has not run.'
       };
     };
 
@@ -6136,7 +6138,18 @@ Return ONLY valid JSON matching this schema:
           requiredCapabilities: ['synthesis', 'summarization'],
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
-          verificationNote: 'Independent verification has not run.'
+          verificationNote: 'Waiting for independent verification.'
+        }], ['final_verification', {
+          id: 'final_verification',
+          title: 'Independent final verification',
+          role: 'verifier',
+          assignedAgentName: verifierAgent?.name || 'Quality Verifier',
+          providerId: verifierRoute.provider.id,
+          modelId: verifierRoute.model.id,
+          requiredCapabilities: ['verification', 'reasoning'],
+          dependencies: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+          verified: false,
+          verificationNote: 'Independent evidence review.'
         }]] )
       ]);
 
@@ -6188,7 +6201,11 @@ Return ONLY valid JSON matching this schema:
           outputTokens,
           totalTokens: inputTokens + outputTokens,
           totalCost,
-          backendResult: snapshot.run.result || null
+          backendResult: snapshot.run.result || null,
+          verified: snapshot.run.result?.verified === true,
+          verificationStatus: snapshot.run.result?.verificationStatus || 'not_run',
+          verification: snapshot.run.result?.verification || null,
+          verificationNote: snapshot.run.result?.verification?.summary || 'Independent verification has not run.'
         });
         return { status: snapshot.run.status, tasks: mappedTasks, finalOutput, result: snapshot.run.result || null };
       };
