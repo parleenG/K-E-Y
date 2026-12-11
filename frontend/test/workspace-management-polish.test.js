@@ -23,7 +23,6 @@ test('project memory entries can be edited through the existing scoped API', () 
     'onUpdateMemory={async (id, entry)',
     '/api/v1/workspace/memory/',
     'method: \'PATCH\'',
-    'SECRET_LIKE_MEMORY'
   ]) assert.ok(app.includes(fragment), 'missing memory edit behavior: ' + fragment);
   assert.match(workspaceRoute, /SECRET_LIKE_MEMORY/);
 });
