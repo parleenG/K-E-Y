@@ -35,7 +35,7 @@ test('Anthropic and Gemini provider-specific billable categories are normalized'
     usageStatus: 'reported'
   });
   assert.deepEqual(normalizeProviderUsage('gemini', {
-    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: 6, thoughtsTokenCount: 3, totalTokenCount: 40 }
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: 6, thoughtsTokenCount: 3, totalTokenCount: 43 }
   }), {
     inputTokens: 30,
     outputTokens: 10,
