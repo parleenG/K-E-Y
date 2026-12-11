@@ -5,6 +5,7 @@ ALTER TABLE public.provider_model_pricing
     CHECK (input_tokens_min >= 0),
   ADD COLUMN input_tokens_max bigint,
   ADD COLUMN reasoning_output_included_in_output boolean NOT NULL DEFAULT false,
+  ADD COLUMN cached_input_must_be_zero boolean NOT NULL DEFAULT false,
   DROP CONSTRAINT IF EXISTS provider_model_pricing_provider_model_id_effective_from_key;
 
 ALTER TABLE public.provider_model_pricing
@@ -26,24 +27,24 @@ INSERT INTO public.provider_model_pricing (
   provider,model_id,input_usd_per_million,output_usd_per_million,
   cached_input_usd_per_million,cache_creation_usd_per_million,reasoning_output_usd_per_million,
   effective_from,effective_to,source_url,source_note,verified_at,catalogue_version,
-  input_tokens_min,input_tokens_max,reasoning_output_included_in_output
+  input_tokens_min,input_tokens_max,reasoning_output_included_in_output,cached_input_must_be_zero
 ) VALUES
 (
   'gemini','gemini-2.5-pro',1.25,10.00,NULL,NULL,NULL,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts <=200K tokens. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,200001,true
+  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,200001,true,true
 ),
 (
   'gemini','gemini-2.5-pro',2.50,15.00,NULL,NULL,NULL,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,true
+  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,true,true
 ),
 (
   'gemini','gemini-2.5-flash-lite',0.10,0.40,NULL,NULL,NULL,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,NULL,true
+  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,NULL,true,true
 )
 ON CONFLICT (provider,model_id,effective_from,input_tokens_min) DO NOTHING;
