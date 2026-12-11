@@ -1592,7 +1592,7 @@ function OrchestratorWorkspace({
                     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
-                          Synthesized Deliverable · {run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
+                          Synthesized Deliverable · {run.verificationStatus === 'verified' ? 'Independent Review Passed' : run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus?.startsWith('model_review_') ? 'Model Review Needs Attention' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
                           {linkedBuild && (
@@ -1613,6 +1613,9 @@ function OrchestratorWorkspace({
                       {run.verificationNote && (
                         <div className={`rounded-xl border px-3 py-2.5 space-y-2 ${run.verificationStatus === 'structural_checks_passed' ? 'border-emerald-200 bg-emerald-50/60' : run.verificationStatus === 'issues_found' || run.verificationStatus === 'unavailable' ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
                           <p className="text-[11px] text-slate-700">{run.verificationNote}</p>
+                          {run.verificationSummary && (
+                            <p className="text-[11px] leading-relaxed text-slate-600">{run.verificationSummary}</p>
+                          )}
                           {run.verificationChecks?.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                               {run.verificationChecks.map((check) => (
@@ -5274,7 +5277,7 @@ function KEYOSApp() {
         title: row.title || prior?.title || row.task_key,
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
-        output: result.text || result.output || result.error?.message || '',
+        output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
         modelId,
@@ -5285,7 +5288,9 @@ function KEYOSApp() {
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
         dependencies: Array.isArray(row.dependencies) ? row.dependencies : prior?.dependencies || [],
         verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verificationNote: row.task_key === 'final_verification'
+          ? (result.verificationError ? 'Independent review unavailable; the deliverable was preserved.' : 'Independent model review completed; see the run verification summary.')
+          : 'Independent verification has not run.'
       };
     };
 
@@ -5323,15 +5328,20 @@ function KEYOSApp() {
         verified: summary.result?.verified === true,
         verificationStatus: summary.result?.verificationStatus || 'not_run',
         verificationChecks: summary.result?.verification?.checks || [],
-        verificationNote: summary.result?.verificationStatus === 'structural_checks_passed'
-          ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
-          : summary.result?.verificationStatus === 'issues_found'
-            ? 'Verification checks found incomplete evidence. This run is not verified.'
-            : summary.result?.verificationStatus === 'unavailable'
-              ? 'Verification was unavailable. This run is not verified.'
-              : summary.result?.verificationStatus === 'pending'
-                ? 'All tasks completed. Structural verification is running.'
-                : 'Independent verification has not run.'
+        verificationSummary: summary.result?.verification?.modelReview?.summary || null,
+        verificationNote: summary.result?.verificationStatus === 'verified'
+          ? 'Structural checks and a separate-model review passed. Model review is evidence-based assistance, not a mathematical proof.'
+          : summary.result?.verificationStatus === 'structural_checks_passed'
+            ? 'Deterministic structural checks passed. No independent model review was performed for this run.'
+            : summary.result?.verificationStatus === 'issues_found'
+              ? 'Verification checks found incomplete evidence. This run is not verified.'
+              : summary.result?.verificationStatus?.startsWith('model_review_')
+                ? 'Independent model review: ' + summary.result.verificationStatus.replace('model_review_', '').replaceAll('_', ' ') + '. This run is not marked verified.'
+                : summary.result?.verificationStatus === 'unavailable'
+                  ? 'Verification was unavailable. This run is not verified.'
+                  : summary.result?.verificationStatus === 'pending'
+                    ? 'Execution finished. Independent review and structural checks are running.'
+                    : 'Verification has not run.'
       };
     };
 
@@ -5854,6 +5864,24 @@ Return ONLY valid JSON matching this schema:
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
 
+      // Prefer a different model (and, when available, a different provider) for the final review.
+      // If no distinct model is connected, keep the run usable and report structural-only verification.
+      const verifierAgent = directResponse ? null
+        : agents.find((agent) => agent.enabled && agent.role === 'verifier') || synthAgent || agents[0];
+      const verifierProviders = directResponse ? [] : serverProviders.map((provider) => ({
+        ...provider,
+        models: (provider.models || []).filter((model) =>
+          model.enabled !== false &&
+          !(provider.id === synthRoute.provider.id && model.id === synthRoute.model.id)
+        )
+      })).filter((provider) => provider.models.length > 0);
+      const verifierRoute = directResponse ? null : ModelRouter.selectRoute({
+        providers: verifierProviders,
+        agent: verifierAgent,
+        task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
+        routingStrategy: 'quality'
+      });
+
       const attachmentContext = (attachments || []).slice(0, 5).map((attachment) => ({
         name: String(attachment.name || 'Attachment').slice(0, 160),
         content: String(attachment.content || '').slice(0, 3000)
@@ -5942,6 +5970,7 @@ Return ONLY valid JSON matching this schema:
         dependsOn: routedTasks.map((task) => task.id),
         input: {
           modelId: synthRoute.model.id,
+          providerType: synthRoute.provider.typeId,
           agentRole: 'synthesizer',
           agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
           agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
@@ -5958,6 +5987,35 @@ Return ONLY valid JSON matching this schema:
           outputFormat: 'markdown'
         }
       });
+
+      const includeVerifierTask = !directResponse && Boolean(verifierRoute?.provider?.serverConnectionId) && backendTasks.length < 30;
+      if (includeVerifierTask) {
+        backendTasks.push({
+          key: 'final_verification',
+          title: 'Independent model review',
+          instructions: [
+            'Review the original objective, the final synthesis, and the completed specialist evidence supplied in dependencies.',
+            'Act as a skeptical independent reviewer. Do not rewrite the deliverable and do not assume the synthesis is correct.',
+            'Check up to 8 concrete acceptance criteria derived from the objective. Cite specific evidence from the supplied outputs for every check.',
+            'If evidence is missing, ambiguous, contradictory, or marked output_truncated, use status "uncertain" and verdict "needs_review". Never invent evidence.',
+            'Return ONLY JSON: {"verdict":"pass|fail|needs_review","summary":"brief assessment","checks":[{"criterion":"specific criterion","status":"pass|fail|uncertain","evidence":"specific evidence or what is missing"}]}.',
+            'Use verdict "pass" only when every check passes with direct evidence. Use "fail" when a required criterion is demonstrably unmet. Otherwise use "needs_review".'
+          ].join(' '),
+          providerConnectionId: verifierRoute.provider.serverConnectionId,
+          modelId: verifierRoute.model.id,
+          dependsOn: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+          input: {
+            modelId: verifierRoute.model.id,
+            providerType: verifierRoute.provider.typeId,
+            agentRole: 'verifier',
+            agentName: String(verifierAgent?.name || 'Independent reviewer').slice(0, 120),
+            agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
+            maxOutputTokens: 1400,
+            objective,
+            outputFormat: 'strict_json'
+          }
+        });
+      }
 
       const createResponse = await fetch('/api/v1/runs', {
         method: 'POST',
@@ -5998,7 +6056,18 @@ Return ONLY valid JSON matching this schema:
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
           verificationNote: 'Independent verification has not run.'
-        }]] )
+        }], ...(includeVerifierTask ? [['final_verification', {
+          id: 'final_verification',
+          title: 'Independent model review',
+          role: 'reviewer',
+          assignedAgentName: verifierAgent?.name || 'Independent reviewer',
+          providerId: verifierRoute.provider.id,
+          modelId: verifierRoute.model.id,
+          requiredCapabilities: ['verification', 'reasoning', 'analysis'],
+          dependencies: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+          verified: false,
+          verificationNote: 'Independent model review is pending.'
+        }]] : [])] )
       ]);
 
       const mapBackendTask = (row) => {
@@ -6017,14 +6086,16 @@ Return ONLY valid JSON matching this schema:
           backendTaskId: row.id,
           title: row.title,
           status: row.status === 'ready' ? 'pending' : row.status,
-          output: result.text || result.output || result.error?.message || '',
+          output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
           inputTokens,
           outputTokens,
           latencyMs: Number(result.latencyMs) || null,
           estimatedCost,
           retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
           verified: false,
-          verificationNote: 'Independent verification has not run.'
+          verificationNote: row.task_key === 'final_verification'
+            ? (result.verificationError ? 'Independent review unavailable; the deliverable was preserved.' : 'Independent model review completed; see the run verification summary.')
+            : 'Independent verification has not run.'
         };
       };
 

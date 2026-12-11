@@ -33,8 +33,14 @@ export function createTaskWorker({
       const runConcurrency=Math.max(1,Math.min(8,Number(run.rows[0].input?.concurrency)||2));
       const active=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until>now()",[candidate.workspaceId,candidate.runId]);
       if(active.rows[0].count>=runConcurrency) return null;
-      const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
+      const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN task_key='final_verification' AND attempt_count>=max_attempts THEN 'completed' WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
       for(const recovered of expired.rows) {
+        if(recovered.status==='completed'&&recovered.task_key==='final_verification') {
+          const err={code:'TASK_LEASE_EXPIRED',message:'Independent model review did not finish within its allowed attempts.'};
+          await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{verificationError:err,retryable:false}]);
+          await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'task.verification_unavailable','Independent model review exhausted its worker attempts; the deliverable will still be finalized.',{taskKey:recovered.task_key,error:err}]);
+          continue;
+        }
         if(recovered.status==='failed') {
           const err={code:'TASK_LEASE_EXPIRED',message:'Task worker lease expired after the maximum number of attempts.'};
           await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{error:err,retryable:false}]);
@@ -51,10 +57,23 @@ export function createTaskWorker({
         AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
         WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')
         ORDER BY t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[candidate.workspaceId,candidate.runId]);
-      if(!selected.rowCount) return null;
+      if(!selected.rowCount) {
+        const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+        if(counts.rows[0].open===0&&counts.rows[0].failed===0&&typeof verifyRun==='function') {
+          const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+          await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks settled. Final verification is starting.',{taskCount:tasks.rowCount,verified:false}]);
+          await db.query("UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+        }
+        return null;
+      }
       const task=selected.rows[0];
       const dependencies=await db.query(
-        `SELECT p.task_key,p.title,COALESCE(p.result->>'text',p.result->>'output') AS output
+        `SELECT p.task_key,p.title,
+                LEFT(COALESCE(p.result->>'text',p.result->>'output',''),
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output,
+                (LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
@@ -98,7 +117,14 @@ export function createTaskWorker({
         const err=failure(outcome.error),retry=RETRYABLE.has(outcome.error?.code)&&locked.rows[0].attempt_count<locked.rows[0].max_attempts;
         await db.query(`UPDATE run_tasks SET status=$3,result=$4,lease_until=NULL,lease_token=NULL,next_attempt_at=CASE WHEN $5::boolean THEN now()+($6::int * interval '1 millisecond') ELSE NULL END,updated_at=now() WHERE workspace_id=$1 AND id=$2`,[candidate.workspaceId,task.id,retry?'ready':'failed',{error:err,retryable:retry,retryDelayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null},retry,retry?retryDelayMs(locked.rows[0].attempt_count):0]);
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,retry?'task.retry_scheduled':'task.failed',retry?'Temporary failure; task will be retried.':'Task failed: '+task.title,{error:err,retryable:retry,delayMs:retry?retryDelayMs(locked.rows[0].attempt_count):null}]);
-        if(!retry) {
+        if(!retry&&task.task_key==='final_verification') {
+          const verificationError={code:err.code,message:'Independent model review could not be completed after its allowed attempts.'};
+          await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{verificationError,retryable:false}]);
+          await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.verification_unavailable','Independent model review is unavailable; the completed deliverable will be preserved.',{error:verificationError}]);
+          await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+            AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
+            WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
+        } else if(!retry) {
           await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.failed',$3,$4)",[candidate.workspaceId,candidate.runId,'Run failed after a task exhausted retries.',{failedTask:task.task_key,error:err}]);
@@ -108,7 +134,7 @@ export function createTaskWorker({
       }
       const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
-        const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+        const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
         if (typeof verifyRun === 'function') {
           await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Deterministic verification checks have started.',{taskCount:tasks.rowCount,verified:false}]);
@@ -140,7 +166,7 @@ export function createTaskWorker({
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||run.rows[0].status!=='verifying') return false;
-      const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+      const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
       const safeVerification=verification&&typeof verification==='object'&&!Array.isArray(verification)?verification:{
         verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',
         semanticVerification:'not_performed',checks:[],findings:[{id:'verifier_unavailable',message:'Verification could not be completed.'}]
@@ -150,11 +176,15 @@ export function createTaskWorker({
       const result={tasks:tasks.rows,verified,verificationStatus,verification:safeVerification};
       if(JSON.stringify(result).length>250000) throw new Error('Verification result exceeds storage limit.');
       await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,result]);
-      const message=verificationStatus==='structural_checks_passed'
-        ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
-        : verificationStatus==='issues_found'
-          ? 'Verification checks found incomplete evidence. The run is not verified.'
-          : 'Verification was unavailable. The run is not verified.';
+      const message=verified
+        ? 'Deterministic structural checks and independent model review passed.'
+        : verificationStatus==='structural_checks_passed'
+          ? 'Deterministic structural checks passed. Semantic correctness has not been independently reviewed.'
+          : verificationStatus==='issues_found'
+            ? 'Verification checks found incomplete evidence. The run is not verified.'
+            : verificationStatus.startsWith('model_review_')
+              ? 'Independent model review did not pass or was inconclusive. The deliverable is preserved but not marked verified.'
+              : 'Verification was unavailable. The run is not verified.';
       await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[candidate.workspaceId,candidate.runId,'run.verification_completed',message,{verified,verificationStatus,checkCount:Array.isArray(safeVerification.checks)?safeVerification.checks.length:0}]);
       await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
       return true;
