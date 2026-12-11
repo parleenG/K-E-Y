@@ -3,3 +3,4 @@ fastapi
 uvicorn[standard]
 soundfile
 numpy
+faster-whisper
