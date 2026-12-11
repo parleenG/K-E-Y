@@ -1611,7 +1611,7 @@ function OrchestratorWorkspace({
                         </div>
                       </div>
                       {run.verificationNote && (
-                        <div className={`rounded-xl border px-3 py-2.5 space-y-2 ${run.verificationStatus === 'independently_verified' || run.verificationStatus === 'structural_checks_passed' ? 'border-emerald-200 bg-emerald-50/60' : run.verificationStatus === 'issues_found' || run.verificationStatus === 'unavailable' ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                        <div className={`rounded-xl border px-3 py-2.5 space-y-2 ${run.verificationStatus === 'independently_verified' || run.verificationStatus === 'structural_checks_passed' ? 'border-emerald-200 bg-emerald-50/60' : run.verificationStatus === 'issues_found' || run.verificationStatus === 'unavailable' || run.verificationStatus === 'not_independent' ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
                           <p className="text-[11px] text-slate-700">{run.verificationNote}</p>
                           {run.verificationChecks?.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -5324,7 +5324,7 @@ function KEYOSApp() {
         verificationStatus: summary.result?.verificationStatus || 'not_run',
         verificationChecks: summary.result?.verification?.checks || [],
         verificationNote: summary.result?.verificationStatus === 'independently_verified'
-          ? 'An independent model on a separate provider reviewed the final deliverable and passed the required evidence checks.'
+          ? 'An independent model on a separate provider passed the required evidence checks. This automated review is not a guarantee.'
           : summary.result?.verificationStatus === 'structural_checks_passed'
             ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
             : summary.result?.verificationStatus === 'not_independent'
