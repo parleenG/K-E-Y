@@ -43,17 +43,19 @@ test('versioned pricing selects effective rates and preserves finalized historic
   try {
     const geminiLowTier = await priceProviderUsageAttempt(db, {
       provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
-      usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000}
+      usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202000}
     });
     assert.equal(geminiLowTier.status,'priced');
     assert.ok(Math.abs(geminiLowTier.estimatedCost-0.00027)<1e-12);
     assert.deepEqual(geminiLowTier.snapshot.inputTokenRange,{minInclusive:0,maxExclusive:200001});
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputIncludedInOutput,false);
+    assert.equal(geminiLowTier.snapshot.rates.reasoningOutputAdditive,true);
+    assert.equal(geminiLowTier.snapshot.rates.providerTotalMustEqualUsage,true);
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputUsdPerMillion,'10.00');
 
     const geminiHighTier = await priceProviderUsageAttempt(db, {
       provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
-      usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000}
+      usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202002}
     });
     assert.equal(geminiHighTier.status,'priced');
     assert.ok(Math.abs(geminiHighTier.estimatedCost-0.0005300025)<1e-12);
