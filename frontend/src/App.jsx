@@ -5277,7 +5277,7 @@ function KEYOSApp() {
         title: row.title || prior?.title || row.task_key,
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
-        output: result.text || result.output || result.error?.message || '',
+        output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
         modelId,
@@ -5288,7 +5288,9 @@ function KEYOSApp() {
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
         dependencies: Array.isArray(row.dependencies) ? row.dependencies : prior?.dependencies || [],
         verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verificationNote: row.task_key === 'final_verification'
+          ? (result.verificationError ? 'Independent review unavailable; the deliverable was preserved.' : 'Independent model review completed; see the run verification summary.')
+          : 'Independent verification has not run.'
       };
     };
 
@@ -6083,14 +6085,16 @@ Return ONLY valid JSON matching this schema:
           backendTaskId: row.id,
           title: row.title,
           status: row.status === 'ready' ? 'pending' : row.status,
-          output: result.text || result.output || result.error?.message || '',
+          output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
           inputTokens,
           outputTokens,
           latencyMs: Number(result.latencyMs) || null,
           estimatedCost,
           retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
           verified: false,
-          verificationNote: 'Independent verification has not run.'
+          verificationNote: row.task_key === 'final_verification'
+            ? (result.verificationError ? 'Independent review unavailable; the deliverable was preserved.' : 'Independent model review completed; see the run verification summary.')
+            : 'Independent verification has not run.'
         };
       };
 
