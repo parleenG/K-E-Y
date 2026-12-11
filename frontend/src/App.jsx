@@ -147,7 +147,7 @@ class KEYErrorBoundary extends Component {
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Provider vault request failed (HTTP ${response.status}).`);
+    throw new Error(data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`);
   }
   return data;
 }
@@ -164,7 +164,7 @@ function mapServerProvider(connection, existing = null) {
     baseUrl: connection.baseUrl || template?.defaultBaseUrl || '',
     organizationId: connection.organizationId || null,
     encryptedKey: null,
-    maskedKey: 'Stored securely on server',
+    maskedKey: connection.credentialExpiresAt ? 'Temporary session · 24h sliding expiry' : 'Reconnect required',
     enabled: connection.status === 'connected',
     status: connection.status,
     lastTestedAt: connection.lastValidatedAt || null,
@@ -3594,11 +3594,11 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -3620,7 +3620,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         });
       })
       .catch((err) => {
-        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
       });
     return () => { cancelled = true; };
   }, [authUser?.id, workspaceId, setProviders, showToast]);
@@ -3675,7 +3675,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   const handleSaveAndVerify = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      showToast('Sign in to connect a provider session.', 'info');
       return;
     }
     setTesting(true);
@@ -3719,7 +3719,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         showToast(`${selectedTemplate.name} validated and activated.`, 'success');
       } catch (validationError) {
         setProviders((previous) => upsertServerProvider(previous, saved.connection));
-        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to save provider credential.', 'error');
@@ -3865,7 +3865,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       }
     }
     setProviders((prev) => prev.filter((p) => p.id !== connectedProvider.id));
-    showToast(`Removed ${selectedTemplate.name} from the workspace vault.`, 'info');
+    showToast(`Removed ${selectedTemplate.name} and deleted its temporary credential session.`, 'info');
   };
 
   const filterTabs = [
@@ -3969,11 +3969,11 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -3989,7 +3989,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         ));
       })
       .catch((err) => {
-        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
       });
     return () => { cancelled = true; };
   }, [isOpen, authUser?.id, workspaceId, setProviders, showToast]);
@@ -4003,7 +4003,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const handleQuickSave = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      showToast('Sign in to connect a provider session.', 'info');
       return;
     }
     if (!keyInput.trim() && !existing?.serverConnectionId) {
@@ -4038,7 +4038,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         showToast(`${activeTpl.name} validated and activated.`, 'success');
       } catch (validationError) {
         setProviders((previous) => upsertServerProvider(previous, saved.connection));
-        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to store provider credential.', 'error');
@@ -4142,7 +4142,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                     }
                   }
                   setProviders((prev) => prev.filter((p) => p.id !== existing.id));
-                  showToast(`Removed ${activeTpl.name} credential from vault.`, 'info');
+                  showToast(`Removed ${activeTpl.name} and deleted its temporary credential session.`, 'info');
                 }}
                 className="text-rose-400 hover:underline text-[11px]"
               >
@@ -4895,6 +4895,72 @@ function KEYOSApp() {
       return DEFAULT_PROVIDERS;
     }
   });
+
+  const providerSessionExpiryNoticesRef = useRef(new Set());
+  useEffect(() => {
+    if (!authUser?.id || !workspaceId) return undefined;
+    let cancelled = false;
+    let inFlight = false;
+    const renewActiveProviderSessions = async () => {
+      if (cancelled || inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
+        const active = providers.filter((provider) =>
+          provider.serverConnectionId && provider.status === 'connected' && provider.enabled !== false
+        );
+        for (const provider of active) {
+          if (cancelled) break;
+          try {
+            const response = await fetch(
+              `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/session/renew`,
+              {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ workspaceId })
+              }
+            );
+            if (response.status === 409) {
+              setProviders((previous) => previous.map((item) =>
+                item.serverConnectionId === provider.serverConnectionId
+                  ? { ...item, status: 'needs_reconnect', enabled: false, maskedKey: 'Session expired · reconnect required' }
+                  : item
+              ));
+              if (!providerSessionExpiryNoticesRef.current.has(provider.serverConnectionId)) {
+                providerSessionExpiryNoticesRef.current.add(provider.serverConnectionId);
+                showToast(`${provider.name} session expired. Reconnect it to continue using its models.`, 'warning');
+              }
+              continue;
+            }
+            if (!response.ok) continue;
+            const data = await response.json().catch(() => ({}));
+            if (data.credentialExpiresAt) {
+              setProviders((previous) => previous.map((item) =>
+                item.serverConnectionId === provider.serverConnectionId
+                  ? { ...item, credentialExpiresAt: data.credentialExpiresAt }
+                  : item
+              ));
+            }
+          } catch {
+            // Temporary network failures do not invalidate a credential session.
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void renewActiveProviderSessions();
+    };
+    const interval = window.setInterval(() => void renewActiveProviderSessions(), 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void renewActiveProviderSessions();
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [authUser?.id, workspaceId, providers, setProviders, showToast]);
 
   const [agents, setAgents] = useState(() => {
     try {
