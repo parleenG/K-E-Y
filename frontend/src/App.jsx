@@ -1551,7 +1551,7 @@ function OrchestratorWorkspace({
                         </button>
                       )}
                       {run.totalTokens > 0 && (
-                        <span className="font-mono">{run.totalTokens.toLocaleString()} tok</span>
+                        <span className="font-mono">{run.totalTokens.toLocaleString()} reported tok</span>
                       )}
                       <button
                         type="button"
