@@ -1742,6 +1742,17 @@ function OrchestratorWorkspace({
 function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask }) {
   const [viewMode, setViewMode] = useState('topology');
   const tasks = activeRun?.tasks || [];
+  const verificationTask = tasks.find((task) => task.id === 'final_verification');
+  const verificationStatus = activeRun?.status === 'completed'
+    ? activeRun.verificationStatus || 'not_run'
+    : verificationTask && ['pending', 'ready', 'running'].includes(verificationTask.status)
+      ? 'in_progress'
+      : activeRun?.verificationStatus || 'not_run';
+  const verificationTone = verificationStatus === 'passed'
+    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+    : ['failed', 'needs_review', 'unavailable', 'invalid_response', 'limited_independence'].includes(verificationStatus)
+      ? 'border-amber-200 bg-amber-50/70 text-amber-900'
+      : 'border-slate-200 bg-slate-50 text-slate-700';
 
   return (
     <div className="space-y-4 min-w-0">
@@ -1775,6 +1786,37 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
           </div>
         }
       />
+
+      {activeRun && (verificationTask || verificationStatus !== 'not_run') && (
+        <div className={`rounded-xl border p-3.5 space-y-2 ${verificationTone}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold">Independent verification</div>
+            <span className="text-[10px] font-semibold uppercase tracking-wide">
+              {verificationStatus.replaceAll('_', ' ')}
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed">
+            {verificationStatus === 'in_progress'
+              ? 'A separate reviewer is checking the synthesized result against the objective and specialist evidence.'
+              : activeRun.verification?.summary
+                || (verificationStatus === 'limited_independence'
+                  ? 'The review passed, but it used the same provider and model as synthesis, so KEY does not mark the run independently verified.'
+                  : verificationStatus === 'not_run'
+                    ? 'Independent verification has not run.'
+                    : 'The deliverable is available, but KEY cannot mark it independently verified.')}
+          </p>
+          {activeRun.verification?.checks?.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {activeRun.verification.checks.slice(0, 5).map((check, index) => (
+                <div key={index} className="flex items-start gap-2 text-[11px]">
+                  <span className="font-semibold uppercase">{check.status}</span>
+                  <span className="min-w-0">{check.criterion}: {check.evidence}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {viewMode === 'topology' ? (
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-6 space-y-5">
