@@ -34,7 +34,7 @@ test('Gemini discovery keeps only models that support generateContent', () => {
     models: [
       { name: 'models/gemini-live', displayName: 'Gemini Live', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 100000, outputTokenLimit: 8000 },
       { name: 'models/gemini-embed', displayName: 'Gemini Embedding', supportedGenerationMethods: ['embedContent'], inputTokenLimit: 1000 },
-      { name: 'models/gemini-missing-id', supportedGenerationMethods: ['generateContent'] }
+      { supportedGenerationMethods: ['generateContent'] }
     ]
   });
   assert.deepEqual(models.map(({ id, contextWindow, maxOutputTokens }) => ({ id, contextWindow, maxOutputTokens })), [
