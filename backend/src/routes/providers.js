@@ -233,29 +233,31 @@ export function createProviderRouter({
   }
 
   async function loadCredential(userId,workspaceId,connectionId,{allowUnvalidated=false}={}) {
-    return databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
+    const row=await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
       const result=await db.query(
         'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,owner_user_id FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
         [workspaceId,connectionId]
       );
-      const row=result.rows[0];
-      if(!row) return null;
-      if(row.status==='disabled') {
-        const error=new Error('This provider is disabled. Enable it and reconnect to continue.');
-        error.status=409;error.code='PROVIDER_DISABLED';throw error;
-      }
-      if(!allowUnvalidated&&row.status!=='connected') {
-        const error=new Error('Reconnect and validate this provider before using it.');
-        error.status=409;error.code='PROVIDER_NOT_VALIDATED';throw error;
-      }
-      const session=await credentialBroker.get({workspaceId,connectionId});
-      if(!session) {
-        await db.query("UPDATE provider_connections SET status='needs_reconnect',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status<>'disabled'",[workspaceId,connectionId]);
-        const error=new Error('This provider session expired. Reconnect the provider to continue.');
-        error.status=409;error.code='CREDENTIAL_SESSION_EXPIRED';throw error;
-      }
-      return {row,secret:session.secret,expiresAt:session.expiresAt,baseUrl:providerUrl(row)};
+      return result.rows[0]||null;
     });
+    if(!row) return null;
+    if(row.status==='disabled') {
+      const error=new Error('This provider is disabled. Enable it and reconnect to continue.');
+      error.status=409;error.code='PROVIDER_DISABLED';throw error;
+    }
+    if(!allowUnvalidated&&row.status!=='connected') {
+      const error=new Error('Reconnect and validate this provider before using it.');
+      error.status=409;error.code='PROVIDER_NOT_VALIDATED';throw error;
+    }
+    const session=await credentialBroker.get({workspaceId,connectionId});
+    if(!session) {
+      await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
+        await db.query("UPDATE provider_connections SET status='needs_reconnect',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status<>'disabled'",[workspaceId,connectionId]);
+      });
+      const error=new Error('This provider session expired. Reconnect the provider to continue.');
+      error.status=409;error.code='CREDENTIAL_SESSION_EXPIRED';throw error;
+    }
+    return {row,secret:session.secret,expiresAt:session.expiresAt,baseUrl:providerUrl(row)};
   }
 
   function providerRequestHeaders(provider,secret) {
