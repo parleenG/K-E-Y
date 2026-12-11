@@ -10,6 +10,7 @@ import { createChatSessionRouter } from './routes/chat-sessions.js';
 import { createAccountRouter } from './routes/account.js';
 import { createProviderRouter } from './routes/providers.js';
 import { createRunRouter } from './routes/runs.js';
+import { createUsageEventsRouter } from './routes/usage-events.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
@@ -43,6 +44,7 @@ app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin,credentialBroker,rateLimitFactory}));
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}));
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
