@@ -1,0 +1,5 @@
+omnivoice
+fastapi
+uvicorn[standard]
+soundfile
+numpy
