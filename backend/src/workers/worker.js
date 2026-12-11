@@ -4,7 +4,7 @@ import { createDatabaseContext } from '../db/pool.js';
 import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
-import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { createRunVerifier } from './verification.js';
 
 const {Pool}=pg;
@@ -106,6 +106,7 @@ try {
   process.stdout.write('KEY task worker started.\n');
   await worker.start();
 } finally {
+  await closeEnvironmentCredentialBroker().catch(()=>{});
   await rawPool.end();
   process.stdout.write('KEY task worker stopped.\n');
 }
