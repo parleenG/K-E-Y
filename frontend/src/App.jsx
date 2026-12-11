@@ -6348,7 +6348,7 @@ Return ONLY valid JSON matching this schema:
         runId,
         projectId: activeProjectId,
         markdownText: latestSnapshot.finalOutput,
-        taskOutputs: latestSnapshot.tasks.filter((task) => task.id !== 'final_synthesis').map((task) => task.output)
+        taskOutputs: latestSnapshot.tasks.filter((task) => !['final_synthesis', 'final_verification'].includes(task.id)).map((task) => task.output)
       });
       if (extractedBuild) {
         const nextSourceFiles = mergeBuildSourceFiles(targetBuild?.sourceFiles || [], extractedBuild.sourceFiles || []);
