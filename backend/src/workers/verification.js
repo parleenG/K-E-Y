@@ -20,7 +20,7 @@ function parseIndependentReview(result) {
   try{parsed=JSON.parse(normalized);}catch{return{valid:false,status:'invalid_response',summary:'The independent model review response was not valid structured JSON.',checks:[]};}
   const verdicts=new Set(['pass','fail','needs_review']);
   const states=new Set(['pass','fail','uncertain']);
-  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||!verdicts.has(parsed.verdict)||!Array.isArray(parsed.checks)||parsed.checks.length<1||parsed.checks.length>20){
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||!verdicts.has(parsed.verdict)||!Array.isArray(parsed.checks)||parsed.checks.length<1||parsed.checks.length>8){
     return{valid:false,status:'invalid_response',summary:'The independent model review did not match the required verification format.',checks:[]};
   }
   const checks=parsed.checks.map((check)=>({
@@ -36,8 +36,9 @@ function parseIndependentReview(result) {
   return{valid:true,verdict:parsed.verdict,summary,checks,allChecksPassed:checks.every((check)=>check.status==='pass')};
 }
 
-function evaluateIndependentReview(tasks) {
+function evaluateIndependentReview(tasks, dependencies = []) {
   const reviewer=tasks.find((task)=>task.task_key==='final_verification');
+  const truncatedEvidence=dependencies.some((dependency)=>dependency.output_truncated===true);
   if(!reviewer)return{verified:false,status:'not_performed',details:null};
   if(reviewer.result?.verificationError||reviewer.result?.error){
     return{verified:false,status:'unavailable',details:{method:'independent_model_review',status:'unavailable',summary:'The independent model review could not be completed after its allowed attempts.',checks:[]}};
@@ -69,7 +70,8 @@ function evaluateIndependentReview(tasks) {
       verdict:parsed.verdict,
       summary:parsed.summary,
       checks:parsed.checks,
-      independence:independent?'separate_provider_or_model':'same_provider_and_model'
+      independence:independent?'separate_provider_or_model':'same_provider_and_model',
+      evidenceTruncated:truncatedEvidence
     }
   };
 }
@@ -94,7 +96,7 @@ export function verifyRunEvidence({ objective, tasks = [], dependencies = [] } =
     { id: 'final_synthesis_present', label: 'Final synthesis output present', passed: synthesisPresent, details: synthesis ? (synthesisPresent ? 'The synthesis task returned output.' : 'The synthesis task returned no output.') : 'No separate synthesis task was required for this run.' }
   ];
   const structuralPassed = checks.every((check) => check.passed);
-  const modelReview=evaluateIndependentReview(rows);
+  const modelReview=evaluateIndependentReview(rows,deps);
   const modelChecks=(modelReview.details?.checks||[]).map((check,index)=>({
     id:'model_review_'+index,
     label:check.criterion,
