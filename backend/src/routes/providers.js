@@ -84,14 +84,16 @@ export function createProviderRouter({
   router.get('/',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
-    const rows=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+    const workspaceData=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1',[workspaceId]);
+      if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
       const result=await db.query(
         'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at FROM provider_connections WHERE workspace_id=$1 ORDER BY created_at ASC',
         [workspaceId]
       );
-      return result.rows;
+      return {rows:result.rows,planCode:String(workspace.rows[0].plan_code||'free').toLowerCase()};
     });
-    const connections=await Promise.all(rows.map(async(row)=>{
+    const connections=await Promise.all(workspaceData.rows.map(async(row)=>{
       const session=await credentialBroker.inspect({workspaceId,connectionId:row.id});
       if(!session&&row.status==='connected') {
         await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
@@ -101,7 +103,8 @@ export function createProviderRouter({
       return safeConnection(row,session);
     }));
     res.setHeader('Cache-Control','no-store');
-    return res.json({connections});
+    const integrationLimit=getProviderIntegrationLimit(workspaceData.planCode);
+    return res.json({connections,entitlements:{planCode:workspaceData.planCode,integrationLimit,connectedIntegrations:connections.length,unlimitedIntegrations:integrationLimit===null}});
   }));
 
   router.post('/',authenticate,credentialLimiter,asyncRoute(async(req,res)=>{
