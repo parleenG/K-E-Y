@@ -4,6 +4,7 @@ import { createDatabaseContext } from '../db/pool.js';
 import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
+import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { createRunVerifier } from './verification.js';
 
 const {Pool}=pg;
@@ -84,7 +85,7 @@ async function releaseCandidate(candidate) {
 
 const worker=createTaskWorker({
   databaseContext,
-  executeTask:createProviderTaskExecutor({databaseContext}),
+  executeTask:createProviderTaskExecutor({databaseContext,credentialBroker:getEnvironmentCredentialBroker()}),
   verifyRun:createRunVerifier({databaseContext}),
   findCandidates,
   releaseCandidate,
