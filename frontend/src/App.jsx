@@ -6762,11 +6762,41 @@ Return ONLY valid JSON matching this schema:
                 <MemoryContextWorkspace
                   memories={projectMemories}
                   activeProjectId={activeProjectId}
-                  onAddMemory={(entry) => {
-                    setMemories((prev) => [entry, ...prev]);
-                    showToast('Saved context entry to project memory.', 'success');
+                  onAddMemory={async (entry) => {
+                    if (backendOnline && authUser?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId) && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '')) {
+                      try {
+                        const response = await fetch('/api/v1/memory', {
+                          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            workspaceId, projectId: activeProjectId, title: entry.title,
+                            summary: entry.summary, category: entry.category, source: entry.source
+                          })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        setMemories((previous) => [data.memory, ...previous.filter((memory) => memory.id !== entry.id)]);
+                        showToast('Saved context entry to project memory.', 'success');
+                      } catch (error) {
+                        showToast(error.message || 'Project memory could not be saved.', 'error');
+                      }
+                      return;
+                    }
+                    setMemories((previous) => [entry, ...previous]);
+                    showToast('Saved locally. Sign in to sync project memory across devices.', 'info');
                   }}
-                  onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
+                  onDeleteMemory={async (id) => {
+                    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id || '') && backendOnline && authUser?.id) {
+                      try {
+                        const response = await fetch('/api/v1/memory/' + encodeURIComponent(id) + '?workspaceId=' + encodeURIComponent(workspaceId), {
+                          method: 'DELETE', credentials: 'include'
+                        });
+                        if (!response.ok && response.status !== 204) await readProviderApiResponse(response);
+                      } catch (error) {
+                        showToast(error.message || 'Memory entry could not be deleted.', 'error');
+                        return;
+                      }
+                    }
+                    setMemories((previous) => previous.filter((memory) => memory.id !== id));
+                  }}
                 />
               )}
 
