@@ -147,7 +147,10 @@ class KEYErrorBoundary extends Component {
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`);
+    const error = new Error(data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`);
+    error.code = data?.error?.code || 'PROVIDER_REQUEST_FAILED';
+    error.data = data;
+    throw error;
   }
   return data;
 }
@@ -3721,7 +3724,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         });
         showToast(`${selectedTemplate.name} validated and activated.`, 'success');
       } catch (validationError) {
-        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
@@ -4044,7 +4047,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         setProviders((previous) => upsertServerProvider(previous, probe.connection || saved.connection));
         showToast(`${activeTpl.name} validated and activated.`, 'success');
       } catch (validationError) {
-        setProviders((previous) => upsertServerProvider(previous, saved.connection));
+        setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
