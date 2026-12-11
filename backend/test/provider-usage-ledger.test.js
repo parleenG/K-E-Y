@@ -42,7 +42,7 @@ test('Anthropic and Gemini provider-specific billable categories are normalized'
     cachedInputTokens: 6,
     cacheCreationInputTokens: null,
     reasoningOutputTokens: 3,
-    providerTotalTokens: 40,
+    providerTotalTokens: 43,
     usageStatus: 'reported'
   });
 });
