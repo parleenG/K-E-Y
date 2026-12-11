@@ -5863,6 +5863,14 @@ Return ONLY valid JSON matching this schema:
         description: String(activeProject.description || '').slice(0, 3000)
       } : null;
 
+      const synthesisMemoryPackage = selectRelevantProjectMemories(projectMemories, {
+        objective,
+        taskTitle: 'Final synthesis',
+        taskInstructions: 'Combine the verified specialist outputs into the final deliverable.',
+        projectDescription: activeProject?.description,
+        maxItems: 4,
+        maxChars: 4200
+      });
       const backendTasks = routedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
         const memoryPackage = selectRelevantProjectMemories(projectMemories, {
@@ -5938,22 +5946,13 @@ Return ONLY valid JSON matching this schema:
           agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
           agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
           project: projectContext,
-          memories: selectRelevantProjectMemories(projectMemories, {
-            objective,
-            taskTitle: 'Final synthesis',
-            taskInstructions: 'Combine the verified specialist outputs into the final deliverable.',
-            projectDescription: activeProject?.description,
-            maxItems: 4,
-            maxChars: 4200
-          }).items,
-          memoryContextMeta: (() => {
-            const selected = selectRelevantProjectMemories(projectMemories, {
-              objective, taskTitle: 'Final synthesis',
-              taskInstructions: 'Combine the verified specialist outputs into the final deliverable.',
-              projectDescription: activeProject?.description, maxItems: 4, maxChars: 4200
-            });
-            return { strategy: selected.selectionStrategy, selectedCount: selected.selectedCount, estimatedTokens: selected.estimatedTokens, characterCount: selected.characterCount };
-          })(),
+          memories: synthesisMemoryPackage.items,
+          memoryContextMeta: {
+            strategy: synthesisMemoryPackage.selectionStrategy,
+            selectedCount: synthesisMemoryPackage.selectedCount,
+            estimatedTokens: synthesisMemoryPackage.estimatedTokens,
+            characterCount: synthesisMemoryPackage.characterCount
+          },
           objective,
           buildRequested,
           outputFormat: 'markdown'
