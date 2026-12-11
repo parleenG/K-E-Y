@@ -62,11 +62,12 @@ export function selectRelevantProjectMemories(memories, {
     const remaining = maxChars - characterCount;
     if (remaining <= 120) break;
     const title = item.title.slice(0, Math.min(160, remaining));
-    const summaryBudget = Math.max(0, Math.min(1400, remaining - title.length - 24));
+    const source = item.source.slice(0, 120);
+    const summaryBudget = Math.max(0, Math.min(1400, remaining - title.length - source.length - 24));
     const summary = item.summary.slice(0, summaryBudget);
     if (!summary) continue;
-    const compact = { id: item.id, category: item.category, title, summary, source: item.source, createdAt: item.createdAt };
-    const size = title.length + summary.length + item.source.length + 24;
+    const compact = { id: item.id, category: item.category, title, summary, source, createdAt: item.createdAt };
+    const size = title.length + summary.length + source.length + 24;
     if (characterCount + size > maxChars) continue;
     selected.push(compact);
     characterCount += size;
