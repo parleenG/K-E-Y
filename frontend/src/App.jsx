@@ -4936,6 +4936,10 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
+  const projectsRef = useRef(projects);
+  const agentsRef = useRef(agents);
+  projectsRef.current = projects;
+  agentsRef.current = agents;
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5092,6 +5096,76 @@ function KEYOSApp() {
       es?.close();
     };
   }, [activeProjectId, authUser?.id]);
+
+  useEffect(() => {
+    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    let cancelled = false;
+    const syncWorkspaceResources = async () => {
+      try {
+        const [projectResponse, agentResponse] = await Promise.all([
+          fetch(`/api/v1/workspace/projects?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+        ]);
+        const projectData = await readProviderApiResponse(projectResponse);
+        const agentData = await readProviderApiResponse(agentResponse);
+        if (cancelled) return;
+        let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
+        if (!serverProjects.length) {
+          for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
+            const response = await fetch('/api/v1/workspace/projects', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
+            });
+            const data = await readProviderApiResponse(response);
+            if (data.project) serverProjects.push(data.project);
+          }
+        }
+        if (cancelled) return;
+        if (serverProjects.length) {
+          setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
+          setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
+        }
+        let serverAgents = Array.isArray(agentData.agents) ? agentData.agents : [];
+        if (!serverAgents.length) {
+          for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+            const response = await fetch('/api/v1/workspace/agents', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
+                modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+                capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+                status: agent.enabled === false ? 'disabled' : 'idle',
+                configuration: {
+                  description: String(agent.description || '').slice(0, 500),
+                  systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                  runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                  preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                  preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+                }
+              })
+            });
+            const data = await readProviderApiResponse(response);
+            if (data.agent) serverAgents.push(data.agent);
+          }
+        }
+        if (cancelled) return;
+        if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
+          id: agent.id, name: agent.name, role: agent.role,
+          runtimeType: agent.configuration?.runtimeType || 'native',
+          description: agent.configuration?.description || '',
+          capabilities: agent.capabilities || [],
+          preferredProviderId: agent.configuration?.preferredProviderId || 'auto',
+          preferredModelId: agent.configuration?.preferredModelId || agent.modelId || 'auto',
+          enabled: !['disabled', 'paused'].includes(agent.status),
+          systemPrompt: agent.configuration?.systemPrompt || ''
+        })));
+      } catch (error) {
+        if (!cancelled) showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
+      }
+    };
+    void syncWorkspaceResources();
+    return () => { cancelled = true; };
+  }, [backendOnline, authUser?.id, workspaceId, showToast]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
