@@ -45,6 +45,12 @@ Optional:
 
 Scale by running multiple worker instances. Each run stores its requested concurrency (1–8), while each worker process has its own global concurrency cap. Independent DAG tasks can run concurrently up to both limits. Queue leases prevent duplicate task claims. Task leases allow recovery after a worker exits unexpectedly. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
 
+## Workspace run and task quotas
+
+The API enforces workspace-scoped limits before accepting new runs. Defaults are 5 active runs and 100 active/pending tasks per workspace. Configure `KEY_MAX_ACTIVE_RUNS_PER_WORKSPACE` (1–1000) and `KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE` (1–10000) per deployment. A run can still contain at most 30 tasks, and requested per-run concurrency remains capped at 8.
+
+Quota checks run inside the workspace transaction and use a PostgreSQL transaction-scoped advisory lock keyed by workspace, so concurrent API instances cannot both pass the same capacity check. Idempotent retries return the existing run without consuming quota again. Requests over a workspace limit return HTTP 429 with a stable error code. These are operational abuse guardrails, not billing or token-spend quotas; do not treat unknown provider pricing or missing usage as zero cost.
+
 ## Shared API rate limiting
 
 The API uses the same Redis-compatible broker for atomic, cross-instance request counters. The global API limit is 120 requests per client IP per 60-second window. Authentication is limited to 10 requests per IP per 15-minute window. Provider credential changes are limited to 8 requests per authenticated user per 60-second window, provider validation/session renewal to 10, and direct provider chat to 30.
