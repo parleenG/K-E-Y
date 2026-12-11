@@ -6136,9 +6136,7 @@ Return ONLY valid JSON matching this schema:
           objective,
           buildRequested,
           outputFormat: 'json',
-          verificationMethod: 'independent_model_review',
-          synthesisModelId: synthRoute.model.id,
-          synthesisProviderConnectionId: synthRoute.provider.serverConnectionId
+          verificationMethod: 'independent_model_review'
         }
       });
 
