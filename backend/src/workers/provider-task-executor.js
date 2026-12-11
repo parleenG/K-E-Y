@@ -1,5 +1,5 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
-import { getEnvironmentVault } from '../security/provider-vault.js';
+import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 
 const PROVIDER_ENDPOINTS = Object.freeze({
   openai:'https://api.openai.com/v1',
@@ -45,7 +45,7 @@ function tokenUsage(provider,data) {
 
 export function createProviderTaskExecutor({
   databaseContext={withWorkspaceTransaction},
-  vaultProvider=getEnvironmentVault,
+  credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch,
   timeoutMs=60000
 }={}) {
@@ -78,7 +78,7 @@ export function createProviderTaskExecutor({
       && all.findIndex((item) => item.providerConnectionId === route.providerConnectionId) === index);
     const credentialsFor = async (route) => databaseContext.withWorkspaceTransaction(userId,workspaceId,async db=>{
       const result=await db.query(
-        "SELECT id,workspace_id,provider,base_url,status,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
+        "SELECT id,workspace_id,provider,base_url,status FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
         [workspaceId,route.providerConnectionId]
       );
       const row=result.rows[0];
@@ -88,13 +88,13 @@ export function createProviderTaskExecutor({
         error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
       }
       if(route.providerType && route.providerType !== row.provider) return null;
-      const secret=vaultProvider().decrypt({
-        secretCiphertext:row.secret_ciphertext,
-        secretNonce:row.secret_nonce,
-        wrappedDataKey:row.wrapped_data_key,
-        encryptionKeyVersion:row.encryption_key_version
-      },{workspaceId:row.workspace_id,connectionId:row.id,provider:row.provider});
-      return {provider:row.provider,baseUrl:row.base_url,secret,connectionId:row.id};
+      const session=await credentialBroker.get({workspaceId,connectionId:row.id});
+      if(!session) {
+        const error=new Error('The provider credential session expired. Reconnect this provider and retry the task.');
+        error.code='CREDENTIAL_SESSION_EXPIRED';
+        throw error;
+      }
+      return {provider:row.provider,baseUrl:row.base_url,secret:session.secret,connectionId:row.id};
     });
 
     const dependencyResults=Array.isArray(task.dependencyResults)?task.dependencyResults:[];
