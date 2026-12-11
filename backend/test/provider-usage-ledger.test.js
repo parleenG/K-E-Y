@@ -72,6 +72,10 @@ test('usage ledger creates idempotent provider attempts and finalizes once', asy
             const row = events.get(key);
             return { rowCount: row ? 1 : 0, rows: row ? [{ id: row.id, outcome: row.outcome }] : [] };
           }
+          if (sql.includes('SELECT provider,model_id,started_at FROM provider_usage_events')) {
+            return { rowCount: 1, rows: [{ provider: 'openai', model_id: 'gpt-test', started_at: new Date() }] };
+          }
+          if (sql.includes('FROM provider_model_pricing')) return { rowCount: 0, rows: [] };
           if (sql.includes('UPDATE provider_usage_events')) {
             const row = [...events.values()].find((item) => item.id === params[1]);
             if (!row || row.outcome !== 'started') return { rowCount: 0, rows: [] };

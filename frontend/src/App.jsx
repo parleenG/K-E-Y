@@ -2349,9 +2349,9 @@ function UsageCostWorkspace({ runs, workspaceId }) {
         )}
         {serverUsage.events.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-[11px]">
+            <table className="w-full min-w-[1080px] text-left text-[11px]">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-                <tr><th className="px-3 py-2">Provider / model</th><th className="px-3 py-2">Outcome</th><th className="px-3 py-2">Usage</th><th className="px-3 py-2 text-right">Input</th><th className="px-3 py-2 text-right">Output</th><th className="px-3 py-2 text-right">Cached input</th><th className="px-3 py-2 text-right">Cache creation</th><th className="px-3 py-2 text-right">Reasoning</th><th className="px-3 py-2">Started</th></tr>
+                <tr><th className="px-3 py-2">Provider / model</th><th className="px-3 py-2">Outcome</th><th className="px-3 py-2">Usage</th><th className="px-3 py-2 text-right">Input</th><th className="px-3 py-2 text-right">Output</th><th className="px-3 py-2 text-right">Cached input</th><th className="px-3 py-2 text-right">Cache creation</th><th className="px-3 py-2 text-right">Reasoning</th><th className="px-3 py-2 text-right">Server estimate</th><th className="px-3 py-2">Pricing</th><th className="px-3 py-2">Started</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {serverUsage.events.map((event) => {
@@ -2365,6 +2365,8 @@ function UsageCostWorkspace({ runs, workspaceId }) {
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.cachedInputTokens)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.cacheCreationInputTokens)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.reasoningOutputTokens)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{event.estimatedCost === null || event.estimatedCost === undefined ? '—' : '$' + Number(event.estimatedCost).toFixed(6)}</td>
+                    <td className="px-3 py-2 capitalize">{event.pricingStatus || 'unavailable'}{event.pricingRateId && <div className="text-[10px] text-slate-400">Rate snapshot saved</div>}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{event.startedAt ? new Date(event.startedAt).toLocaleString() : '—'}</td>
                   </tr>;
                 })}
@@ -2373,7 +2375,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
           </div>
         ) : <div className="px-4 py-5 text-xs text-slate-400">{serverUsageLoading ? 'Loading provider-call telemetry…' : 'No server-recorded provider calls are available for this workspace yet.'}</div>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5">
-          <span className="text-[10px] text-slate-400">Token values are null when unreported; they are never converted to zero. Cost is not calculated from this event feed yet.</span>
+          <span className="text-[10px] text-slate-400">Server estimates appear only when a verified, effective-dated rate and all billable usage categories are available. Unpriced calls remain unavailable.</span>
           {serverUsage.nextCursor && <button type="button" onClick={() => loadServerUsage(serverUsage.nextCursor, true)} disabled={serverUsageLoading} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">Load older events</button>}
         </div>
       </section>
