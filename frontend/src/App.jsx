@@ -6834,9 +6834,7 @@ Return ONLY valid JSON matching this schema:
             <div className="space-y-3">
               <div className="flex items-center justify-between px-2 py-1.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center">
-                    K
-                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-slate-950 flex items-center justify-center overflow-hidden"><img src="/key-logo.svg" alt="K.E.Y." className="w-7 h-7 object-contain" /></div>
                   <span className="text-sm font-semibold text-slate-900">K.E.Y.</span>
                 </div>
                 <button ref={mobileNavCloseRef} type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" className="p-1 text-slate-500">
