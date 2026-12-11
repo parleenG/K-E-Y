@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCredentialBroker, assertVolatileCredentialStore } from '../src/security/credential-broker.js';
 
-function fakeRedis({now=()=>Date.now(),save='',appendonly='no'}={}) {
+function fakeRedis({now=()=>Date.now(),save='',appendonly='no',evictionPolicy='noeviction'}={}) {
   const values=new Map();
   return {
     values,
@@ -13,7 +13,7 @@ function fakeRedis({now=()=>Date.now(),save='',appendonly='no'}={}) {
     async expire(key,seconds){const item=values.get(key);if(!item||item.expiresAt<=now()){values.delete(key);return 0;}item.expiresAt=now()+seconds*1000;return 1;},
     async ttl(key){const item=values.get(key);if(!item||item.expiresAt<=now()){values.delete(key);return -2;}return Math.ceil((item.expiresAt-now())/1000);},
     async del(key){return values.delete(key)?1:0;},
-    async configGet(name){return name==='save'?{save}:{appendonly};}
+    async configGet(name){if(name==='save')return {save};if(name==='appendonly')return {appendonly};return {'maxmemory-policy':evictionPolicy};}
   };
 }
 const scope={workspaceId:'123e4567-e89b-42d3-a456-426614174000',connectionId:'123e4567-e89b-42d3-a456-426614174001'};
@@ -63,5 +63,6 @@ test('credential broker rejects invalid scope and invalid credential values',asy
 test('volatile store verification rejects Redis snapshots and append-only persistence',async()=>{
   await assertVolatileCredentialStore(fakeRedis({save:'900 1'})).then(()=>assert.fail('snapshot persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
   await assertVolatileCredentialStore(fakeRedis({appendonly:'yes'})).then(()=>assert.fail('AOF persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
+  await assertVolatileCredentialStore(fakeRedis({evictionPolicy:'allkeys-lru'})).then(()=>assert.fail('eviction must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
   await assert.doesNotReject(()=>assertVolatileCredentialStore(fakeRedis()));
 });
