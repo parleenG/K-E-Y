@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, Component } f
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
+import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
 import {
   Command,
   Folder,
@@ -1004,9 +1005,7 @@ const ProviderAdapter = {
     const outputTokens = typeof data.outputTokens === 'number'
       ? data.outputTokens
       : Math.ceil((data.text || '').length / 4);
-    const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
-      ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-      : 0;
+    const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
     return {
       text: data.text,
       latencyMs: data.latencyMs || 0,
@@ -1597,7 +1596,7 @@ function OrchestratorWorkspace({
                             </button>
                           )}
                           <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                            ${(run.totalCost || 0).toFixed(4)}
+                            ${run.totalCost == null ? 'Cost unavailable' : '$' + run.totalCost.toFixed(4)}
                           </span>
                         </div>
                       </div>
@@ -2227,12 +2226,14 @@ function UsageCostWorkspace({ runs }) {
     let input = 0;
     let output = 0;
     let cost = 0;
+    let costKnown = true;
     for (const r of runs) {
       input += r.inputTokens || 0;
       output += r.outputTokens || 0;
-      cost += r.totalCost || 0;
+      if ((r.tasks || []).length > 0 && r.totalCost == null) costKnown = false;
+      else cost += r.totalCost || 0;
     }
-    return { input, output, total: input + output, cost };
+    return { input, output, total: input + output, cost: costKnown ? cost : null };
   }, [runs]);
 
   return (
@@ -2255,7 +2256,7 @@ function UsageCostWorkspace({ runs }) {
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
           <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.cost == null ? 'Incomplete pricing data' : '$' + totals.cost.toFixed(4)}</div>
         </div>
       </div>
     </div>
@@ -4194,7 +4195,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             {existing && sessionMetrics[existing.id] && (
               <div className="text-right font-mono text-[10.5px] text-slate-400 tabular-nums">
                 <div>{sessionMetrics[existing.id].tokens.toLocaleString()} tok</div>
-                <div>${sessionMetrics[existing.id].cost.toFixed(4)}</div>
+                <div>{sessionMetrics[existing.id].costKnown ? '$' + sessionMetrics[existing.id].cost.toFixed(4) : 'Cost unknown'}</div>
               </div>
             )}
           </div>
@@ -5257,9 +5258,9 @@ function KEYOSApp() {
       const model = provider?.models?.find((item) => item.id === modelId);
       const inputTokens = Number(result.inputTokens) || 0;
       const outputTokens = Number(result.outputTokens) || 0;
-      const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-        : 0;
+      const estimatedCost = inputTokens + outputTokens > 0
+        ? calculateEstimatedCost(model, inputTokens, outputTokens)
+        : null;
       const prior = existingTasks.find((task) => task.id === row.task_key);
       return {
         ...(prior || {}),
@@ -5295,7 +5296,7 @@ function KEYOSApp() {
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
       const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
-      const totalCost = tasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+      const totalCost = sumEstimatedCosts(tasks);
       return {
         ...(existing || {}),
         id: existing?.id || `run-${summary.id}`,
@@ -5537,9 +5538,10 @@ function KEYOSApp() {
     for (const r of runs) {
       for (const t of r.tasks || []) {
         if (!t.providerId) continue;
-        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0 };
+        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0, costKnown: true };
         map[t.providerId].tokens += (t.inputTokens || 0) + (t.outputTokens || 0);
-        map[t.providerId].cost += t.estimatedCost || 0;
+        if (Number.isFinite(t.estimatedCost)) map[t.providerId].cost += t.estimatedCost;
+        else map[t.providerId].costKnown = false;
       }
     }
     return map;
@@ -6101,7 +6103,7 @@ Return ONLY valid JSON matching this schema:
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
-        const totalCost = mappedTasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+        const totalCost = sumEstimatedCosts(mappedTasks);
         updateRun({
           backendRunId,
           status: snapshot.run.status,
