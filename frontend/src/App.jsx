@@ -3,7 +3,7 @@ import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-arti
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
-import { buildProviderTelemetry, selectProviderRoute } from './lib/provider-routing.js';
+import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
 import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
 import {
   Command,
@@ -5943,7 +5943,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: directAgent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
@@ -5959,7 +5960,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           }
         };
       });
@@ -5991,7 +5993,8 @@ Return ONLY valid JSON matching this schema:
           },
           objective,
           buildRequested,
-          outputFormat: 'markdown'
+          outputFormat: 'markdown',
+          fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: synthAgent, task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' }, routingStrategy, providerTelemetry, primaryProviderId: synthRoute.provider.id })
         }
       });
 
@@ -6019,7 +6022,8 @@ Return ONLY valid JSON matching this schema:
             agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
             maxOutputTokens: 1400,
             objective,
-            outputFormat: 'strict_json'
+            outputFormat: 'strict_json',
+            fallbackRoutes: buildFallbackRoutes({ providers: verifierProviders, agent: verifierAgent, task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' }, routingStrategy: 'quality', providerTelemetry, primaryProviderId: verifierRoute.provider.id })
           }
         });
       }
