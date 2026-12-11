@@ -6460,7 +6460,7 @@ Return ONLY valid JSON matching this schema:
         projectId: activeProjectId,
         type: 'run_completed',
         title: `Orchestration run completed (${backendRunId})`,
-        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
+        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · model review: ${latestSnapshot.result?.verificationStatus || 'not_run'}`
       });
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
