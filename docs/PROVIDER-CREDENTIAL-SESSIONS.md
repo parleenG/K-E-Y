@@ -30,8 +30,9 @@ Redis keys are scoped by workspace ID and provider connection ID. Redis is priva
 - save ""
 - appendonly no
 - maxmemory-policy noeviction
+- slowlog-log-slower-than -1
 
-The application verifies CONFIG GET save, CONFIG GET appendonly and CONFIG GET maxmemory-policy before its first credential operation. If those settings cannot be inspected or persistence is enabled, the broker refuses to serve credential operations. Do not grant public access to Redis. Use a dedicated ACL user restricted to the required commands and key prefix where possible; allow CONFIG GET for save and appendonly to the application startup identity or run a trusted broker preflight.
+The application verifies CONFIG GET save, CONFIG GET appendonly and CONFIG GET maxmemory-policy and CONFIG GET slowlog-log-slower-than before its first credential operation. If those settings cannot be inspected or persistence is enabled, the broker refuses to serve credential operations. Do not grant public access to Redis. Use a dedicated ACL user restricted to the required commands and key prefix where possible; allow CONFIG GET for save and appendonly to the application startup identity or run a trusted broker preflight.
 
 A Redis-compatible broker is shared infrastructure, not a browser-facing API. Protect it with network isolation, authentication, TLS in production, resource limits and monitoring that never records command arguments. Disable host swap or use encrypted swap; do not enable provider-key snapshots, backups, RDB, AOF or disk-based persistence.
 
@@ -47,7 +48,7 @@ Production must use TLS and a Redis deployment explicitly configured for volatil
 
 Install Redis once with the Termux package manager if it is not present. Start a separate Termux session and run Redis with persistence disabled:
 
-    redis-server --save "" --appendonly no --maxmemory-policy noeviction
+    redis-server --save "" --appendonly no --maxmemory-policy noeviction --slowlog-log-slower-than -1
 
 Set the local broker URL in the private project .env:
 
