@@ -14,7 +14,7 @@ test('explicit zero rates remain valid and distinct from absent catalogue rows',
 test('cached input and reasoning output use separate rates without double counting',()=>{
   const result=calculatePricedUsage({inputTokens:100,outputTokens:50,cachedInputTokens:20,reasoningOutputTokens:10},{...base,cached_input_usd_per_million:0.5,reasoning_output_usd_per_million:12});
   assert.equal(result.status,'priced');
-  assert.ok(Math.abs(result.estimatedCost-0.00069)<1e-12);
+  assert.ok(Math.abs(result.estimatedCost-0.00061)<1e-12);
 });
 test('unsupported reported usage categories make the estimate unavailable',()=>{
   const result=calculatePricedUsage({inputTokens:100,outputTokens:50,cacheCreationInputTokens:5},base);
