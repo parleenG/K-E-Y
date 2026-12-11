@@ -58,6 +58,10 @@ Frontend: http://localhost:5173
 
 API health: http://127.0.0.1:4000/api/v1/health
 
+## Android / Termux local preview
+
+Follow [Termux local preview setup](docs/TERMUX-LOCAL-PREVIEW.md) to run the complete integrated workspace, API, PostgreSQL worker, and My Builds artifact preview on an Android device.
+
 ## Optional voice services
 
 See [Provider intelligence and voice services](docs/PROVIDER-INTELLIGENCE-AND-VOICE.md) for local Whisper and OmniVoice sidecar setup, privacy boundaries, and fallback behavior.
