@@ -19,8 +19,8 @@ CREATE UNIQUE INDEX provider_model_pricing_version_tier_unique
 
 -- Google Standard paid-tier text rates verified against the official pricing page
 -- on 2026-12-12. The provider page does not publish an effective-from date, so
--- this catalogue tracks the observed rates for the verification day only. They
--- expire automatically; a later rate must be re-verified and inserted.
+-- this catalogue tracks the observed rates for 24 hours after verification.
+-- They expire automatically; later rates must be re-verified and inserted.
 -- Estimates exclude free-tier credits, audio-specific rates, batch/flex/priority
 -- tiers, grounding/tool charges, cached-input charges, cache storage, and other
 -- non-token fees. Google lists output pricing inclusive of thinking tokens;
@@ -37,14 +37,14 @@ INSERT INTO public.provider_model_pricing (
 ) VALUES
 (
   'gemini','gemini-2.5-pro',1.25,10.00,NULL,NULL,10.00,
-  '2026-12-12 00:00:00+00','2026-12-13 00:00:00+00','https://ai.google.dev/gemini-api/docs/pricing',
+  '2026-12-11 19:00:00+00','2026-12-12 19:00:00+00','https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts <=200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,200001,false,true,true,true
+  '2026-12-11 19:00:00+00','2026-12-12-google-standard-v1',0,200001,false,true,true,true
 ),
 (
   'gemini','gemini-2.5-pro',2.50,15.00,NULL,NULL,15.00,
-  '2026-12-12 00:00:00+00','2026-12-13 00:00:00+00','https://ai.google.dev/gemini-api/docs/pricing',
+  '2026-12-11 19:00:00+00','2026-12-12 19:00:00+00','https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,false,true,true,true
+  '2026-12-11 19:00:00+00','2026-12-12-google-standard-v1',200001,NULL,false,true,true,true
 )
 ON CONFLICT (provider,model_id,effective_from,input_tokens_min) DO NOTHING;
