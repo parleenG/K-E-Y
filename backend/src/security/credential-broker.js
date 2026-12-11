@@ -1,4 +1,5 @@
 import { createClient } from 'redis';
+import { createHash } from 'node:crypto';
 
 const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 const MIN_TTL_SECONDS = 60;
@@ -112,8 +113,28 @@ export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now 
     return client.del(redisKey(scope));
   }
 
+  async function consumeRateLimit({ scope, identifier, limit, windowMs }) {
+    if (typeof scope !== 'string' || !/^[a-z0-9:_-]{1,80}$/i.test(scope)
+      || typeof identifier !== 'string' || !identifier || identifier.length > 512
+      || !Number.isInteger(limit) || limit < 1 || limit > 100000
+      || !Number.isInteger(windowMs) || windowMs < 1000 || windowMs > 86400000) {
+      throw new TypeError('Invalid shared rate-limit parameters.');
+    }
+    await ready();
+    const digest = createHash('sha256').update(identifier, 'utf8').digest('hex');
+    const key = 'key:rate-limit:v1:' + scope + ':' + digest;
+    const script = "local count=redis.call('INCR',KEYS[1]); if count==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]); end; return {count,redis.call('PTTL',KEYS[1])}";
+    const result = await client.eval(script, { keys: [key], arguments: [String(windowMs)] });
+    const count = Number(result?.[0]);
+    const ttl = Number(result?.[1]);
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(ttl) || ttl < 0) {
+      throw new CredentialBrokerConfigurationError('The shared rate-limit store returned an invalid response.');
+    }
+    return { allowed: count <= limit, limit, remaining: Math.max(0, limit - count), resetAfterMs: ttl };
+  }
+
   const health = async () => { await ready(); if (typeof client.ping === 'function') await client.ping(); };
-  return Object.freeze({ put, get, inspect, renew, remove, health, ttlSeconds: sessionTtl });
+  return Object.freeze({ put, get, inspect, renew, remove, consumeRateLimit, health, ttlSeconds: sessionTtl });
 }
 
 let environmentBroker;

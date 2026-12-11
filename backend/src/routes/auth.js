@@ -103,14 +103,17 @@ export function createAuthMiddleware({production=false,databaseContext={withUser
 export function createAuthRouter({
   webOrigin='http://localhost:5173',
   production=false,
-  databaseContext={withUserTransaction}
+  databaseContext={withUserTransaction},
+  rateLimitFactory
 }={}) {
   const router=Router();
   const name=cookieName(production);
-  const limiter=rateLimit({
-    windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,
-    message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}
-  });
+  const limiter=rateLimitFactory
+    ? rateLimitFactory({scope:'auth',windowMs:15*60*1000,limit:10,keyGenerator:(req)=>req.ip||'unknown'})
+    : rateLimit({
+      windowMs:15*60*1000,limit:10,standardHeaders:'draft-7',legacyHeaders:false,
+      message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}
+    });
 
   function assertSameOrigin(req) {
     const origin=req.get('origin');
