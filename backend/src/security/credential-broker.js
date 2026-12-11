@@ -42,12 +42,15 @@ export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now 
   const sessionTtl = ttlSeconds(ttl);
 
   let readyPromise;
+  let verifiedOnce = false;
+  client.on?.('ready', () => { if (verifiedOnce) readyPromise = undefined; });
   async function ready() {
     if (!readyPromise) {
       readyPromise = (async () => {
         if (client.isOpen === false && typeof client.connect === 'function') await client.connect();
         if (verifyVolatile) await assertVolatileCredentialStore(client);
         if (typeof client.ping === 'function') await client.ping();
+        verifiedOnce = true;
       })().catch((error) => { readyPromise = undefined; throw error; });
     }
     await readyPromise;
