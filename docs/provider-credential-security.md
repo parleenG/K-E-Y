@@ -15,7 +15,7 @@ See docs/PROVIDER-CREDENTIAL-SESSIONS.md for configuration, deployment and recon
 - Use a private Redis-compatible broker endpoint. Never expose it to browsers or public networks.
 - Use TLS (rediss://) and authentication in production. Restrict API and worker network access with firewall rules and a dedicated Redis ACL identity.
 - Configure Redis with save "" and appendonly no. Use maxmemory-policy noeviction so active credential sessions are not silently evicted under memory pressure; return an error when capacity is exhausted.
-- The application checks CONFIG GET save and CONFIG GET appendonly before credential operations. Ensure the broker identity can perform these read-only checks or use an approved deployment wrapper that performs the same verification.
+- The application checks CONFIG GET save, CONFIG GET appendonly and CONFIG GET maxmemory-policy before credential operations. Ensure the broker identity can perform these read-only checks or use an approved deployment wrapper that performs the same verification.
 - Disable Redis snapshots, AOF, managed-service backups, persistence and disk-based failover for the credential broker. Disable host swap or use encrypted swap. Confirm the infrastructure provider does not persist volatile broker memory in backups or snapshots.
 - Do not enable Redis command logging, request-body logging, tracing of Authorization headers, or diagnostics that capture provider keys.
 - Apply strict provider-host egress allowlists, TLS certificate verification, timeouts, per-user/workspace quotas and abuse controls.
