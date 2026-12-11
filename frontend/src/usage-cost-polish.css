@@ -1,0 +1,32 @@
+/* Usage ledger presentation. */
+.usage-cost {
+  min-width: 0;
+}
+.usage-cost__run {
+  min-width: 0;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
+}
+.usage-cost__bar > div {
+  min-width: 0;
+}
+.usage-cost input:focus-visible,
+.usage-cost select:focus-visible,
+.usage-cost button:focus-visible {
+  outline: 2px solid #64748b;
+  outline-offset: 2px;
+}
+@media (max-width: 639px) {
+  .usage-cost__run {
+    padding: 0.875rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-cost *,
+  .usage-cost *::before,
+  .usage-cost *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
