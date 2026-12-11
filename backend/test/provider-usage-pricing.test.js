@@ -68,3 +68,20 @@ test('ambiguous overlapping pricing tiers fail closed', async () => {
   assert.equal(result.status,'unavailable');
   assert.equal(result.estimatedCost,null);
 });
+
+test('Gemini rates require a reported zero for unsupported cached-input billing', () => {
+  const rates = {
+    ...base,
+    cached_input_must_be_zero:true,
+    reasoning_output_included_in_output:true
+  };
+  assert.equal(calculatePricedUsage({
+    inputTokens:100,outputTokens:50,cachedInputTokens:0
+  },rates).status,'priced');
+  assert.equal(calculatePricedUsage({
+    inputTokens:100,outputTokens:50,cachedInputTokens:null
+  },rates).status,'unavailable');
+  assert.equal(calculatePricedUsage({
+    inputTokens:100,outputTokens:50,cachedInputTokens:1
+  },rates).status,'unavailable');
+});
