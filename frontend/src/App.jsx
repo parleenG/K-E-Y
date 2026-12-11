@@ -5988,7 +5988,8 @@ Return ONLY valid JSON matching this schema:
         }
       });
 
-      if (!directResponse && verifierRoute?.provider?.serverConnectionId) {
+      const includeVerifierTask = !directResponse && Boolean(verifierRoute?.provider?.serverConnectionId) && backendTasks.length < 30;
+      if (includeVerifierTask) {
         backendTasks.push({
           key: 'final_verification',
           title: 'Independent model review',
@@ -6055,7 +6056,7 @@ Return ONLY valid JSON matching this schema:
           dependencies: routedTasks.map((task) => task.id),
           verified: false,
           verificationNote: 'Independent verification has not run.'
-        }], ...(verifierRoute?.provider?.serverConnectionId ? [['final_verification', {
+        }], ...(includeVerifierTask ? [['final_verification', {
           id: 'final_verification',
           title: 'Independent model review',
           role: 'reviewer',
