@@ -23,7 +23,9 @@ export function normalizeProviderUsage(provider, data) {
     ? {
         inputTokens: tokenCount(usage.promptTokenCount),
         outputTokens: tokenCount(usage.candidatesTokenCount),
-        cachedInputTokens: tokenCount(usage.cachedContentTokenCount),
+        // This adapter sends inline content and never sets Gemini's cachedContent field.
+        // An omitted cachedContentTokenCount therefore means no cached input on this request path.
+        cachedInputTokens: tokenCount(usage.cachedContentTokenCount) ?? 0,
         cacheCreationInputTokens: null,
         reasoningOutputTokens: tokenCount(usage.thoughtsTokenCount),
         providerTotalTokens: tokenCount(usage.totalTokenCount)
