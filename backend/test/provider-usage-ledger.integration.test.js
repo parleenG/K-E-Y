@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { createProviderUsageLedger } from '../src/workers/provider-usage-ledger.js';
+import { createTaskWorker } from '../src/workers/task-worker.js';
 
 const { Pool } = pg;
 
@@ -78,6 +79,34 @@ test('provider usage events are tenant-scoped and writable only by the worker ro
       usage:{inputTokens:0,outputTokens:0,cachedInputTokens:null,cacheCreationInputTokens:null,reasoningOutputTokens:null,providerTotalTokens:0},
       httpStatus:200,latencyMs:25
     }),true);
+
+    const staleTaskId = randomUUID();
+    const staleLeaseToken = randomUUID();
+    await admin.query(
+      "INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,assigned_provider_connection_id,attempt_count,max_attempts,lease_until,lease_token) VALUES ($1,$2,$3,'stale-usage-task','Interrupted provider call','running',$4,1,2,now()-interval '1 minute',$5)",
+      [staleTaskId,workspaceId,runId,providerConnectionId,staleLeaseToken]
+    );
+    const staleEvent = await ledger.beginAttempt({
+      userId,workspaceId,runId,taskId:staleTaskId,attemptNumber:1,routeIndex:0,
+      providerConnectionId,provider:'openai',modelId:'gpt-test'
+    });
+    const worker = createTaskWorker({
+      databaseContext,
+      executeTask: async ({ task }) => {
+        assert.equal(task.attempt,2);
+        return { text:'Recovered attempt completed.' };
+      },
+      findCandidates: async () => [{ userId,workspaceId,runId }],
+      releaseCandidate: async () => {},
+      pollIntervalMs:1
+    });
+    assert.equal(await worker.runOnce(),1);
+    const staleStatus = await withRole('key_worker', async (db) => {
+      const result = await db.query('SELECT outcome,error_code FROM provider_usage_events WHERE workspace_id=$1 AND id=$2',[workspaceId,staleEvent.id]);
+      return result.rows[0];
+    });
+    assert.equal(staleStatus.outcome,'unknown');
+    assert.equal(staleStatus.error_code,'WORKER_LEASE_EXPIRED');
 
     const visible = await withRole('key_app_runtime', async (db) => {
       const own = await db.query('SELECT id,input_tokens,output_tokens,usage_status FROM provider_usage_events WHERE workspace_id=$1',[workspaceId]);
