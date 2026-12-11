@@ -80,6 +80,13 @@ test('authenticated workspace members can persist projects and agent profiles',a
  assert.equal(updatedAgent.response.status,200);
  assert.equal(updatedAgent.body.agent.enabled,false);
  assert.equal(updatedAgent.body.agent.systemPrompt,'Updated safe instructions.');
+
+ agents.get(createdAgent.body.agent.id).status='paused';
+ const editPausedAgent=await request('/api/v1/agents/'+createdAgent.body.agent.id,{method:'PATCH',body:JSON.stringify({
+  workspaceId,configuration:{systemPrompt:'Edit without unpausing the agent.'}
+ })});
+ assert.equal(editPausedAgent.response.status,200);
+ assert.equal(editPausedAgent.body.agent.status,'paused');
 });
 
 test('project and agent APIs reject malformed identifiers and oversized instructions',async(t)=>{
