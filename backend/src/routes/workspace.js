@@ -59,7 +59,7 @@ function validateAgentInput(body,{partial=false,current=null}={}){
   const providerConnectionId=body.providerConnectionId===undefined?current?.provider_connection_id??null:body.providerConnectionId;
   if(providerConnectionId!==null&&!UUID.test(providerConnectionId))throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
   const status=body.status===undefined?current?.status??'idle':body.status;
-  if(!AGENT_STATUSES.has(status))throw apiError(400,'INVALID_AGENT_STATUS','Agent status must be idle, paused or disabled.');
+  if(!AGENT_STATUSES.has(status)&&!(status==='busy'&&body.status===undefined))throw apiError(400,'INVALID_AGENT_STATUS','Agent status must be idle, paused or disabled.');
   const capabilities=body.capabilities===undefined?(current?.capability_tags||[]):normalizeCapabilities(body.capabilities);
   const configuration=safeConfiguration(body.configuration,current?.configuration||{});
   return{name,role,modelId:modelId||null,projectId,providerConnectionId,status,capabilities,configuration};
