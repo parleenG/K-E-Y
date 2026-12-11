@@ -6672,7 +6672,7 @@ Return ONLY valid JSON matching this schema:
 
               <button
                 type="button"
-                onClick={handleNewChat}
+                onClick={() => { handleNewChat(); setMobileNavOpen(false); }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -6721,7 +6721,7 @@ Return ONLY valid JSON matching this schema:
           <div className="flex items-center justify-between px-1.5 py-1">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                RX
+                K
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
