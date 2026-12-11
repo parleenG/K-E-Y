@@ -1,9 +1,3 @@
-const RATE_FIELDS = Object.freeze([
-  ['inputTokens','input_usd_per_million'],['outputTokens','output_usd_per_million'],
-  ['cachedInputTokens','cached_input_usd_per_million'],
-  ['cacheCreationInputTokens','cache_creation_usd_per_million'],
-  ['reasoningOutputTokens','reasoning_output_usd_per_million']
-]);
 const validCount=(value)=>Number.isSafeInteger(value)&&value>=0;
 
 export function calculatePricedUsage(usage, rates) {
@@ -47,7 +41,7 @@ export function calculatePricedUsage(usage, rates) {
     }
   }
 
-  if ((cached||0)>usage.inputTokens || (reasoning||0)>usage.outputTokens) {
+  if ((cached||0)>usage.inputTokens || (!reasoningAdditive && (reasoning||0)>usage.outputTokens)) {
     return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'INCONSISTENT_USAGE'};
   }
 
