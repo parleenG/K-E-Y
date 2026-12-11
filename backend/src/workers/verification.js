@@ -34,9 +34,10 @@ function semanticReviewFor(task, allTasks) {
     status: check?.status === 'pass' ? 'pass' : 'fail',
     evidence: typeof check?.evidence === 'string' ? check.evidence.slice(0, 800) : ''
   })) : [];
+  const issuesValid = Array.isArray(parsed.issues);
   const issues = Array.isArray(parsed.issues) ? parsed.issues.slice(0, 12).map((issue) => String(issue).slice(0, 500)) : parsed.issues ? [String(parsed.issues).slice(0, 500)] : [];
   const checksValid = checks.length >= 3 && checks.every((check) => check.name && check.status === 'pass' && check.evidence.trim().length >= 12);
-  const passed = independent && String(parsed.verdict || '').toLowerCase() === 'pass' && checksValid && issues.length === 0;
+  const passed = independent && String(parsed.verdict || '').toLowerCase() === 'pass' && checksValid && issuesValid && issues.length === 0;
   return {
     performed: true,
     independent,
