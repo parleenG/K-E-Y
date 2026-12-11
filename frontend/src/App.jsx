@@ -3,6 +3,7 @@ import './orchestrator-polish.css';
 import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
+import './usage-cost-polish.css';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
