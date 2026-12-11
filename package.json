@@ -18,7 +18,9 @@
     "test": "npm --workspace backend run test && npm --workspace frontend run test",
     "db:migrate": "npm --workspace backend run db:migrate",
     "start": "npm --workspace backend run start",
-    "worker": "npm --workspace backend run worker"
+    "worker": "npm --workspace backend run worker",
+    "db:setup-roles": "npm --workspace backend run db:setup-roles",
+    "db:smoke": "npm --workspace backend run db:smoke"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
