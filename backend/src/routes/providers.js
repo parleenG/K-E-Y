@@ -4,13 +4,14 @@ import { rateLimit } from 'express-rate-limit';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { normalizeProviderModels, providerModelsUrl } from '../providers/model-catalogue.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS={
   openai:{name:'OpenAI',baseUrl:'https://api.openai.com/v1'},
   anthropic:{name:'Anthropic',baseUrl:'https://api.anthropic.com/v1'},
   gemini:{name:'Google Gemini',baseUrl:'https://generativelanguage.googleapis.com/v1beta'},
-  deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1'},
+  deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com'},
   groq:{name:'Groq',baseUrl:'https://api.groq.com/openai/v1'},
   mistral:{name:'Mistral',baseUrl:'https://api.mistral.ai/v1'},
   openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'},
@@ -272,8 +273,7 @@ export function createProviderRouter({
 
   async function fetchProviderModels(provider,baseUrl,secret) {
     const headers=providerRequestHeaders(provider,secret);
-    const modelsUrl=provider==='perplexity'?baseUrl+'/router/v1/models':baseUrl+'/models';
-    const response=await fetchImpl(modelsUrl,{
+    const response=await fetchImpl(providerModelsUrl(provider,baseUrl),{
       method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
     });
     if(!response.ok) {
@@ -289,18 +289,7 @@ export function createProviderRouter({
       throw error;
     }
     const data=await response.json();
-    if(provider==='gemini') {
-      return (data.models||[])
-        .filter((model)=>(model.supportedGenerationMethods||[]).includes('generateContent'))
-        .map((model)=>({
-          id:String(model.name||'').split('/').pop(),
-          name:model.displayName||model.name,
-          contextWindow:model.inputTokenLimit||null
-        })).filter((model)=>model.id);
-    }
-    return (data.data||[]).map((model)=>({
-      id:model.id,name:model.display_name||model.id,contextWindow:model.context_length||null
-    })).filter((model)=>model.id);
+    return normalizeProviderModels(provider,data);
   }
 
   function upstreamError() {
