@@ -32,7 +32,7 @@ function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next
 export function createProviderRouter({
   production=false,
   webOrigin='http://localhost:5173',
-  databaseContext={withUserTransaction,withWorkspaceTransaction},
+  databaseContext={withWorkspaceTransaction},
   credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch
 }={}) {
@@ -101,7 +101,7 @@ export function createProviderRouter({
     const {workspaceId,provider,displayName,apiKey,organizationId}=req.body||{};
     validateWorkspace(workspaceId);
     const template=PROVIDERS[provider];
-    if(!template) return res.status(400).json({error:{code:'UNSUPPORTED_PROVIDER',message:'This provider is not supported by the secure vault yet.'}});
+    if(!template) return res.status(400).json({error:{code:'UNSUPPORTED_PROVIDER',message:'This provider is not supported by the credential session service yet.'}});
     const label=typeof displayName==='string'&&displayName.trim()?displayName.trim().slice(0,80):template.name;
     if(typeof apiKey!=='string'||!apiKey.trim()||Buffer.byteLength(apiKey.trim(),'utf8')>8192) {
       return res.status(400).json({error:{code:'INVALID_CREDENTIAL',message:'A valid provider API key is required.'}});
