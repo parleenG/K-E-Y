@@ -99,7 +99,7 @@ Install Redis once if needed:
 
 Start Redis with persistence disabled and keep this session running:
 
-    redis-server --save "" --appendonly no --maxmemory-policy noeviction
+    redis-server --save "" --appendonly no --maxmemory-policy noeviction --slowlog-log-slower-than -1
 
 **Session 2 — API and frontend:**
 
@@ -140,7 +140,7 @@ A passing CI run does not prove your phone's network, Supabase credentials or lo
 - **Password authentication fails after role setup:** rerun the role setup only with the migration/admin URL; rotate only when deliberately resetting both restricted login passwords.
 - **Worker connection fails:** verify `KEY_WORKER_DATABASE_URL` was written and the connection uses Session pooler mode.
 - **CORS error:** keep `WEB_ORIGIN=http://127.0.0.1:5173` and open the same host, not `localhost`.
-- **Credential broker unavailable:** confirm Redis is running in its own Termux session, KEY_CREDENTIAL_REDIS_URL points to 127.0.0.1:6379, and Redis was started with snapshots and AOF disabled. The API and worker must connect to the same Redis instance.
+- **Credential broker unavailable:** confirm Redis is running in its own Termux session, KEY_CREDENTIAL_REDIS_URL points to 127.0.0.1:6379, and Redis was started with snapshots and AOF disabled, noeviction enabled, and Redis slowlog disabled. The API and worker must connect to the same Redis instance.
 - **Voice services unavailable:** optional Python voice sidecars are separate and not needed for core app preview.
 
 ## Release boundary
