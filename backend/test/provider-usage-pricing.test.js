@@ -102,7 +102,7 @@ test('additive reasoning tokens are priced in addition to candidate output token
 
 test('Gemini pricing rejects a mismatched provider total token count', () => {
   const result = calculatePricedUsage({
-    inputTokens:100,outputTokens:50,reasoningOutputTokens:10,providerTotalTokens:160
+    inputTokens:100,outputTokens:50,reasoningOutputTokens:10,providerTotalTokens:161
   },{
     ...base,
     reasoning_output_usd_per_million:8,
