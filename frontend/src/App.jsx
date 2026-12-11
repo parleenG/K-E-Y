@@ -6692,7 +6692,6 @@ Return ONLY valid JSON matching this schema:
                   onCreateAgent={handleCreateAgent}
                   onUpdateAgent={handleUpdateAgent}
                   providers={providers}
-                  showToast={showToast}
                 />
               )}
 
