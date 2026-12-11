@@ -3687,7 +3687,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       if (!apiKey && !connectedProvider?.serverConnectionId) {
         throw new Error('Enter an API key before saving this provider.');
       }
-      if (!apiKey && connectedProvider?.serverConnectionId && ['needs_reconnect', 'disabled'].includes(connectedProvider.status)) {
+      if (!apiKey && connectedProvider?.serverConnectionId && (connectedProvider.status === 'disabled' || (connectedProvider.status === 'needs_reconnect' && !connectedProvider.credentialExpiresAt))) {
         throw new Error('This provider session is expired or disabled. Enter your API key again to reconnect.');
       }
       let response;
@@ -4016,7 +4016,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       showToast('Enter a provider API key first.', 'error');
       return;
     }
-    if (!keyInput.trim() && existing?.serverConnectionId && ['needs_reconnect', 'disabled'].includes(existing.status)) {
+    if (!keyInput.trim() && existing?.serverConnectionId && (existing.status === 'disabled' || (existing.status === 'needs_reconnect' && !existing.credentialExpiresAt))) {
       showToast('This provider session is expired or disabled. Enter your API key again to reconnect.', 'error');
       return;
     }
