@@ -61,6 +61,11 @@ test('Gemini usage with no explicit cached content records zero cached input', (
   assert.equal(invalid.reasoningOutputTokens, null);
 });
 
+test('Gemini usage metadata without primary counters remains missing or partial', () => {
+  assert.equal(normalizeProviderUsage('gemini', { usageMetadata: {} }).usageStatus, 'missing');
+  assert.equal(normalizeProviderUsage('gemini', { usageMetadata: { promptTokenCount: 12 } }).usageStatus, 'partial');
+});
+
 test('missing, partial, and genuine zero usage remain distinct', () => {
   assert.equal(normalizeProviderUsage('openai', {}).usageStatus, 'missing');
   assert.equal(normalizeProviderUsage('openai', { usage: { prompt_tokens: 0 } }).usageStatus, 'partial');
