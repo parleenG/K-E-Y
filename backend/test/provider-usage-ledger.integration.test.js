@@ -86,7 +86,7 @@ test('provider usage events are tenant-scoped and writable only by the worker ro
     });
     assert.equal(visible.own.length,1);
     assert.equal(visible.own[0].usage_status,'reported');
-    assert.equal(visible.own[0].input_tokens,0);
+    assert.equal(Number(visible.own[0].input_tokens),0);
     assert.equal(visible.foreign.length,0);
 
     await assert.rejects(
