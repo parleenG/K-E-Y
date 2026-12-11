@@ -51,7 +51,7 @@ The API uses the same Redis-compatible broker for atomic, cross-instance request
 
 Counters are created with a single Redis Lua operation and expire automatically at the end of their fixed window. Client identifiers are SHA-256 hashed before being used in Redis keys. The API emits standard `RateLimit-*` headers and `Retry-After` when a limit is exceeded. Health endpoints bypass request limiting so dependency outages remain observable.
 
-The limiter fails closed with HTTP 503 when the shared broker is unavailable; it never silently falls back to per-process memory in production. All API instances must use the same private TLS Redis endpoint. Keep Redis persistence disabled as required for provider credential sessions.
+The limiter fails closed with HTTP 503 when the shared broker is unavailable in production; it never silently falls back to per-process memory in production. Local development without a configured Redis URL retains the existing in-memory limiter for convenience and is not suitable for multi-instance deployment. All production API instances must use the same private TLS Redis endpoint. Keep Redis persistence disabled as required for provider credential sessions.
 
 ## Operational notes
 
