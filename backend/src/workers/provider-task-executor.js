@@ -1,5 +1,6 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { normalizeProviderUsage } from './provider-usage-ledger.js';
 
 const PROVIDER_ENDPOINTS = Object.freeze({
   openai:'https://api.openai.com/v1',
@@ -37,19 +38,15 @@ function extractText(provider,data) {
   const content=data.choices?.[0]?.message?.content;
   return typeof content==='string'?content:Array.isArray(content)?content.map(part=>part.text||'').join(''):'';
 }
-function tokenUsage(provider,data) {
-  if(provider==='gemini') return {inputTokens:data.usageMetadata?.promptTokenCount??null,outputTokens:data.usageMetadata?.candidatesTokenCount??null};
-  if(provider==='anthropic') return {inputTokens:data.usage?.input_tokens??null,outputTokens:data.usage?.output_tokens??null};
-  return {inputTokens:data.usage?.prompt_tokens??null,outputTokens:data.usage?.completion_tokens??null};
-}
 
 export function createProviderTaskExecutor({
   databaseContext={withWorkspaceTransaction},
   credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch,
-  timeoutMs=60000
+  timeoutMs=60000,
+  usageLedger=null
 }={}) {
-  return async function executeProviderTask({userId,workspaceId,task}) {
+  return async function executeProviderTask({userId,workspaceId,runId,task}) {
     if(!task?.providerConnectionId) {
       const error=new Error('Task has no assigned provider connection.');
       error.code='PROVIDER_NOT_ASSIGNED';throw error;
@@ -124,7 +121,8 @@ export function createProviderTaskExecutor({
     ].filter(Boolean).join('\n\n');
     const startedAt=Date.now();
     let lastError=null;
-    for (const route of candidateRoutes) {
+    for (let routeIndex=0; routeIndex<candidateRoutes.length; routeIndex++) {
+      const route=candidateRoutes[routeIndex];
       let credential;
       try { credential=await credentialsFor(route); }
       catch (error) { if (route === candidateRoutes[0]) throw error; continue; }
@@ -145,20 +143,73 @@ export function createProviderTaskExecutor({
         url=credential.baseUrl+(provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions');
         body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
       }
+      const attemptStartedAt=Date.now();
+      let usageEventId=null;
+      if(usageLedger) {
+        if(!runId||!task.id||!Number.isInteger(task.attempt)||task.attempt<1) {
+          const error=new Error('Provider usage tracking requires run, task, and attempt identifiers.');
+          error.code='USAGE_CONTEXT_MISSING';throw error;
+        }
+        const event=await usageLedger.beginAttempt({
+          userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,routeIndex,
+          providerConnectionId:credential.connectionId,provider,modelId:model
+        });
+        if(event.reused||event.outcome!=='started') {
+          const error=new Error('This provider attempt already has a recorded outcome.');
+          error.code='USAGE_ATTEMPT_ALREADY_RECORDED';throw error;
+        }
+        usageEventId=event.id;
+      }
+      let eventFinalized=false;
+      let responseStatus=null;
       try {
         const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+        responseStatus=response.status;
+        let data=null;
+        try { data=await readJson(response); } catch {}
+        const usage=normalizeProviderUsage(provider,data);
+        const text=data?extractText(provider,data):'';
+        const responseError=!response.ok
+          ? response.status===429?'PROVIDER_RATE_LIMITED':response.status>=500?'PROVIDER_UPSTREAM_ERROR':'PROVIDER_REQUEST_REJECTED'
+          : typeof text!=='string'||!text.trim()?'PROVIDER_UPSTREAM_ERROR':null;
+        if(usageLedger&&usageEventId) {
+          try {
+            await usageLedger.finishAttempt({
+              userId,workspaceId,eventId:usageEventId,
+              outcome:!response.ok&&response.status>=500?'unknown':response.ok?'succeeded':'failed',
+              usage,httpStatus:response.status,latencyMs:Date.now()-attemptStartedAt,errorCode:responseError
+            });
+            eventFinalized=true;
+          } catch {
+            const error=new Error('Provider usage could not be safely recorded. The request will not be retried through another provider.');
+            error.code='USAGE_LEDGER_WRITE_FAILED';throw error;
+          }
+        }
         if(response.status===429) throw providerError('PROVIDER_RATE_LIMITED');
         if(response.status>=500) throw providerError('PROVIDER_UPSTREAM_ERROR');
         if(!response.ok) {
           const error=new Error('Provider rejected the task request. Check the selected model and provider settings.');
           error.code='PROVIDER_REQUEST_REJECTED';throw error;
         }
-        const data=await readJson(response);
-        const text=extractText(provider,data);
-        if(typeof text!=='string'||!text.trim()) throw providerError();
-        return {provider,providerConnectionId:credential.connectionId,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt,
-          fallbackUsed: route.providerConnectionId !== task.providerConnectionId};
+        if(!data||typeof text!=='string'||!text.trim()) throw providerError('PROVIDER_UPSTREAM_ERROR');
+        return {provider,providerConnectionId:credential.connectionId,model,text:text.slice(0,200000),...usage,
+          latencyMs:Date.now()-startedAt,fallbackUsed:route.providerConnectionId!==task.providerConnectionId};
       } catch(error) {
+        if(usageLedger&&usageEventId&&!eventFinalized) {
+          const unknownOutcome=!Number.isInteger(responseStatus)||responseStatus>=500;
+          const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';
+          try {
+            await usageLedger.finishAttempt({
+              userId,workspaceId,eventId:usageEventId,outcome:unknownOutcome?'unknown':'failed',
+              usage:null,httpStatus:responseStatus,latencyMs:Date.now()-attemptStartedAt,
+              errorCode:timedOut?'PROVIDER_TIMEOUT':error?.code||'PROVIDER_UPSTREAM_ERROR'
+            });
+            eventFinalized=true;
+          } catch {
+            const ledgerError=new Error('Provider usage could not be safely recorded. The task cannot continue.');
+            ledgerError.code='USAGE_LEDGER_WRITE_FAILED';throw ledgerError;
+          }
+        }
         if(error?.code==='PROVIDER_RATE_LIMITED'||error?.code==='PROVIDER_UPSTREAM_ERROR'||error?.code==='PROVIDER_TIMEOUT') {
           lastError=error;
           continue;

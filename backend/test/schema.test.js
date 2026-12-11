@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const migrationUrl = new URL('../src/db/migrations/001_initial_schema.sql', import.meta.url);
 const buildPermissionsUrl = new URL('../src/db/migrations/015_build_artifact_runtime_permissions.sql', import.meta.url);
+const usageLedgerUrl = new URL('../src/db/migrations/020_provider_usage_ledger.sql', import.meta.url);
 
 test('initial schema defines tenant-scoped core resources', async () => {
   const sql = await readFile(migrationUrl, 'utf8');
@@ -31,4 +32,18 @@ test('restricted runtime role has only the My Builds permissions required by the
   assert.ok(sql.includes('GRANT SELECT, INSERT, UPDATE ON public.build_artifacts TO key_app_runtime;'));
   assert.ok(sql.includes('GRANT SELECT, INSERT ON public.build_artifact_versions TO key_app_runtime;'));
   assert.doesNotMatch(sql, /GRANT ALL|GRANT .* ON ALL TABLES/i);
+});
+
+test('provider usage ledger stores allowlisted usage only and isolates access by tenant', async () => {
+  const sql = await readFile(usageLedgerUrl, 'utf8');
+  assert.match(sql, /CREATE TABLE public\.provider_usage_events/);
+  assert.match(sql, /UNIQUE \(workspace_id, task_id, attempt_number, route_index\)/);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(sql, /FORCE ROW LEVEL SECURITY/);
+  assert.match(sql, /FOR SELECT TO key_app_runtime/);
+  assert.match(sql, /FOR INSERT TO key_worker/);
+  assert.match(sql, /FOR UPDATE TO key_worker/);
+  assert.match(sql, /GRANT SELECT ON TABLE public\.provider_usage_events TO key_app_runtime/);
+  assert.match(sql, /GRANT SELECT, INSERT, UPDATE ON TABLE public\.provider_usage_events TO key_worker/);
+  assert.doesNotMatch(sql, /prompt text|output text|api_key|secret_ciphertext|response_body/i);
 });
