@@ -5946,6 +5946,14 @@ Return ONLY valid JSON matching this schema:
             maxItems: 4,
             maxChars: 4200
           }).items,
+          memoryContextMeta: (() => {
+            const selected = selectRelevantProjectMemories(projectMemories, {
+              objective, taskTitle: 'Final synthesis',
+              taskInstructions: 'Combine the verified specialist outputs into the final deliverable.',
+              projectDescription: activeProject?.description, maxItems: 4, maxChars: 4200
+            });
+            return { strategy: selected.selectionStrategy, selectedCount: selected.selectedCount, estimatedTokens: selected.estimatedTokens, characterCount: selected.characterCount };
+          })(),
           objective,
           buildRequested,
           outputFormat: 'markdown'
