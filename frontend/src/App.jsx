@@ -3503,7 +3503,7 @@ function MyBuildsWorkspace({
                 <div className="flex flex-col gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px]">
                     <button type="button" onClick={() => setViewMode('preview')} aria-pressed={viewMode === 'preview'} className={tabClass('preview')}>
-                      <Eye className="h-3.5 w-3.5" /><span>Preview</span>
+                      <Eye className="h-3.5 w-3.5" /><span>Live Preview</span>
                     </button>
                     <button type="button" onClick={() => setViewMode('code')} aria-pressed={viewMode === 'code'} className={tabClass('code')}>
                       <Code2 className="h-3.5 w-3.5" /><span>HTML source</span>
