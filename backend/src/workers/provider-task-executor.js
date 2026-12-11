@@ -38,11 +38,6 @@ function extractText(provider,data) {
   const content=data.choices?.[0]?.message?.content;
   return typeof content==='string'?content:Array.isArray(content)?content.map(part=>part.text||'').join(''):'';
 }
-function tokenUsage(provider,data) {
-  if(provider==='gemini') return {inputTokens:data.usageMetadata?.promptTokenCount??null,outputTokens:data.usageMetadata?.candidatesTokenCount??null};
-  if(provider==='anthropic') return {inputTokens:data.usage?.input_tokens??null,outputTokens:data.usage?.output_tokens??null};
-  return {inputTokens:data.usage?.prompt_tokens??null,outputTokens:data.usage?.completion_tokens??null};
-}
 
 export function createProviderTaskExecutor({
   databaseContext={withWorkspaceTransaction},
@@ -159,7 +154,7 @@ export function createProviderTaskExecutor({
           userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,routeIndex,
           providerConnectionId:credential.connectionId,provider,modelId:model
         });
-        if(event.outcome!=='started') {
+        if(event.reused||event.outcome!=='started') {
           const error=new Error('This provider attempt already has a recorded outcome.');
           error.code='USAGE_ATTEMPT_ALREADY_RECORDED';throw error;
         }
