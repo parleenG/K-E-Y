@@ -5146,7 +5146,7 @@ function KEYOSApp() {
     };
     void loadPersistentWorkspace();
     return () => { cancelled = true; };
-  }, [backendOnline, authUser?.id, workspaceId]);
+  }, [backendOnline, authUser?.id, workspaceId, projects, agents, showToast]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
