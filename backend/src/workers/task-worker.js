@@ -176,11 +176,15 @@ export function createTaskWorker({
       const result={tasks:tasks.rows,verified,verificationStatus,verification:safeVerification};
       if(JSON.stringify(result).length>250000) throw new Error('Verification result exceeds storage limit.');
       await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,result]);
-      const message=verificationStatus==='structural_checks_passed'
-        ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
-        : verificationStatus==='issues_found'
-          ? 'Verification checks found incomplete evidence. The run is not verified.'
-          : 'Verification was unavailable. The run is not verified.';
+      const message=verified
+        ? 'Deterministic structural checks and independent model review passed.'
+        : verificationStatus==='structural_checks_passed'
+          ? 'Deterministic structural checks passed. Semantic correctness has not been independently reviewed.'
+          : verificationStatus==='issues_found'
+            ? 'Verification checks found incomplete evidence. The run is not verified.'
+            : verificationStatus.startsWith('model_review_')
+              ? 'Independent model review did not pass or was inconclusive. The deliverable is preserved but not marked verified.'
+              : 'Verification was unavailable. The run is not verified.';
       await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[candidate.workspaceId,candidate.runId,'run.verification_completed',message,{verified,verificationStatus,checkCount:Array.isArray(safeVerification.checks)?safeVerification.checks.length:0}]);
       await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
       return true;
