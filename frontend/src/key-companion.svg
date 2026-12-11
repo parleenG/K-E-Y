@@ -1,0 +1,127 @@
+<svg id="bot-body-rig" class="arms-idle" viewBox="0 0 120 140" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<!-- Outer Translucent Glass Dome Gradient -->
+<linearGradient id="glassShellGrad" x1="20" y1="10" x2="100" y2="120" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#bae6fd" stop-opacity="0.72"/>
+<stop offset="45%" stop-color="#38bdf8" stop-opacity="0.34"/>
+<stop offset="100%" stop-color="#0284c7" stop-opacity="0.62"/>
+</linearGradient>
+<!-- Inner Volumetric Blue Core -->
+<radialGradient id="innerCoreGrad" cx="45%" cy="32%" r="65%">
+<stop id="core-stop-0" offset="0%" stop-color="#60a5fa"/>
+<stop id="core-stop-1" offset="55%" stop-color="#2563eb"/>
+<stop id="core-stop-2" offset="100%" stop-color="#1e3a8a"/>
+</radialGradient>
+<!-- Translucent Arm Gradient -->
+<linearGradient id="armGlassGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop id="arm-stop-0" offset="0%" stop-color="#7dd3fc" stop-opacity="0.92"/>
+<stop id="arm-stop-1" offset="100%" stop-color="#0284c7" stop-opacity="0.82"/>
+</linearGradient>
+<!-- Visor Dark Screen -->
+<linearGradient id="visorGrad" x1="32" y1="34" x2="88" y2="62" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#0f172a"/>
+<stop offset="100%" stop-color="#1e293b"/>
+</linearGradient>
+<!-- Cyan Eye & Neck Glow -->
+<filter id="cyanGlow" x="-30%" y="-30%" width="160%" height="160%">
+<feGaussianBlur stdDeviation="2.5" result="blur"/>
+<feMerge>
+<feMergeNode in="blur"/>
+<feMergeNode in="SourceGraphic"/>
+</feMerge>
+</filter>
+</defs>
+<!-- Soft Ground Hover Shadow -->
+<ellipse id="thruster-glow" cx="60" cy="128" rx="26" ry="6" fill="#38bdf8" opacity="0.45"/>
+<!-- Left Translucent Capsule Arm (Pivots at 23, 64) -->
+<g id="arm-left-group">
+<rect x="8" y="56" width="16" height="32" rx="8" fill="url(#armGlassGrad)" stroke="#e0f2fe" stroke-width="1.4"/>
+<ellipse cx="14" cy="64" rx="2.5" ry="7" fill="#ffffff" opacity="0.55"/>
+<!-- Pointing Fingertip Glow & Tap Ripple -->
+<circle id="left-hand-spark" cx="16" cy="84" r="4" fill="#67e8f9" filter="url(#cyanGlow)" opacity="0"/>
+<circle id="left-tap-ripple" cx="16" cy="84" r="3" stroke="#38bdf8" stroke-width="2" fill="none" opacity="0"/>
+</g>
+<!-- Right Translucent Capsule Arm (Pivots at 97, 64) -->
+<g id="arm-right-group">
+<rect x="96" y="56" width="16" height="32" rx="8" fill="url(#armGlassGrad)" stroke="#e0f2fe" stroke-width="1.4"/>
+<ellipse cx="102" cy="64" rx="2.5" ry="7" fill="#ffffff" opacity="0.55"/>
+<!-- Pointing Fingertip Glow & Tap Ripple -->
+<circle id="right-hand-spark" cx="104" cy="84" r="4" fill="#67e8f9" filter="url(#cyanGlow)" opacity="0"/>
+<circle id="right-tap-ripple" cx="104" cy="84" r="3" stroke="#38bdf8" stroke-width="2" fill="none" opacity="0"/>
+</g>
+<!-- Inner Blue Robot Core -->
+<rect x="30" y="24" width="60" height="84" rx="30" fill="url(#innerCoreGrad)"/>
+<!-- Ear Pods -->
+<rect x="21" y="42" width="9" height="18" rx="4.5" fill="#7dd3fc" stroke="#e0f2fe" stroke-width="1.2"/>
+<rect x="90" y="42" width="9" height="18" rx="4.5" fill="#7dd3fc" stroke="#e0f2fe" stroke-width="1.2"/>
+<!-- Glowing Cyan Neck Ring -->
+<rect x="27" y="66" width="66" height="6" rx="3" fill="#67e8f9" filter="url(#cyanGlow)"/>
+<!-- Chest Pill Badge -->
+<rect x="43" y="80" width="34" height="13" rx="6.5" fill="#bae6fd" opacity="0.9"/>
+<!-- Face Visor -->
+<rect x="33" y="34" width="54" height="27" rx="13.5" fill="url(#visorGrad)" stroke="#38bdf8" stroke-width="1.4"/>
+<!-- Rosy Digital Cheeks -->
+<ellipse id="cheek-left" cx="40" cy="54" rx="4.2" ry="2.2" fill="#f472b6" opacity="0.45"/>
+<ellipse id="cheek-right" cx="80" cy="54" rx="4.2" ry="2.2" fill="#f472b6" opacity="0.45"/>
+<!-- Expressive Eyes Container (Tracks Cursor / Target) -->
+<g id="eyes-tracking-group">
+<!-- Normal / Curious Glowing Eyes -->
+<g id="eyes-normal">
+<ellipse id="eye-left" cx="48" cy="47" rx="5.2" ry="6" fill="#67e8f9" filter="url(#cyanGlow)"/>
+<ellipse id="eye-right" cx="72" cy="47" rx="5.2" ry="6" fill="#67e8f9" filter="url(#cyanGlow)"/>
+<circle cx="46.5" cy="44.8" r="1.7" fill="#ffffff"/>
+<circle cx="70.5" cy="44.8" r="1.7" fill="#ffffff"/>
+</g>
+<!-- Happy / Celebrating Arched Eyes -->
+<g id="eyes-happy" opacity="0">
+<path d="M42 49 Q48 41 54 49" stroke="#67e8f9" stroke-width="3.2" stroke-linecap="round" fill="none" filter="url(#cyanGlow)"/>
+<path d="M66 49 Q72 41 78 49" stroke="#67e8f9" stroke-width="3.2" stroke-linecap="round" fill="none" filter="url(#cyanGlow)"/>
+</g>
+<!-- Heart / Gift Love Eyes -->
+<g id="eyes-love" opacity="0">
+<path d="M48 52 C43 48 41 44 44.5 42 C46.5 41 48 43 48 43 C48 43 49.5 41 51.5 42 C55 44 53 48 48 52 Z" fill="#f472b6" filter="url(#cyanGlow)"/>
+<path d="M72 52 C67 48 65 44 68.5 42 C70.5 41 72 43 72 43 C72 43 73.5 41 75.5 42 C79 44 77 48 72 52 Z" fill="#f472b6" filter="url(#cyanGlow)"/>
+</g>
+<!-- Live Voice Listening / Speaking Equalizer Bars -->
+<g id="visor-voice-wave" opacity="0">
+<rect class="visor-wave-bar" x="45" y="42" width="3.5" height="10" rx="1.75" fill="#67e8f9" filter="url(#cyanGlow)"/>
+<rect class="visor-wave-bar" x="51.5" y="40" width="3.5" height="14" rx="1.75" fill="#38bdf8" filter="url(#cyanGlow)"/>
+<rect class="visor-wave-bar" x="58" y="39" width="4" height="16" rx="2" fill="#ffffff" filter="url(#cyanGlow)"/>
+<rect class="visor-wave-bar" x="65" y="40" width="3.5" height="14" rx="1.75" fill="#38bdf8" filter="url(#cyanGlow)"/>
+<rect class="visor-wave-bar" x="71.5" y="42" width="3.5" height="10" rx="1.75" fill="#67e8f9" filter="url(#cyanGlow)"/>
+</g>
+</g>
+<!-- Optional Cool Cyber Visor Shades Accessory -->
+<g id="cyber-shades-prop" opacity="0">
+<path d="M35 42 L57 42 L55 52 Q46 54 37 50 Z" fill="#020617" stroke="#38bdf8" stroke-width="1.3"/>
+<path d="M63 42 L85 42 L83 50 Q74 54 65 52 Z" fill="#020617" stroke="#38bdf8" stroke-width="1.3"/>
+<line x1="57" y1="44" x2="63" y2="44" stroke="#38bdf8" stroke-width="1.8"/>
+<line x1="39" y1="44" x2="45" y2="50" stroke="#ffffff" stroke-width="1.2" opacity="0.55"/>
+<line x1="67" y1="44" x2="73" y2="50" stroke="#ffffff" stroke-width="1.2" opacity="0.55"/>
+</g>
+<!-- Optional Mini DJ Headphones Accessory -->
+<g id="dj-headphones-prop" opacity="0">
+<path d="M23 48 C23 21 97 21 97 48" stroke="#f43f5e" stroke-width="4" stroke-linecap="round" fill="none"/>
+<rect x="17" y="40" width="9" height="22" rx="4.5" fill="#1e293b" stroke="#f43f5e" stroke-width="1.6"/>
+<rect x="94" y="40" width="9" height="22" rx="4.5" fill="#1e293b" stroke="#f43f5e" stroke-width="1.6"/>
+</g>
+<!-- Outer Translucent Glass Dome Shell -->
+<rect x="24" y="14" width="72" height="102" rx="36" fill="url(#glassShellGrad)" stroke="#e0f2fe" stroke-width="2"/>
+<!-- Glass Dome Rim Divider -->
+<path d="M25 68 Q60 73 95 68" stroke="#bae6fd" stroke-width="1.6" fill="none" opacity="0.8"/>
+<!-- Top Specular Glass Reflection -->
+<path d="M42 22 Q60 17 78 22 Q72 28 60 27 Q48 28 42 22 Z" fill="#ffffff" opacity="0.72"/>
+<rect x="30" y="30" width="4" height="26" rx="2" fill="#ffffff" opacity="0.38"/>
+<!-- Optional Held Golden Key Prop -->
+<g id="held-key-prop" opacity="0" transform="translate(4, 72) rotate(-25)">
+<circle cx="8" cy="8" r="6" stroke="#facc15" stroke-width="3" fill="#fef08a"/>
+<rect x="13" y="6.5" width="14" height="3" rx="1.5" fill="#facc15"/>
+<rect x="21" y="9" width="2.5" height="4" fill="#facc15"/>
+<rect x="25" y="9" width="2.5" height="4" fill="#facc15"/>
+</g>
+<!-- Optional Royal Crown (Unlocked via Gifts or Crown Gift) -->
+<g id="royal-crown-prop" opacity="0" transform="translate(42, 1)">
+<path d="M2 14 L5 4 L12 10 L18 2 L24 10 L31 4 L34 14 Z" fill="#facc15" stroke="#ca8a04" stroke-width="1.2" stroke-linejoin="round"/>
+<circle cx="18" cy="2" r="2" fill="#38bdf8"/>
+</g>
+</svg>
