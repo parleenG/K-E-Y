@@ -109,6 +109,20 @@ test('model review failure, uncertainty and invalid responses never pass verific
   assert.equal(invalid.verificationStatus,'model_review_invalid_response');
 });
 
+test('truncated dependency evidence prevents a passing model review from claiming verification',()=>{
+  const result=verifyRunEvidence({
+    objective:'Complete the objective.',
+    tasks:[
+      {task_key:'final_synthesis',status:'completed',input:{modelId:'model-a',providerType:'openai'},result:{text:'Deliverable.'}},
+      {task_key:'final_verification',status:'completed',input:{modelId:'model-b',providerType:'gemini'},result:{text:passingReview}}
+    ],
+    dependencies:[{dependency_status:'completed',dependency_result:{text:'Evidence.'},output_truncated:true}]
+  });
+  assert.equal(result.verified,false);
+  assert.equal(result.verificationStatus,'model_review_needs_review');
+  assert.equal(result.modelReview.evidenceTruncated,true);
+});
+
 test('a passing model review cannot override failed deterministic structural checks',()=>{
   const result=verifyRunEvidence({
     objective:'Complete the objective.',
