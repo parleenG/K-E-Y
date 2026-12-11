@@ -117,7 +117,8 @@ export function createTaskWorker({
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
         const tasks=await db.query('SELECT task_key,title,attempt_count,result,assigned_provider_connection_id,input,status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
         const verification=deriveRunVerification(tasks.rows);
-        const runResult={tasks:tasks.rows,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
+        const taskSummaries=tasks.rows.map(({task_key,title,attempt_count,result})=>({task_key,title,attempt_count,result}));
+        const runResult={tasks:taskSummaries,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
         await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,runResult]);
         const completionMessage=verification.verified?'All tasks completed and independent verification passed.':'All tasks completed; verification status: '+verification.status+'.';
         await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,completionMessage,{taskCount:tasks.rowCount,verified:verification.verified,verificationStatus:verification.status}]);
