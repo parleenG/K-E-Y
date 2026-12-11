@@ -81,7 +81,6 @@ export function verifyRunEvidence({ objective, tasks = [], dependencies = [] } =
           : 'The independent reviewer found issues or returned an invalid review.'
     });
   }
-  const structuralPassed = checks.filter((check) => check.id !== 'independent_provider_review').every((check) => check.passed);
   const verified = structuralPassed && semanticReview?.passed === true;
   const verificationStatus = !structuralPassed
     ? 'issues_found'
@@ -98,7 +97,7 @@ export function verifyRunEvidence({ objective, tasks = [], dependencies = [] } =
     verified,
     verificationStatus,
     verificationType: semanticReview ? 'deterministic_plus_independent_provider_review' : 'deterministic_structure',
-    semanticVerification: semanticReview?.passed ? 'independent_provider_review_passed' : 'not_performed',
+    semanticVerification: semanticReview?.passed ? 'independent_provider_review_passed' : semanticReview ? 'independent_provider_review_failed' : 'not_performed',
     verifiedAt: new Date().toISOString(),
     checks,
     semanticReview,
