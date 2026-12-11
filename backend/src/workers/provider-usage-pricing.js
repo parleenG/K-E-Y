@@ -15,6 +15,15 @@ export function calculatePricedUsage(usage, rates) {
   const reasoning=usage.reasoningOutputTokens;
   const reasoningIncluded=rates.reasoning_output_included_in_output===true;
   const cachedMustBeZero=rates.cached_input_must_be_zero===true;
+  const reasoningAdditive=rates.reasoning_output_additive===true;
+  const totalMustReconcile=rates.provider_total_must_equal_usage===true;
+  if (reasoningIncluded && reasoningAdditive) return {status:'unavailable',estimatedCost:null,snapshot:null};
+  if (totalMustReconcile) {
+    const expectedTotal=usage.inputTokens+usage.outputTokens+(reasoningAdditive?(reasoning||0):0);
+    if (!validCount(usage.providerTotalTokens) || usage.providerTotalTokens!==expectedTotal) {
+      return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'INCONSISTENT_USAGE'};
+    }
+  }
   if (cachedMustBeZero && (!validCount(cached) || cached !== 0)) {
     return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'UNSUPPORTED_USAGE_CATEGORY'};
   }
@@ -43,7 +52,7 @@ export function calculatePricedUsage(usage, rates) {
   }
 
   const standardInput=usage.inputTokens-(cached||0);
-  const standardOutput=usage.outputTokens-(reasoningIncluded ? 0 : (reasoning||0));
+  const standardOutput=usage.outputTokens-(reasoningIncluded || reasoningAdditive ? 0 : (reasoning||0));
   const components={
     input:standardInput*Number(rates.input_usd_per_million)/1_000_000,
     output:standardOutput*Number(rates.output_usd_per_million)/1_000_000,
@@ -59,6 +68,8 @@ export function calculatePricedUsage(usage, rates) {
     cacheCreationUsdPerMillion:rates.cache_creation_usd_per_million===null?null:String(rates.cache_creation_usd_per_million),
     reasoningOutputUsdPerMillion:rates.reasoning_output_usd_per_million===null?null:String(rates.reasoning_output_usd_per_million),
     reasoningOutputIncludedInOutput:reasoningIncluded,
+    reasoningOutputAdditive:reasoningAdditive,
+    providerTotalMustEqualUsage:totalMustReconcile,
     cachedInputMustBeZero:cachedMustBeZero
   },componentsUsd:components}};
 }
@@ -67,7 +78,8 @@ export async function priceProviderUsageAttempt(db,{provider,modelId,startedAt,u
   const result=await db.query(
     `SELECT id,currency,input_usd_per_million,output_usd_per_million,
       cached_input_usd_per_million,cache_creation_usd_per_million,reasoning_output_usd_per_million,
-      reasoning_output_included_in_output,cached_input_must_be_zero,input_tokens_min,input_tokens_max,
+      reasoning_output_included_in_output,cached_input_must_be_zero,reasoning_output_additive,
+      provider_total_must_equal_usage,input_tokens_min,input_tokens_max,
       effective_from,effective_to,source_url,source_note,verified_at,catalogue_version
      FROM provider_model_pricing
      WHERE provider=$1 AND model_id=$2
