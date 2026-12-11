@@ -7,17 +7,17 @@ const DEFAULT_NAME = 'MAX';
 const PAGE_GUIDES = [
   { id: 'orchestrator', label: 'Orchestrator', terms: ['orchestrator', 'new build', 'start build', 'create a build'] },
   { id: 'my-builds', label: 'My Builds', terms: ['my builds', 'builds', 'saved builds'] },
-  { id: 'tasks', label: 'Tasks & Topology', terms: ['tasks', 'topology', 'task history'] },
+  { id: 'tasks', label: 'Tasks & Topology', terms: ['tasks', 'topology', 'task history', 'workflows'] },
   { id: 'agents', label: 'Agents', terms: ['agents', 'agent', 'workforce'] },
-  { id: 'providers', label: 'Providers & runtimes', terms: ['providers', 'provider', 'connect provider', 'integrations', 'models'] },
+  { id: 'providers', label: 'Providers & Models', terms: ['providers', 'provider', 'connect provider', 'integrations', 'models'] },
   { id: 'help', label: 'Help Center', terms: ['help', 'documentation', 'guide', 'support'] },
-  { id: 'memory', label: 'Project Memory', terms: ['memory', 'project context', 'context'] },
-  { id: 'history', label: 'History', terms: ['history', 'past runs', 'previous chats'] },
+  { id: 'memory', label: 'Shared Memory', terms: ['memory', 'project context', 'context'] },
+  { id: 'history', label: 'Chat History', terms: ['history', 'past runs', 'previous chats'] },
   { id: 'usage', label: 'Usage & Cost', terms: ['usage', 'token usage', 'tokens', 'cost', 'spend'] },
-  { id: 'billing', label: 'Billing & Plans', terms: ['billing', 'plans', 'subscription'] },
-  { id: 'observability', label: 'Observability', terms: ['observability', 'monitoring', 'system health'] },
+  { id: 'billing', label: 'Plans & Billing', terms: ['billing', 'plans', 'subscription'] },
+  { id: 'observability', label: 'SRE & Telemetry', terms: ['observability', 'monitoring', 'system health'] },
   { id: 'projects', label: 'Projects', terms: ['projects', 'project'] },
-  { id: 'legal', label: 'Legal', terms: ['legal', 'privacy', 'terms'] },
+  { id: 'legal', label: 'Legal & Privacy', terms: ['legal', 'privacy', 'terms'] },
   { id: 'settings', label: 'Settings', terms: ['settings', 'preferences', 'account settings'] }
 ];
 
@@ -348,7 +348,7 @@ export default function KeyCompanion() {
           </header>
           {settingsOpen && (
             <div className="key-companion-settings">
-              <label>Companion name<input maxLength={24} defaultValue={profile.name} onBlur={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { setName(event.currentTarget.value); event.currentTarget.blur(); } }} /></label>
+              <label>Companion name<input maxLength={24} defaultValue={profile.name} onBlur={(event) => setName(event.target.value)} /></label>
               <div className="key-companion-setting-label">Core theme</div>
               <div className="key-companion-options"><button type="button" onClick={() => setTheme('ocean')}>🌊 Ocean</button><button type="button" onClick={() => setTheme('nebula')}>🌌 Nebula</button><button type="button" onClick={() => setTheme('solar')}>☀️ Solar</button></div>
               <div className="key-companion-setting-label">Accessories</div>
