@@ -26,6 +26,20 @@ export function createTaskWorker({
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
   let stopped=false;
 
+  async function finalizeRunIfSettled(db,candidate) {
+    const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+    if(counts.rows[0].open!==0||counts.rows[0].failed!==0) return false;
+    const tasks=await db.query('SELECT task_key,title,attempt_count,result,assigned_provider_connection_id,input,status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+    const verification=deriveRunVerification(tasks.rows);
+    const taskSummaries=tasks.rows.map(({task_key,title,attempt_count,result})=>({task_key,title,attempt_count,result}));
+    const runResult={tasks:taskSummaries,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
+    await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,runResult]);
+    const completionMessage=verification.verified?'All tasks completed and independent verification passed.':'All tasks completed; verification status: '+verification.status+'.';
+    await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,completionMessage,{taskCount:tasks.rowCount,verified:verification.verified,verificationStatus:verification.status}]);
+    await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+    return true;
+  }
+
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status,input FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
@@ -35,6 +49,12 @@ export function createTaskWorker({
       if(active.rows[0].count>=runConcurrency) return null;
       const expired=await db.query("UPDATE run_tasks SET status=CASE WHEN attempt_count>=max_attempts THEN 'failed' ELSE 'ready' END,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until<now() RETURNING id,task_key,status,attempt_count,max_attempts",[candidate.workspaceId,candidate.runId]);
       for(const recovered of expired.rows) {
+        if(recovered.status==='failed'&&recovered.task_key==='final_verification') {
+          const err={code:'VERIFICATION_LEASE_EXPIRED',message:'Independent verification exhausted its worker lease attempts.'};
+          await db.query("UPDATE run_tasks SET status='completed',result=$3,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,recovered.id,{verificationError:err,retryable:false}]);
+          await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'verification.unavailable','Independent verification was unavailable after its worker lease attempts.',{taskKey:recovered.task_key,error:err}]);
+          continue;
+        }
         if(recovered.status==='failed') {
           const err={code:'TASK_LEASE_EXPIRED',message:'Task worker lease expired after the maximum number of attempts.'};
           await db.query('UPDATE run_tasks SET result=$3 WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,recovered.id,{error:err,retryable:false}]);
@@ -47,6 +67,7 @@ export function createTaskWorker({
         }
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,recovered.id,'task.recovered','An expired worker lease was recovered.',{taskKey:recovered.task_key,attempt:recovered.attempt_count,maxAttempts:recovered.max_attempts}]);
       }
+      if(await finalizeRunIfSettled(db,candidate)) return null;
       const selected=await db.query(`SELECT t.* FROM run_tasks t WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())
         AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
         WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')
@@ -113,18 +134,7 @@ export function createTaskWorker({
           return true;
         }
       }
-      const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
-      if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
-        const tasks=await db.query('SELECT task_key,title,attempt_count,result,assigned_provider_connection_id,input,status FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
-        const verification=deriveRunVerification(tasks.rows);
-        const taskSummaries=tasks.rows.map(({task_key,title,attempt_count,result})=>({task_key,title,attempt_count,result}));
-        const runResult={tasks:taskSummaries,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
-        await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,runResult]);
-        const completionMessage=verification.verified?'All tasks completed and independent verification passed.':'All tasks completed; verification status: '+verification.status+'.';
-        await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,completionMessage,{taskCount:tasks.rowCount,verified:verification.verified,verificationStatus:verification.status}]);
-        await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
-        return true;
-      }
+      if(await finalizeRunIfSettled(db,candidate)) return true;
       await db.query(
         `UPDATE run_queue q SET available_at=CASE
           WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
