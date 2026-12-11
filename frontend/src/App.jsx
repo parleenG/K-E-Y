@@ -4922,9 +4922,11 @@ function KEYOSApp() {
   const runControllersRef = useRef(new Map());
   const projectsRef = useRef(projects);
   const agentsRef = useRef(agents);
+  const memoriesRef = useRef(memories);
   const workspaceSyncRef = useRef(null);
   projectsRef.current = projects;
   agentsRef.current = agents;
+  memoriesRef.current = memories;
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5096,6 +5098,7 @@ function KEYOSApp() {
         const projectData = await readProviderApiResponse(projectResponse);
         const agentData = await readProviderApiResponse(agentResponse);
         let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
+        const localProjectIdByServerId = new Map();
         if (!serverProjects.length) {
           for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
             const response = await fetch('/api/v1/workspace/projects', {
@@ -5103,9 +5106,44 @@ function KEYOSApp() {
               body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
             });
             const data = await readProviderApiResponse(response);
-            if (data.project) serverProjects.push(data.project);
+            if (data.project) {
+              serverProjects.push(data.project);
+              localProjectIdByServerId.set(data.project.id, localProject.id);
+            }
           }
         }
+        const synchronizedMemories = [];
+        for (const project of serverProjects) {
+          const memoryResponse = await fetch(`/api/v1/workspace/memory?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(project.id)}`, { credentials: 'include' });
+          const memoryData = await readProviderApiResponse(memoryResponse);
+          let projectMemories = Array.isArray(memoryData.memories) ? memoryData.memories : [];
+          if (!projectMemories.length) {
+            const legacyProjectId = localProjectIdByServerId.get(project.id);
+            const legacyMemories = legacyProjectId
+              ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId)
+              : [];
+            for (const memory of legacyMemories) {
+              const response = await fetch('/api/v1/workspace/memory', {
+                method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  workspaceId, projectId: project.id,
+                  title: String(memory.title || 'Project memory').slice(0, 160),
+                  summary: String(memory.summary || '').slice(0, 10000),
+                  category: memory.category === 'decision' ? 'decision' : 'discovery',
+                  source: String(memory.source || 'Migrated local project memory').slice(0, 120)
+                })
+              });
+              const created = await readProviderApiResponse(response);
+              if (created.memory) projectMemories.push(created.memory);
+            }
+          }
+          synchronizedMemories.push(...projectMemories);
+        }
+        setMemories(synchronizedMemories.map((memory) => ({
+          id: memory.id, projectId: memory.projectId, category: memory.category,
+          title: memory.title, summary: memory.summary, source: memory.source,
+          createdAt: memory.createdAt, updatedAt: memory.updatedAt
+        })));
         if (serverProjects.length) {
           setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
           setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
@@ -6675,11 +6713,39 @@ Return ONLY valid JSON matching this schema:
                 <MemoryContextWorkspace
                   memories={projectMemories}
                   activeProjectId={activeProjectId}
-                  onAddMemory={(entry) => {
-                    setMemories((prev) => [entry, ...prev]);
-                    showToast('Saved context entry to project memory.', 'success');
+                  onAddMemory={async (entry) => {
+                    try {
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId)) {
+                        const response = await fetch('/api/v1/workspace/memory', {
+                          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            workspaceId, projectId: activeProjectId, title: entry.title,
+                            summary: entry.summary, category: entry.category, source: entry.source
+                          })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        setMemories((prev) => [data.memory, ...prev.filter((memory) => memory.id !== data.memory.id)]);
+                      } else {
+                        setMemories((prev) => [entry, ...prev]);
+                      }
+                      showToast('Saved context entry to project memory.', 'success');
+                    } catch (error) {
+                      showToast(error.message || 'Could not save project memory.', 'error');
+                    }
                   }}
-                  onDeleteMemory={(id) => setMemories((prev) => prev.filter((m) => m.id !== id))}
+                  onDeleteMemory={async (id) => {
+                    try {
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId) && /^[0-9a-f-]{36}$/i.test(id)) {
+                        const response = await fetch(`/api/v1/workspace/memory/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(activeProjectId)}`, {
+                          method: 'DELETE', credentials: 'include', headers: { Origin: window.location.origin }
+                        });
+                        await readProviderApiResponse(response);
+                      }
+                      setMemories((prev) => prev.filter((memory) => memory.id !== id));
+                    } catch (error) {
+                      showToast(error.message || 'Could not delete project memory.', 'error');
+                    }
+                  }}
                 />
               )}
 
