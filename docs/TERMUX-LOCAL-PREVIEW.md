@@ -1,64 +1,31 @@
-# K.E.Y. local preview on Android / Termux
+# K.E.Y. local preview on Android / Termux with Supabase
 
-This guide runs the **integrated K.E.Y. application** on the same Android device. It starts the React/Vite workspace, Express API, PostgreSQL-backed worker, and the My Builds preview UI. It does not deploy K.E.Y. publicly.
+This runs the **cumulative K.E.Y. application** on your Android device while using the existing hosted Supabase PostgreSQL database as its shared database. Termux runs the React/Vite workspace, Express API and background worker; Supabase stores application data. This is a local preview, not a public deployment.
 
 ## What you need
 
-- Termux installed from a trusted distribution.
+- Termux from a trusted distribution.
 - Node.js 20.19+ (or 22.12+) and npm 10+.
 - Git and OpenSSL.
-- A PostgreSQL database. For a fully on-device setup, install PostgreSQL in Termux; alternatively use an existing PostgreSQL/Supabase database you control.
-- A migration/admin database login for the initial schema and role setup. The app itself must use the restricted API and worker logins created by the setup script.
+- Access to the K.E.Y. Supabase project `zlmrqkndtwykunetuvnh`.
+- The Supabase database password / connection details. Use the **Session pooler** connection string in the Dashboard. Do not paste database passwords into chat or commit them.
 
-Optional Whisper and OmniVoice Python services are **not required** to run the core app.
+The existing Supabase project already contains K.E.Y.'s core schema, restricted API/worker roles and RLS. The My Builds tables and grants have now been added. Do not create a second local database or rerun the initial schema from scratch.
+
+Optional Whisper and OmniVoice Python services are not required for the core app.
 
 ## 1. Install Termux packages
 
-In Termux:
-
 ```sh
 pkg update && pkg upgrade
-pkg install git nodejs-lts postgresql openssl
+pkg install git nodejs-lts openssl
 node --version
 npm --version
 ```
 
-Confirm Node is at least 20.19 and npm at least 10. If your Termux repository provides a newer Node release instead of `nodejs-lts`, use that.
+Confirm Node is at least 20.19 and npm at least 10.
 
-## 2. Start PostgreSQL (on-device option)
-
-Initialize the database directory once:
-
-```sh
-mkdir -p "$PREFIX/var/lib/postgresql"
-initdb "$PREFIX/var/lib/postgresql"
-```
-
-Start the server:
-
-```sh
-pg_ctl -D "$PREFIX/var/lib/postgresql" -l "$PREFIX/var/lib/postgresql/server.log" start
-```
-
-Create a development database and set a password for your local PostgreSQL role. Use the interactive password prompt so the password is not placed in shell history:
-
-```sh
-psql -d postgres
-```
-
-At the PostgreSQL prompt:
-
-```sql
-\password
-CREATE DATABASE key_dev;
-\q
-```
-
-Keep the database password private. When putting it in a PostgreSQL URL below, URL-encode special characters in the password.
-
-If you already have a PostgreSQL/Supabase database, skip this section and use its direct PostgreSQL connection URL. The database must permit the migration role to create the schema and roles required by K.E.Y.
-
-## 3. Get the integrated branch
+## 2. Clone the cumulative branch
 
 ```sh
 git clone https://github.com/parleenG/K-E-Y.git
@@ -67,59 +34,69 @@ git fetch origin
 git checkout feat/integrated-local-preview
 ```
 
-Use this cumulative branch, not one of the individual feature PR branches.
+Always use this cumulative branch for the integrated preview, not an individual feature branch.
 
-## 4. Install dependencies and configure secrets
+## 3. Install dependencies and configure Supabase
 
 ```sh
 npm install
 cp .env.example .env
 chmod 600 .env
+nano .env
 ```
 
-Edit `.env` with a terminal editor such as `nano .env`. Set:
+In the Supabase Dashboard, open project `zlmrqkndtwykunetuvnh` and use **Connect → Session pooler**. Select the PostgreSQL connection string, copy it locally, and put it in `MIGRATION_DATABASE_URL`. Use the database administrator credentials for this one-time migration/role-bootstrap identity.
 
-- `MIGRATION_DATABASE_URL`: the admin/migration PostgreSQL URL for `key_dev`.
-- `KEY_VAULT_MASTER_KEY`: a fresh 32-byte base64 key.
-- `KEY_VAULT_KEY_VERSION=env-v1`.
-- `NODE_ENV=development`.
-- `API_HOST=127.0.0.1`.
-- `API_PORT=4000`.
-- `WEB_ORIGIN=http://127.0.0.1:5173`.
-- `DATABASE_SSL=false` only for a local PostgreSQL server. For hosted PostgreSQL, follow its TLS requirements and set `DATABASE_SSL=true` where required.
+Important:
+- Use **Session pooler**, not Transaction pooler. The worker intentionally assumes its restricted database role on each connection.
+- Keep `DATABASE_SSL=true`.
+- URL-encode special characters in passwords if you construct a URL manually.
+- Never share or commit the connection string.
+- Do not put the administrator connection string in `DATABASE_URL`; that is reserved for the restricted API login.
 
-Generate a vault key without printing it into the terminal output:
+Set these additional values in `.env`:
+
+```env
+NODE_ENV=development
+API_HOST=127.0.0.1
+API_PORT=4000
+WEB_ORIGIN=http://127.0.0.1:5173
+TRUST_PROXY=false
+KEY_VAULT_KEY_VERSION=env-v1
+```
+
+Generate a fresh vault master key locally:
 
 ```sh
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'
 ```
 
-Paste the generated value into `.env` as `KEY_VAULT_MASTER_KEY`. Do not commit `.env`, send it in chat, or reuse a key from another environment.
+Put the generated value in `KEY_VAULT_MASTER_KEY`. Keep it private and back it up securely. Existing provider credentials encrypted with a different key cannot be decrypted by a new key; this preview project currently has no user/provider rows, so establish this key before adding provider connections.
 
-For the initial role bootstrap, set `MIGRATION_DATABASE_URL` to the migration/admin URL. Do **not** put that admin URL in `DATABASE_URL` as the app's runtime login.
+## 4. Provision restricted Supabase database logins
 
-## 5. Apply migrations and create restricted runtime roles
+The Supabase schema already has the non-login roles `key_app_runtime` and `key_worker`, plus login roles `key_app_login` and `key_worker_login`. Their existing passwords are not retrievable. Rotate those two restricted login passwords intentionally and let the script write fresh connection URLs into your local `.env`:
 
-Run:
+```sh
+npm run db:setup-roles -- --rotate-credentials
+npm run db:smoke
+```
+
+The script uses `MIGRATION_DATABASE_URL`, preserves the Supavisor project suffix in generated login names, and does not print credentials. The API login remains restricted to app operations; the worker login assumes the separate `key_worker` role. Do not run the app as the database administrator or service role.
+
+## 5. Verify database migrations
+
+The connected Supabase project has the K.E.Y. core schema and the additive My Builds tables. To check the repository migration runner is aligned, run:
 
 ```sh
 npm run db:migrate
-npm run db:setup-roles
 ```
 
-The role setup script creates or validates the restricted API and worker roles and writes their connection URLs into `.env` without printing passwords. It preserves existing credentials unless you explicitly request rotation. Do not run it with `--rotate-credentials` unless you intend to rotate both runtime logins.
+It should report no pending migrations after the branch containing migration 016 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
 
-The resulting `.env` must contain:
-- `MIGRATION_DATABASE_URL` — migration identity.
-- `DATABASE_URL` — restricted `key_app_login` API identity.
-- `KEY_WORKER_DATABASE_URL` — restricted `key_worker_login` worker identity.
-- `KEY_VAULT_MASTER_KEY` and `KEY_VAULT_KEY_VERSION` — identical for API and worker.
+## 6. Start the integrated application
 
-If the database provider does not permit role creation or the required grants, stop and provision the documented roles/permissions with that database administrator. Do not weaken row-level security or run the application as a superuser to bypass this.
-
-## 6. Run the complete application
-
-Open two Termux sessions (or use a terminal multiplexer).
+Open two Termux sessions.
 
 **Session 1 — API and frontend:**
 
@@ -128,23 +105,21 @@ cd K-E-Y
 npm run dev
 ```
 
-**Session 2 — background task worker:**
+**Session 2 — background worker:**
 
 ```sh
 cd K-E-Y
 npm run worker
 ```
 
-On the same Android device, open:
+Open these on the same phone:
 
 - Workspace: http://127.0.0.1:5173
 - API health: http://127.0.0.1:4000/api/v1/health
 
-The Vite dev server listens on all interfaces for the phone's local browser; the API remains bound to loopback. For this same-device preview, open the loopback URL above.
+The Vite dev server listens on all interfaces for local browser access; the API remains bound to loopback.
 
-## 7. Validate the integrated app
-
-From the repository root:
+## 7. Run local checks and test the app
 
 ```sh
 npm run lint
@@ -152,26 +127,19 @@ npm run build
 npm test
 ```
 
-Then in the browser:
-1. Create an account and sign in.
-2. Confirm the workspace and provider settings pages load.
-3. Create a project and inspect agent/project-memory editing.
-4. Connect a provider using your own BYOK credentials only when ready to test live model execution.
-5. Submit a small test task and confirm the worker processes it.
-6. Open **My Builds**, inspect the generated artifact preview, and test source/ZIP export.
-7. Open **Usage & Cost** and confirm unavailable usage/pricing is shown as unavailable, not as zero.
+Then sign up, create a project, inspect agent and memory editing, connect a provider only when ready to use your own BYOK credential, submit a small test run, and check **My Builds** preview/export and **Usage & Cost** reporting.
 
-A successful CI run validates the code and tests in GitHub's environment. The steps above are still required to confirm your own Termux database, credentials, network and browser runtime.
+A passing CI run does not prove your phone's network, Supabase credentials or local browser runtime. These steps verify those environment-specific pieces.
 
 ## Troubleshooting
 
-- **API reports database not configured:** check that `.env` contains `DATABASE_URL` after `npm run db:setup-roles`.
-- **Worker cannot connect:** check `KEY_WORKER_DATABASE_URL`, membership in `key_worker`, and that API and worker use the same vault key/version.
-- **Database role setup fails:** the migration URL needs permission to create roles and apply grants. Do not replace runtime credentials with a superuser URL.
-- **Browser cannot reach API:** keep the Vite URL at `http://127.0.0.1:5173`, API on port 4000, and `WEB_ORIGIN=http://127.0.0.1:5173`; if you change the browser host, update `WEB_ORIGIN` to match exactly.
-- **Port already in use:** stop the previous process or change the port consistently in `.env` and the Vite configuration/proxy.
-- **Voice controls unavailable:** core app functionality does not require the optional Python voice sidecars. Browser speech support varies by browser.
+- **Database connection fails:** re-copy the Session pooler string from Supabase and check `DATABASE_SSL=true`.
+- **Password authentication fails after role setup:** rerun the role setup only with the migration/admin URL; rotate only when deliberately resetting both restricted login passwords.
+- **Worker connection fails:** verify `KEY_WORKER_DATABASE_URL` was written and the connection uses Session pooler mode.
+- **CORS error:** keep `WEB_ORIGIN=http://127.0.0.1:5173` and open the same host, not `localhost`.
+- **Vault decryption error:** the API and worker must use the same `KEY_VAULT_MASTER_KEY` and `KEY_VAULT_KEY_VERSION`.
+- **Voice services unavailable:** optional Python voice sidecars are separate and not needed for core app preview.
 
-## Current release boundary
+## Release boundary
 
-This is a local development preview, not a public production deployment. Production still needs managed secret storage and rotation, backups, monitoring, abuse controls, billing/email/object storage decisions, load testing, provider entitlement checks, and security/legal release review.
+This is a local preview against the hosted Supabase database, not a production launch. Production still needs managed secret storage and rotation, tested backups/restore, monitoring, abuse controls, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review.
