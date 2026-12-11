@@ -60,7 +60,7 @@ export function createTaskWorker({
       if(!selected.rowCount) return null;
       const task=selected.rows[0];
       const dependencies=await db.query(
-        `SELECT p.task_key,p.title,LEFT(COALESCE(p.result->>'text',p.result->>'output',''),5000) AS output,(LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>5000) AS truncated
+        `SELECT p.task_key,p.title,LEFT(COALESCE(p.result->>'text',p.result->>'output',''),5000) AS output,(LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>5000) AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
