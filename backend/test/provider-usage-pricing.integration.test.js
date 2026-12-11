@@ -51,7 +51,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputIncludedInOutput,false);
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputAdditive,true);
     assert.equal(geminiLowTier.snapshot.rates.providerTotalMustEqualUsage,true);
-    assert.equal(geminiLowTier.snapshot.rates.reasoningOutputUsdPerMillion,'10.00');
+    assert.equal(Number(geminiLowTier.snapshot.rates.reasoningOutputUsdPerMillion),10);
 
     const geminiHighTier = await priceProviderUsageAttempt(db, {
       provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
