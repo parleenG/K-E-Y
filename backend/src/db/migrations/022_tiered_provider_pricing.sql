@@ -22,8 +22,9 @@ CREATE UNIQUE INDEX provider_model_pricing_version_tier_unique
 -- this catalogue begins tracking the observed rates on the verification date.
 -- Estimates exclude free-tier credits, audio-specific rates, batch/flex/priority
 -- tiers, grounding/tool charges, cached-input charges, cache storage, and other
--- non-token fees. Gemini output rates include thinking tokens; they are not
--- charged a second time. Positive cached-input usage remains unpriced until the
+-- non-token fees. Google lists output pricing inclusive of thinking tokens;
+-- Gemini usage metadata reports candidates and thoughts separately, so K.E.Y.
+-- prices both categories at the same output rate. Positive cached-input usage remains unpriced until the
 -- full cache billing dimensions can be represented.
 INSERT INTO public.provider_model_pricing (
   provider,model_id,input_usd_per_million,output_usd_per_million,
@@ -44,10 +45,5 @@ INSERT INTO public.provider_model_pricing (
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
   '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,false,true,true,true
 ),
-(
-  'gemini','gemini-2.5-flash-lite',0.10,0.40,NULL,NULL,NULL,
-  '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
-  'Google Standard paid-tier text rates verified 2026-12-12. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
-  '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,NULL,true,true
-)
+
 ON CONFLICT (provider,model_id,effective_from,input_tokens_min) DO NOTHING;
