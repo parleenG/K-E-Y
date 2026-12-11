@@ -5,6 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { createAuthRouter } from './routes/auth.js';
+import { createChatSessionRouter } from './routes/chat-sessions.js';
 import { createAccountRouter } from './routes/account.js';
 import { createProviderRouter } from './routes/providers.js';
 import { createRunRouter } from './routes/runs.js';
@@ -24,6 +25,7 @@ app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHead
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
 app.get('/api/v1/health',(_req,res)=>res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok'},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured'}}));
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction}));
+app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
