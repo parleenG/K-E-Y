@@ -5555,19 +5555,24 @@ function KEYOSApp() {
         const providerData = await readProviderApiResponse(providerResponse);
         const sessionData = await readProviderApiResponse(sessionResponse);
         setProviders((previous) => (providerData.connections || []).reduce((next, connection) => upsertServerProvider(next, connection), previous));
-        let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
+        let serverProjects = Array.isArray(projectData.projects) ? [...projectData.projects] : [];
         const localProjectIdByServerId = new Map();
-        if (!serverProjects.length) {
-          for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
-            const response = await fetch('/api/v1/workspace/projects', {
-              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
-            });
-            const data = await readProviderApiResponse(response);
-            if (data.project) {
-              serverProjects.push(data.project);
-              localProjectIdByServerId.set(data.project.id, localProject.id);
-            }
+        const localProjects = projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS;
+        for (const localProject of localProjects) {
+          const localName = String(localProject.name || 'My Project').trim().toLowerCase();
+          const existingProject = serverProjects.find((project) => String(project.name || '').trim().toLowerCase() === localName);
+          if (existingProject) {
+            localProjectIdByServerId.set(existingProject.id, localProject.id);
+            continue;
+          }
+          const response = await fetch('/api/v1/workspace/projects', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
+          });
+          const data = await readProviderApiResponse(response);
+          if (data.project) {
+            serverProjects.push(data.project);
+            localProjectIdByServerId.set(data.project.id, localProject.id);
           }
         }
         const synchronizedMemories = [];
@@ -5575,24 +5580,31 @@ function KEYOSApp() {
           const memoryResponse = await fetch(`/api/v1/workspace/memory?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(project.id)}`, { credentials: 'include' });
           const memoryData = await readProviderApiResponse(memoryResponse);
           let projectMemories = Array.isArray(memoryData.memories) ? memoryData.memories : [];
-          if (!projectMemories.length) {
-            const legacyProjectId = localProjectIdByServerId.get(project.id);
-            const legacyMemories = legacyProjectId
-              ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId && String(memory.title || '').trim() && String(memory.summary || '').trim())
-              : [];
-            for (const memory of legacyMemories) {
-              const response = await fetch('/api/v1/workspace/memory', {
-                method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  workspaceId, projectId: project.id,
-                  title: String(memory.title || 'Project memory').slice(0, 160),
-                  summary: String(memory.summary || '').slice(0, 10000),
-                  category: memory.category === 'decision' ? 'decision' : 'discovery',
-                  source: String(memory.source || 'Migrated local project memory').slice(0, 120)
-                })
-              });
-              const created = await readProviderApiResponse(response);
-              if (created.memory) projectMemories.push(created.memory);
+          const legacyProjectId = localProjectIdByServerId.get(project.id) ||
+            projectsRef.current.find((item) => String(item.name || '').trim().toLowerCase() === String(project.name || '').trim().toLowerCase())?.id;
+          const legacyMemories = legacyProjectId
+            ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId && String(memory.title || '').trim() && String(memory.summary || '').trim())
+            : [];
+          const existingMemoryKeys = new Set(projectMemories.map((memory) =>
+            String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim()
+          ));
+          for (const memory of legacyMemories) {
+            const memoryKey = String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim();
+            if (existingMemoryKeys.has(memoryKey)) continue;
+            const response = await fetch('/api/v1/workspace/memory', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId, projectId: project.id,
+                title: String(memory.title || 'Project memory').slice(0, 160),
+                summary: String(memory.summary || '').slice(0, 10000),
+                category: memory.category === 'decision' ? 'decision' : 'discovery',
+                source: String(memory.source || 'Migrated local project memory').slice(0, 120)
+              })
+            });
+            const created = await readProviderApiResponse(response);
+            if (created.memory) {
+              projectMemories.push(created.memory);
+              existingMemoryKeys.add(memoryKey);
             }
           }
           synchronizedMemories.push(...projectMemories);
@@ -5606,28 +5618,32 @@ function KEYOSApp() {
           setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
           setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
         }
-        let serverAgents = Array.isArray(agentData.agents) ? agentData.agents : [];
-        if (!serverAgents.length) {
-          for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
-            const response = await fetch('/api/v1/workspace/agents', {
-              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
-                modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
-                capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
-                status: agent.enabled === false ? 'disabled' : 'idle',
-                configuration: {
-                  description: String(agent.description || '').slice(0, 500),
-                  systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
-                  runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
-                  preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
-                  preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
-                }
-              })
-            });
-            const data = await readProviderApiResponse(response);
-            if (data.agent) serverAgents.push(data.agent);
-          }
+        let serverAgents = Array.isArray(agentData.agents) ? [...agentData.agents] : [];
+        for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+          const agentName = String(agent.name || 'Specialist').trim().toLowerCase();
+          const agentRole = String(agent.role || 'worker').trim().toLowerCase();
+          if (serverAgents.some((existing) =>
+            String(existing.name || '').trim().toLowerCase() === agentName &&
+            String(existing.role || '').trim().toLowerCase() === agentRole
+          )) continue;
+          const response = await fetch('/api/v1/workspace/agents', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
+              modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+              capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+              status: agent.enabled === false ? 'disabled' : 'idle',
+              configuration: {
+                description: String(agent.description || '').slice(0, 500),
+                systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+              }
+            })
+          });
+          const data = await readProviderApiResponse(response);
+          if (data.agent) serverAgents.push(data.agent);
         }
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
