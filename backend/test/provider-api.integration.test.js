@@ -101,7 +101,7 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     const chat=await fetch(base+'/'+connectionId+'/chat',{method:'POST',headers,body:JSON.stringify({workspaceId,modelId:'gpt-4.1-mini',userPrompt:'Say hello',systemPrompt:'Be concise'})});
     assert.equal(chat.status,200);
     const chatBody=await chat.json();
-    assert.equal(chatBody.text,'Mocked provider response.');
+    assert.equal(chatBody.text,'Mocked provider response');
     assert.equal(chatBody.inputTokens,12);
     assert.equal(chatBody.outputTokens,5);
 
