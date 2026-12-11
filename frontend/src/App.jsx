@@ -5000,6 +5000,7 @@ function KEYOSApp() {
   const runControllersRef = useRef(new Map());
   const projectAgentBootstrapRef = useRef(new Set());
   const memoryBootstrapRef = useRef(new Set());
+  const [workspaceBootstrapReady, setWorkspaceBootstrapReady] = useState(false);
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5162,6 +5163,7 @@ function KEYOSApp() {
     const bootstrapKey = authUser.id + ':' + workspaceId;
     if (projectAgentBootstrapRef.current.has(bootstrapKey)) return undefined;
     projectAgentBootstrapRef.current.add(bootstrapKey);
+    setWorkspaceBootstrapReady(false);
     let cancelled = false;
     const loadPersistentWorkspace = async () => {
       try {
@@ -5252,6 +5254,7 @@ function KEYOSApp() {
             setMemories((previous) => [data.memory, ...previous.filter((item) => item.id !== memory.id)]);
           }
         }
+        if (!cancelled) setWorkspaceBootstrapReady(true);
       } catch (error) {
         projectAgentBootstrapRef.current.delete(bootstrapKey);
         if (!cancelled) showToast(error.message || 'Could not load persistent projects and agents.', 'error');
@@ -5262,7 +5265,7 @@ function KEYOSApp() {
   }, [backendOnline, authUser?.id, workspaceId, projects, agents, memories, showToast]);
 
   useEffect(() => {
-    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '')) return undefined;
+    if (!workspaceBootstrapReady || !backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '')) return undefined;
     const key = authUser.id + ':' + workspaceId + ':' + activeProjectId;
     if (memoryBootstrapRef.current.has(key)) return undefined;
     memoryBootstrapRef.current.add(key);
@@ -5282,7 +5285,7 @@ function KEYOSApp() {
         if (!cancelled) showToast(error.message || 'Could not load project memory.', 'error');
       });
     return () => { cancelled = true; };
-  }, [backendOnline, authUser?.id, workspaceId, activeProjectId, showToast]);
+  }, [workspaceBootstrapReady, backendOnline, authUser?.id, workspaceId, activeProjectId, showToast]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
