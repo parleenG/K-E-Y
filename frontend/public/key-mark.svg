@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">K.E.Y.</title>
+  <defs>
+    <linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12c9f4"/>
+      <stop offset="1" stop-color="#0754ed"/>
+    </linearGradient>
+    <linearGradient id="upper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0789f5"/>
+      <stop offset=".58" stop-color="#3866f4"/>
+      <stop offset="1" stop-color="#a34df3"/>
+    </linearGradient>
+    <linearGradient id="lower" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#064de8"/>
+      <stop offset=".55" stop-color="#3c3be9"/>
+      <stop offset="1" stop-color="#a43cf0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="20" fill="#000"/>
+  <path fill="url(#left)" d="M25 38.5c0-3.5 1.5-6.4 4.3-8.5L49 15.5c3.7-2.7 7.8-.5 7.8 4.1v88.8c0 4.7-3.9 6.7-7.7 4.2L29.3 99.2c-2.8-1.9-4.3-4.8-4.3-8.2z"/>
+  <path fill="url(#upper)" d="M57 55.8 89.2 24c5.1-5 9.2-6.8 16.1-6.8h13.2c3.7 0 5 3 2.4 5.7L91.6 54.4c-5.4 5.6-10.3 8.6-18 10.4L57 68.6z"/>
+  <path fill="url(#lower)" d="m57 61.5 17.4 3.1c7.6 1.4 13.3 4.4 18.8 10l28 29.3c2.5 2.7 1.2 5.7-2.5 5.7h-13.1c-7 0-11-1.7-16.2-6.8L57 69.5z"/>
+</svg>
