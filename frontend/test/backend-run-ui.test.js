@@ -42,3 +42,9 @@ test('specialist tasks receive compact task-relevant project memory packages',()
   assert.match(app,/maxChars: 4200/);
   assert.match(app,/memoryContextMeta:/);
 });
+
+test('build artifacts are created and hydrated with their persisted project association',()=>{
+  assert.match(app,/projectId: \/\^\[0-9a-f-\]\{36\}\/i\.test\(activeProjectId \|\| ''\) \? activeProjectId : null,[\s\S]*?title: extractedBuild\.title/);
+  assert.match(app,/projectId: build\.projectId \|\| activeProjectId/);
+  assert.match(app,/projectId: saved\.build\.projectId \|\| activeProjectId/);
+});
