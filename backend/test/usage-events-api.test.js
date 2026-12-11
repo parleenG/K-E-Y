@@ -19,7 +19,7 @@ function fixture(){
     if(sql.includes('SELECT u.id,u.email,u.display_name'))return{rowCount:1,rows:[{id:userId,email:'user@key.test',display_name:'KEY User',email_verified_at:null,age_attested_at:new Date(),created_at:new Date()}]};
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
     if(sql.startsWith('UPDATE sessions'))return{rowCount:1,rows:[]};
-    if(sql.includes('COUNT(*) FILTER'))return{rowCount:1,rows:[{total_events:3,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1}]};
+    if(sql.includes('COUNT(*) FILTER'))return{rowCount:1,rows:[{total_events:3,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1,priced_events:1,unpriced_events:2,known_estimated_cost_usd:'0.000012'}]};
     if(sql.includes('FROM provider_usage_events')&&sql.includes('ORDER BY started_at DESC'))return{rowCount:events.length,rows:events.slice(0,values[4])};
     throw new Error('Unexpected SQL in usage events test: '+sql);
   }};
@@ -46,7 +46,7 @@ test('usage events API returns scoped, allowlisted telemetry and explicit covera
     assert.equal(response.status,200);
     assert.equal(response.headers.get('cache-control'),'no-store');
     const body=await response.json();
-    assert.deepEqual(body.summary,{totalEvents:3,reportedEvents:1,partialEvents:1,missingEvents:1,unresolvedEvents:1});
+    assert.deepEqual(body.summary,{totalEvents:3,reportedEvents:1,partialEvents:1,missingEvents:1,unresolvedEvents:1,pricedEvents:1,unpricedEvents:2,knownEstimatedCostUsd:0.000012,pricingCurrency:'USD'});
     assert.equal(body.events.length,3);
     assert.equal(body.events[0].inputTokens,12);
     assert.equal(body.events[1].inputTokens,null);
