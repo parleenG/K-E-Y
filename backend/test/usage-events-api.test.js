@@ -5,7 +5,7 @@ import express from 'express';
 import { createUsageEventsRouter } from '../src/routes/usage-events.js';
 
 function fixture(){
-  const userId=randomUUID(),workspaceId=randomUUID(),secret='usage-events-session-secret-1234567890';
+  const userId=randomUUID(),workspaceId=randomUUID(),secret='usage-events-session-secret-1234567890x';
   const events=[0,1,2].map((index)=>({
     id:randomUUID(),run_id:randomUUID(),task_id:randomUUID(),attempt_number:1,route_index:0,
     provider_connection_id:randomUUID(),provider:'openai',model_id:'gpt-test',
