@@ -25,9 +25,11 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     async remove(scope){return sessions.delete(scopeKey(scope))?1:0;}
   };
   const providerCalls=[];
+  let forcedOpenAiModelStatus=0;
   const fetchImpl=async(url,options)=>{
     const address=String(url);
     providerCalls.push({url:address,method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+    if(address.includes('api.openai.com')&&options.method==='GET'&&forcedOpenAiModelStatus) return new Response('provider unavailable',{status:forcedOpenAiModelStatus});
     if(address.includes('generativelanguage.googleapis.com')) {
       if(options.method==='GET')return new Response(JSON.stringify({models:[{name:'models/gemini-2.0-flash',displayName:'Gemini 2.0 Flash',supportedGenerationMethods:['generateContent'],inputTokenLimit:100000}]}),{status:200});
       return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'Gemini mock response'}]}}],usageMetadata:{promptTokenCount:9,candidatesTokenCount:4}}),{status:200});
@@ -83,6 +85,15 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(validationBody.modelCount,1);
     assert.equal(providerCalls[0].authorization,'Bearer '+apiKey);
 
+    forcedOpenAiModelStatus=503;
+    const temporaryValidation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+    assert.equal(temporaryValidation.status,503);
+    const temporaryBody=await temporaryValidation.json();
+    assert.equal(temporaryBody.error.code,'PROVIDER_UPSTREAM_ERROR');
+    assert.ok(temporaryBody.connection.credentialExpiresAt);
+    assert.equal(sessions.get(scopeKey({workspaceId,connectionId})).secret,apiKey,'temporary provider outage must not discard a valid key');
+    forcedOpenAiModelStatus=0;
+
     const models=await fetch(base+'/'+connectionId+'/models?workspaceId='+workspaceId,{headers:{cookie}});
     assert.equal(models.status,200);
     assert.equal((await models.json()).models[0].id,'gpt-4.1-mini');
@@ -127,6 +138,19 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     const revalidate=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(revalidate.status,200);
     assert.equal(providerCalls.at(-1).authorization,'Bearer '+replacement);
+
+    forcedOpenAiModelStatus=401;
+    const rejectedKey=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+    assert.equal(rejectedKey.status,422);
+    assert.equal((await rejectedKey.json()).error.code,'PROVIDER_VALIDATION_FAILED');
+    assert.equal(sessions.has(scopeKey({workspaceId,connectionId})),false,'invalid provider keys must be removed from volatile memory');
+    forcedOpenAiModelStatus=0;
+    const finalKey='sk-test-final-credential';
+    const finalReconnect=await fetch(base+'/'+connectionId+'/reconnect',{method:'POST',headers,body:JSON.stringify({workspaceId,apiKey:finalKey})});
+    assert.equal(finalReconnect.status,200);
+    const finalValidation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+    assert.equal(finalValidation.status,200);
+    assert.equal(providerCalls.at(-1).authorization,'Bearer '+finalKey);
 
     const geminiKey='AIza-test-gemini-secret';
     const geminiCreated=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'gemini',apiKey:geminiKey})});
