@@ -45,6 +45,14 @@ Optional:
 
 Scale by running multiple worker instances. Each run stores its requested concurrency (1–8), while each worker process has its own global concurrency cap. Independent DAG tasks can run concurrently up to both limits. Queue leases prevent duplicate task claims. Task leases allow recovery after a worker exits unexpectedly. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
 
+## Shared API rate limiting
+
+The API uses the same Redis-compatible broker for atomic, cross-instance request counters. The global API limit is 120 requests per client IP per 60-second window. Authentication is limited to 10 requests per IP per 15-minute window. Provider credential changes are limited to 8 requests per authenticated user per 60-second window, provider validation/session renewal to 10, and direct provider chat to 30.
+
+Counters are created with a single Redis Lua operation and expire automatically at the end of their fixed window. Client identifiers are SHA-256 hashed before being used in Redis keys. The API emits standard `RateLimit-*` headers and `Retry-After` when a limit is exceeded. Health endpoints bypass request limiting so dependency outages remain observable.
+
+The limiter fails closed with HTTP 503 when the shared broker is unavailable; it never silently falls back to per-process memory in production. All API instances must use the same private TLS Redis endpoint. Keep Redis persistence disabled as required for provider credential sessions.
+
 ## Operational notes
 
 - Do not start the worker inside the HTTP API process.
