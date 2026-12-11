@@ -5357,7 +5357,7 @@ function KEYOSApp() {
         return merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 80);
       });
 
-      for (const run of hydrated.filter((item) => ['queued', 'running'].includes(item.status))) {
+      for (const run of hydrated.filter((item) => ['queued', 'running', 'verifying'].includes(item.status))) {
         activeBackendIds.add(run.backendRunId);
         if (typeof EventSource !== 'undefined') {
           const stream = new EventSource(
