@@ -54,24 +54,17 @@ Important:
 - Never share or commit the connection string.
 - Do not put the administrator connection string in `DATABASE_URL`; that is reserved for the restricted API login.
 
-Set these additional values in `.env`:
+Set these additional values in the private .env file:
 
-```env
-NODE_ENV=development
-API_HOST=127.0.0.1
-API_PORT=4000
-WEB_ORIGIN=http://127.0.0.1:5173
-TRUST_PROXY=false
-KEY_VAULT_KEY_VERSION=env-v1
-```
+    NODE_ENV=development
+    API_HOST=127.0.0.1
+    API_PORT=4000
+    WEB_ORIGIN=http://127.0.0.1:5173
+    TRUST_PROXY=false
+    KEY_CREDENTIAL_REDIS_URL=redis://127.0.0.1:6379
+    KEY_CREDENTIAL_SESSION_TTL_SECONDS=86400
 
-Generate a fresh vault master key locally:
-
-```sh
-openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'
-```
-
-Put the generated value in `KEY_VAULT_MASTER_KEY`. Keep it private and back it up securely. Existing provider credentials encrypted with a different key cannot be decrypted by a new key; this preview project currently has no user/provider rows, so establish this key before adding provider connections.
+K.E.Y. no longer uses KEY_VAULT_MASTER_KEY. Provider keys are held in a volatile Redis-compatible broker with a 24-hour sliding expiry; the API and worker share this broker. Redis persistence must be disabled.
 
 ## 4. Provision restricted Supabase database logins
 
@@ -86,26 +79,36 @@ The script uses `MIGRATION_DATABASE_URL`, preserves the Supavisor project suffix
 
 ## 5. Verify database migrations
 
-The connected Supabase project has the K.E.Y. core schema and the additive My Builds tables. To check the repository migration runner is aligned, run:
+The connected Supabase project has the K.E.Y. core schema and additive feature tables. Migration 019 is a destructive security cutover: it marks existing providers as needs_reconnect and drops the encrypted API-key columns from provider_connections. Existing connections must be reconnected. If you previously connected real provider API keys, rotate/revoke them in their provider consoles after the cutover because old database backups or WAL archives may retain historical encrypted values. To check the repository migration runner is aligned, run:
 
 ```sh
 npm run db:migrate
 ```
 
-It should report no pending migrations after the branch containing migration 018 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
+It should report no pending migrations after the branch containing migration 019 is checked out. If it reports a migration error, stop and inspect it rather than manually applying the initial schema or disabling RLS.
 
 ## 6. Start the integrated application
 
-Open two Termux sessions.
+Open three Termux sessions.
 
-**Session 1 — API and frontend:**
+**Session 1 — volatile Redis broker:**
+
+Install Redis once if needed:
+
+    pkg install redis
+
+Start Redis with persistence disabled and keep this session running:
+
+    redis-server --save "" --appendonly no --maxmemory-policy noeviction
+
+**Session 2 — API and frontend:**
 
 ```sh
 cd K-E-Y
 npm run dev
 ```
 
-**Session 2 — background worker:**
+**Session 3 — background worker:**
 
 ```sh
 cd K-E-Y
@@ -137,9 +140,9 @@ A passing CI run does not prove your phone's network, Supabase credentials or lo
 - **Password authentication fails after role setup:** rerun the role setup only with the migration/admin URL; rotate only when deliberately resetting both restricted login passwords.
 - **Worker connection fails:** verify `KEY_WORKER_DATABASE_URL` was written and the connection uses Session pooler mode.
 - **CORS error:** keep `WEB_ORIGIN=http://127.0.0.1:5173` and open the same host, not `localhost`.
-- **Vault decryption error:** the API and worker must use the same `KEY_VAULT_MASTER_KEY` and `KEY_VAULT_KEY_VERSION`.
+- **Credential broker unavailable:** confirm Redis is running in its own Termux session, KEY_CREDENTIAL_REDIS_URL points to 127.0.0.1:6379, and Redis was started with snapshots and AOF disabled. The API and worker must connect to the same Redis instance.
 - **Voice services unavailable:** optional Python voice sidecars are separate and not needed for core app preview.
 
 ## Release boundary
 
-This is a local preview against the hosted Supabase database, not a production launch. Production still needs managed secret storage and rotation, tested backups/restore, monitoring, abuse controls, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review.
+This is a local preview against the hosted Supabase database, not a production launch. Production needs a private TLS-enabled volatile Redis-compatible broker with snapshots, AOF and disk persistence disabled; network isolation, authentication, capacity controls, monitoring, tested database backups/restore, abuse controls, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review. Do not use a persistent Redis configuration for provider credentials.
