@@ -5978,6 +5978,23 @@ Return ONLY valid JSON matching this schema:
       if (!directResponse && !synthRoute?.provider?.serverConnectionId) {
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
+      const verifierAgent = directResponse ? null : agents.find((agent) => agent.role === 'verifier' && agent.enabled) || agents.find((agent) => agent.enabled) || agents[0];
+      let verifierRoute = null;
+      if (!directResponse) {
+        const alternateProviders = serverProviders.filter((provider) => provider.serverConnectionId !== synthRoute.provider.serverConnectionId);
+        verifierRoute = ModelRouter.selectRoute({
+          providers: alternateProviders,
+          agent: verifierAgent,
+          task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
+          routingStrategy: 'quality'
+        });
+        if (!verifierRoute) {
+          const alternateModel = (synthRoute.provider.models || []).find((model) => model.enabled !== false && model.id !== synthRoute.model.id);
+          verifierRoute = alternateModel
+            ? { provider: synthRoute.provider, model: alternateModel, reason: 'Separate-model verification' }
+            : synthRoute;
+        }
+      }
 
       const memoryContext = projectMemories.slice(0, 8).map((memory) => ({
         category: memory.category,
@@ -6049,6 +6066,35 @@ Return ONLY valid JSON matching this schema:
           objective,
           buildRequested,
           outputFormat: 'markdown'
+        }
+      });
+
+      if (!directResponse) backendTasks.push({
+        key: 'final_verification',
+        title: 'Independent final verification',
+        instructions: [
+          'Independently audit the final synthesized deliverable against the original objective and the completed specialist evidence.',
+          'Derive explicit acceptance criteria from the objective. Check completeness, correctness, consistency, safety, and runnable behavior where a build was requested.',
+          'Do not rewrite the deliverable and do not assume the synthesizer is correct. Identify unsupported claims and missing evidence.',
+          'Return ONLY valid JSON with this exact shape: {"verdict":"pass|fail|needs_review","summary":"concise evidence-based conclusion","checks":[{"criterion":"specific acceptance criterion","status":"pass|fail|uncertain","evidence":"specific evidence from the deliverable or completed task results"}]}.',
+          'Use verdict pass only when every listed check passes with concrete evidence. Use fail for a confirmed unmet criterion. Use needs_review when evidence is insufficient or ambiguity remains.'
+        ].join(' '),
+        assignedAgentId: verifierAgent?.id || null,
+        providerConnectionId: verifierRoute.provider.serverConnectionId,
+        modelId: verifierRoute.model.id,
+        dependsOn: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+        input: {
+          modelId: verifierRoute.model.id,
+          maxOutputTokens: 2048,
+          agentRole: 'verifier',
+          agentName: String(verifierAgent?.name || 'Quality Verifier').slice(0, 120),
+          agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
+          objective,
+          buildRequested,
+          outputFormat: 'json',
+          verificationMethod: 'independent_model_review',
+          synthesisModelId: synthRoute.model.id,
+          synthesisProviderConnectionId: synthRoute.provider.serverConnectionId
         }
       });
 
