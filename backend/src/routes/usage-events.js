@@ -33,6 +33,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
       const events=await db.query(
         `SELECT id,run_id,task_id,attempt_number,route_index,provider_connection_id,
           provider,model_id,outcome,usage_status,input_tokens,output_tokens,
+          pricing_status,pricing_currency,estimated_cost,pricing_rate_id,priced_at,
           cached_input_tokens,cache_creation_input_tokens,reasoning_output_tokens,
           provider_total_tokens,http_status,latency_ms,error_code,started_at,
           response_received_at,completed_at
@@ -61,6 +62,8 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         id:row.id,runId:row.run_id,taskId:row.task_id,attemptNumber:row.attempt_number,
         routeIndex:row.route_index,providerConnectionId:row.provider_connection_id,
         provider:row.provider,modelId:row.model_id,outcome:row.outcome,usageStatus:row.usage_status,
+        pricingStatus:row.pricing_status,pricingCurrency:row.pricing_currency,
+        estimatedCost:row.estimated_cost===null?null:Number(row.estimated_cost),pricingRateId:row.pricing_rate_id,pricedAt:row.priced_at,
         inputTokens:row.input_tokens===null?null:Number(row.input_tokens),
         outputTokens:row.output_tokens===null?null:Number(row.output_tokens),
         cachedInputTokens:row.cached_input_tokens===null?null:Number(row.cached_input_tokens),
