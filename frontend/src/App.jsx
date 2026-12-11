@@ -4915,6 +4915,7 @@ function KEYOSApp() {
   });
   const runControllersRef = useRef(new Map());
   const projectAgentBootstrapRef = useRef(new Set());
+  const memoryBootstrapRef = useRef(new Set());
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5138,6 +5139,33 @@ function KEYOSApp() {
           preferredModelId: agent.preferredModelId || 'auto',
           enabled: agent.enabled !== false, systemPrompt: agent.systemPrompt || ''
         })));
+
+        const legacyMemories = (Array.isArray(memories) ? memories : []).filter((memory) =>
+          memory && typeof memory.id === 'string' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(memory.id)
+        );
+        const migratedMemories = [];
+        for (const memory of legacyMemories.slice(0, 100)) {
+          const legacyProject = projects.find((project) => project.id === memory.projectId);
+          const targetProject = serverProjects.find((project) => legacyProject && project.name === legacyProject.name) || serverProjects[0];
+          if (!targetProject) continue;
+          const response = await fetch('/api/v1/memory', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, projectId: targetProject.id,
+              title: String(memory.title || 'Imported project context').slice(0, 160),
+              summary: String(memory.summary || '').slice(0, 12000),
+              category: ['decision','discovery','constraint','requirement','architecture','reference','other'].includes(memory.category) ? memory.category : 'other',
+              source: String(memory.source || 'Imported local memory').slice(0, 160),
+              pinned: memory.pinned === true
+            })
+          });
+          const data = await readProviderApiResponse(response);
+          migratedMemories.push(data.memory);
+        }
+        if (migratedMemories.length && !cancelled) {
+          const migratedIds = new Set(legacyMemories.map((memory) => memory.id));
+          setMemories((previous) => [...previous.filter((memory) => !migratedIds.has(memory.id)), ...migratedMemories]);
+        }
       } catch (error) {
         projectAgentBootstrapRef.current.delete(bootstrapKey);
         if (!cancelled) showToast(error.message || 'Could not load persistent projects and agents.', 'error');
@@ -5145,7 +5173,30 @@ function KEYOSApp() {
     };
     void loadPersistentWorkspace();
     return () => { cancelled = true; };
-  }, [backendOnline, authUser?.id, workspaceId, projects, agents, showToast]);
+  }, [backendOnline, authUser?.id, workspaceId, projects, agents, memories, showToast]);
+
+  useEffect(() => {
+    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '')) return undefined;
+    const key = authUser.id + ':' + workspaceId + ':' + activeProjectId;
+    if (memoryBootstrapRef.current.has(key)) return undefined;
+    memoryBootstrapRef.current.add(key);
+    let cancelled = false;
+    fetch('/api/v1/memory?workspaceId=' + encodeURIComponent(workspaceId) + '&projectId=' + encodeURIComponent(activeProjectId), { credentials: 'include' })
+      .then(readProviderApiResponse)
+      .then((data) => {
+        if (cancelled) return;
+        const loaded = data.memories || [];
+        setMemories((previous) => [
+          ...previous.filter((memory) => memory.projectId !== activeProjectId),
+          ...loaded
+        ]);
+      })
+      .catch((error) => {
+        memoryBootstrapRef.current.delete(key);
+        if (!cancelled) showToast(error.message || 'Could not load project memory.', 'error');
+      });
+    return () => { cancelled = true; };
+  }, [backendOnline, authUser?.id, workspaceId, activeProjectId, showToast]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
