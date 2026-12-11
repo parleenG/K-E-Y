@@ -73,7 +73,8 @@ export function selectProviderRoute({
     if (!provider?.enabled || excludeProviderIds.includes(provider.id)) return false;
     if (!['connected', 'tested', 'configured'].includes(provider.status)) return false;
     if (!(provider.models || []).some((model) => model.enabled !== false)) return false;
-    return !providerTelemetry[provider.id]?.rateLimited;
+    const telemetry = providerTelemetry[provider.id];
+    return !telemetry?.rateLimited && !(Number(telemetry?.cooldownUntil) > now);
   });
 
   if (eligibleProviders.length === 0) return null;
