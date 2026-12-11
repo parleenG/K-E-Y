@@ -2024,7 +2024,7 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
     onAgentsChange([
       ...agents,
       {
-        id: \`agent-\${Date.now()}\`,
+        id: `agent-${Date.now()}`,
         name: newName.trim(),
         role: newRole.trim() || 'specialist',
         runtimeType: 'native',
@@ -2033,7 +2033,7 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
         preferredProviderId: 'auto',
         preferredModelId: 'auto',
         enabled: true,
-        systemPrompt: newPrompt.trim() || \`You are \${newName.trim()}, a specialized K.E.Y. agent.\`
+        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized K.E.Y. agent.`
       }
     ]);
     setNewName('');
@@ -2088,7 +2088,7 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {agents.map((agent) => (
-            <div key={agent.id} className={\`workspace-management__card rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition \${agent.enabled ? '' : 'opacity-70'}\`}>
+            <div key={agent.id} className={`workspace-management__card rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${agent.enabled ? '' : 'opacity-70'}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -2098,8 +2098,8 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
                   <p className="text-xs text-slate-500 mt-1">{agent.description || 'No description added.'}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <button type="button" onClick={() => beginEdit(agent)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50" aria-label={\`Edit \${agent.name}\`}>Edit</button>
-                  <button type="button" onClick={() => onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, enabled: !item.enabled } : item))} aria-pressed={agent.enabled} className={\`px-2.5 py-1 rounded-lg text-[11px] font-medium \${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}\`}>
+                  <button type="button" onClick={() => beginEdit(agent)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50" aria-label={`Edit ${agent.name}`}>Edit</button>
+                  <button type="button" onClick={() => onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, enabled: !item.enabled } : item))} aria-pressed={agent.enabled} className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                     {agent.enabled ? 'Active' : 'Disabled'}
                   </button>
                 </div>
@@ -2144,8 +2144,8 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
               )}
 
               <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <label className="text-slate-500" htmlFor={\`agent-model-\${agent.id}\`}>Model binding</label>
-                <select id={\`agent-model-\${agent.id}\`} aria-label={\`Model binding for \${agent.name}\`} value={agent.preferredModelId === 'auto' ? 'auto' : \`\${agent.preferredProviderId}::\${agent.preferredModelId}\`} onChange={(event) => {
+                <label className="text-slate-500" htmlFor={`agent-model-${agent.id}`}>Model binding</label>
+                <select id={`agent-model-${agent.id}`} aria-label={`Model binding for ${agent.name}`} value={agent.preferredModelId === 'auto' ? 'auto' : `${agent.preferredProviderId}::${agent.preferredModelId}`} onChange={(event) => {
                   const value = event.target.value;
                   if (value === 'auto') onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, preferredProviderId: 'auto', preferredModelId: 'auto' } : item));
                   else {
@@ -2154,7 +2154,7 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
                   }
                 }} className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono text-slate-700">
                   <option value="auto">Auto Router</option>
-                  {providers.filter((provider) => provider.enabled).flatMap((provider) => (provider.models || []).filter((model) => model.enabled !== false).map((model) => <option key={\`\${provider.id}::\${model.id}\`} value={\`\${provider.id}::\${model.id}\`}>{provider.name}: {model.id}</option>))}
+                  {providers.filter((provider) => provider.enabled).flatMap((provider) => (provider.models || []).filter((model) => model.enabled !== false).map((model) => <option key={`${provider.id}::${model.id}`} value={`${provider.id}::${model.id}`}>{provider.name}: {model.id}</option>))}
                 </select>
               </div>
             </div>
@@ -2191,7 +2191,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
   const handleSave = (event) => {
     event.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    onAddMemory({ id: \`mem-\${Date.now()}\`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
+    onAddMemory({ id: `mem-${Date.now()}`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
     setTitle('');
     setSummary('');
   };
@@ -2246,11 +2246,11 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
                   <h3 className="text-xs font-semibold text-slate-900">{memory.title}</h3>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">{memory.summary}</p>
-                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? \` · \${new Date(memory.createdAt).toLocaleDateString()}\` : ''}</p>
+                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</p>
               </div>
               <div className="flex shrink-0 gap-1.5">
-                <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={\`Edit \${memory.title}\`}>Edit</button>
-                <button type="button" onClick={() => { if (window.confirm(\`Delete context entry "\${memory.title}"?\`)) onDeleteMemory(memory.id); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={\`Delete \${memory.title}\`}>
+                <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${memory.title}`}>Edit</button>
+                <button type="button" onClick={() => { if (window.confirm(`Delete context entry "${memory.title}"?`)) onDeleteMemory(memory.id); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={`Delete ${memory.title}`}>
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -2435,7 +2435,7 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
   const handleAdd = (event) => {
     event.preventDefault();
     if (!name.trim()) return;
-    onCreateProject({ id: \`proj-\${Date.now().toString(36)}\`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
+    onCreateProject({ id: `proj-${Date.now().toString(36)}`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
     setName('');
     setDescription('');
   };
@@ -2474,7 +2474,7 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {projects.map((project) => (
-            <div key={project.id} className={\`workspace-management__card rounded-2xl border p-4 space-y-3 \${project.id === activeProjectId ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200/80'}\`}>
+            <div key={project.id} className={`workspace-management__card rounded-2xl border p-4 space-y-3 ${project.id === activeProjectId ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200/80'}`}>
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => onSelectProject(project.id)} aria-pressed={project.id === activeProjectId} className="min-w-0 flex-1 text-left">
                   <span className="flex flex-wrap items-center gap-2">
@@ -2484,7 +2484,7 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
                   <span className="mt-1 block text-xs text-slate-500">{project.description || 'No project scope added.'}</span>
                   {project.updatedAt && <span className="mt-2 block text-[10px] text-slate-400">Updated {new Date(project.updatedAt).toLocaleDateString()}</span>}
                 </button>
-                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={\`Edit \${project.name}\`}>Edit</button>
+                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${project.name}`}>Edit</button>
               </div>
               {editingProjectId === project.id && editDraft && (
                 <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
@@ -7212,7 +7212,7 @@ Return ONLY valid JSON matching this schema:
                     try {
                       let savedMemory = { ...entry, id, projectId: activeProjectId, updatedAt: new Date().toISOString() };
                       if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId) && /^[0-9a-f-]{36}$/i.test(id)) {
-                        const response = await fetch(\`/api/v1/workspace/memory/\${encodeURIComponent(id)}\`, {
+                        const response = await fetch(`/api/v1/workspace/memory/${encodeURIComponent(id)}`, {
                           method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ workspaceId, projectId: activeProjectId, title: entry.title, summary: entry.summary, category: entry.category, source: entry.source })
                         });
@@ -7315,7 +7315,7 @@ Return ONLY valid JSON matching this schema:
                       if (!current) return;
                       let savedProject = { ...current, ...changes, updatedAt: new Date().toISOString() };
                       if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(id)) {
-                        const response = await fetch(\`/api/v1/workspace/projects/\${encodeURIComponent(id)}\`, {
+                        const response = await fetch(`/api/v1/workspace/projects/${encodeURIComponent(id)}`, {
                           method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ workspaceId, ...changes })
                         });
