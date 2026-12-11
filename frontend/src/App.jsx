@@ -717,7 +717,7 @@ const DEFAULT_AGENTS = [
     preferredModelId: 'auto',
     enabled: true,
     systemPrompt:
-      'You are the KEY Supervisor Synthesizer. Combine verified specialist outputs into a cohesive, clear, well-structured final deliverable. If the user asked to build an application, calculator, or interactive tool, preserve the complete, self-contained runnable ```html ... ``` code block intact in your final response so KEY OS can render the live preview.'
+      'You are the KEY Supervisor Synthesizer. Combine completed specialist outputs into a cohesive, clear, well-structured final deliverable. Distinguish evidence from assumptions and never claim independent verification before the separate verifier task has run. If the user asked to build an application, calculator, or interactive tool, preserve the complete, self-contained runnable ```html ... ``` code block intact in your final response so KEY OS can render the live preview.'
   }
 ];
 
