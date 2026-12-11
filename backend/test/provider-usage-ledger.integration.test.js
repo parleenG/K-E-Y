@@ -109,7 +109,7 @@ test('provider usage events are tenant-scoped and writable only by the worker ro
     assert.equal(staleStatus.error_code,'WORKER_LEASE_EXPIRED');
 
     const visible = await withRole('key_app_runtime', async (db) => {
-      const own = await db.query('SELECT id,input_tokens,output_tokens,usage_status FROM provider_usage_events WHERE workspace_id=$1',[workspaceId]);
+      const own = await db.query('SELECT id,input_tokens,output_tokens,usage_status FROM provider_usage_events WHERE workspace_id=$1 AND id=$2',[workspaceId,event.id]);
       const foreign = await db.query('SELECT id FROM provider_usage_events WHERE workspace_id=$1',[otherWorkspaceId]);
       return { own: own.rows, foreign: foreign.rows };
     });
