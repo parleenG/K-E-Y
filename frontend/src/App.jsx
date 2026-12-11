@@ -5334,6 +5334,11 @@ function KEYOSApp() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
   const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ id: Date.now(), message, type });
+    setTimeout(() => setToast(null), 3600);
+  }, []);
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
@@ -5973,10 +5978,6 @@ function KEYOSApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const showToast = useCallback((message, type = 'info') => {
-    setToast({ id: Date.now(), message, type });
-    setTimeout(() => setToast(null), 3600);
-  }, []);
 
   const emitEvent = useCallback((evt) => {
     const entry = {
