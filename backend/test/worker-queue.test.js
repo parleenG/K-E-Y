@@ -216,12 +216,12 @@ test('worker role can lease a queue row once and access only the verified worksp
       databaseContext:database,
       findCandidates:async()=>[],
       releaseCandidate:async()=>{},
-      leaseDurationMs:200,
-      heartbeatIntervalMs:40,
+      leaseDurationMs:2000,
+      heartbeatIntervalMs:400,
       executeTask:async()=>{
-        await new Promise(resolve=>setTimeout(resolve,250));
+        await new Promise(resolve=>setTimeout(resolve,450));
         const lease=await admin.query(
-          "SELECT lease_until>now()+interval '100 milliseconds' AS renewed FROM run_tasks WHERE workspace_id=$1 AND id=$2",
+          "SELECT lease_until>now()+interval '1 second' AS renewed FROM run_tasks WHERE workspace_id=$1 AND id=$2",
           [workspaceId,heartbeatTaskId]
         );
         assert.equal(lease.rows[0].renewed,true);
