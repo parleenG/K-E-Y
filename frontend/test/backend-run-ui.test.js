@@ -30,3 +30,15 @@ test('run cancellation targets the persisted backend run and workspace',()=>{
   assert.match(app,/const backendRunId = existingRun\?\.backendRunId/);
   assert.match(app,/body: JSON\.stringify\(\{ workspaceId \}\)/);
 });
+
+test('run creation and hydration preserve the active persisted project association',()=>{
+  assert.match(app,/projectId: \/\^\[0-9a-f-\]\{36\}\/i\.test\(activeProjectId \|\| ''\) \? activeProjectId : null/);
+  assert.match(app,/projectId: summary\.projectId \|\| existing\?\.projectId \|\| null/);
+});
+
+test('specialist tasks receive compact task-relevant project memory packages',()=>{
+  assert.match(app,/selectRelevantProjectMemories\(projectMemories, \{/);
+  assert.match(app,/maxItems: 4/);
+  assert.match(app,/maxChars: 4200/);
+  assert.match(app,/memoryContextMeta:/);
+});
