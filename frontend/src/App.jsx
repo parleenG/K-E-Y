@@ -172,7 +172,7 @@ function mapServerProvider(connection, existing = null) {
     lastTestedAt: connection.lastValidatedAt || null,
     lastLatencyMs: existing?.lastLatencyMs || null,
     lastError: null,
-    models: existing?.models || (template?.models || []).map((model) => ({ ...model, enabled: true }))
+    models: existing?.serverConnectionId === connection.id ? (existing.models || []) : []
   };
 }
 
@@ -334,7 +334,7 @@ const PROVIDER_TEMPLATES = {
     docsUrl: 'https://docs.anthropic.com',
     defaultBaseUrl: 'https://api.anthropic.com/v1',
     supportsZeroKeyRuntime: false,
-    supportsDiscovery: false,
+    supportsDiscovery: true,
     description: 'Claude Sonnet & Haiku models with direct browser CORS header support.',
     models: [
       {
