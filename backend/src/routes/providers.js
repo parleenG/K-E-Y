@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { createAuthMiddleware } from './auth.js';
-import { withWorkspaceTransaction } from '../db/pool.js';
+import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,7 +32,7 @@ function asyncRoute(fn) { return (req,res,next)=>Promise.resolve(fn(req,res,next
 export function createProviderRouter({
   production=false,
   webOrigin='http://localhost:5173',
-  databaseContext={withWorkspaceTransaction},
+  databaseContext={withUserTransaction,withWorkspaceTransaction},
   credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch
 }={}) {
