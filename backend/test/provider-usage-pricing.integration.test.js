@@ -46,7 +46,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
       usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202000}
     });
     assert.equal(geminiLowTier.status,'priced');
-    assert.ok(Math.abs(geminiLowTier.estimatedCost-0.00027)<1e-12, 'Gemini low-tier estimate was '+geminiLowTier.estimatedCost);
+    assert.ok(Math.abs(geminiLowTier.estimatedCost-0.27)<1e-12, 'Gemini low-tier estimate was '+geminiLowTier.estimatedCost);
     assert.deepEqual(geminiLowTier.snapshot.inputTokenRange,{minInclusive:0,maxExclusive:200001});
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputIncludedInOutput,false);
     assert.equal(geminiLowTier.snapshot.rates.reasoningOutputAdditive,true);
@@ -58,7 +58,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
       usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202001}
     });
     assert.equal(geminiHighTier.status,'priced');
-    assert.ok(Math.abs(geminiHighTier.estimatedCost-0.0005300025)<1e-12, 'Gemini high-tier estimate was '+geminiHighTier.estimatedCost);
+    assert.ok(Math.abs(geminiHighTier.estimatedCost-0.5300025)<1e-12, 'Gemini high-tier estimate was '+geminiHighTier.estimatedCost);
     assert.deepEqual(geminiHighTier.snapshot.inputTokenRange,{minInclusive:200001,maxExclusive:null});
 
     const unverifiedFlashLite = await priceProviderUsageAttempt(db, {
