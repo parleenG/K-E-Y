@@ -5,6 +5,11 @@ import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 
+export const PROVIDER_INTEGRATION_LIMITS = Object.freeze({free:2,plus:4,pro:7,team:15,ultimate:null});
+export function getProviderIntegrationLimit(planCode) {
+  const plan=String(planCode||'free').toLowerCase();
+  return Object.hasOwn(PROVIDER_INTEGRATION_LIMITS,plan) ? PROVIDER_INTEGRATION_LIMITS[plan] : undefined;
+}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS={
   openai:{name:'OpenAI',baseUrl:'https://api.openai.com/v1'},
@@ -117,9 +122,9 @@ export function createProviderRouter({
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       // Lock the workspace row so simultaneous connection requests cannot oversubscribe its plan.
       const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
-      if(!workspace.rowCount) return null;
+      if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
       const planCode=String(workspace.rows[0].plan_code||'free').toLowerCase();
-      const integrationLimit=({free:2,plus:4,pro:7,team:15,ultimate:null})[planCode];
+      const integrationLimit=getProviderIntegrationLimit(planCode);
       if(integrationLimit===undefined) {
         const error=new Error('This workspace has an unsupported subscription plan.');error.status=409;error.code='PLAN_CONFIGURATION_INVALID';throw error;
       }
