@@ -6894,8 +6894,8 @@ Return ONLY valid JSON matching this schema:
         <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
           <div className="flex items-center justify-between px-1.5 py-1">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                K
+              <div className="w-8 h-8 rounded-xl bg-black flex items-center justify-center shrink-0 overflow-hidden">
+                <img src="/key-mark.svg" alt="K.E.Y." className="w-full h-full object-contain" />
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
