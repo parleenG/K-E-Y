@@ -5120,7 +5120,7 @@ function KEYOSApp() {
           if (!projectMemories.length) {
             const legacyProjectId = localProjectIdByServerId.get(project.id);
             const legacyMemories = legacyProjectId
-              ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId)
+              ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId && String(memory.title || '').trim() && String(memory.summary || '').trim())
               : [];
             for (const memory of legacyMemories) {
               const response = await fetch('/api/v1/workspace/memory', {
@@ -6737,7 +6737,7 @@ Return ONLY valid JSON matching this schema:
                     try {
                       if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId) && /^[0-9a-f-]{36}$/i.test(id)) {
                         const response = await fetch(`/api/v1/workspace/memory/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(activeProjectId)}`, {
-                          method: 'DELETE', credentials: 'include', headers: { Origin: window.location.origin }
+                          method: 'DELETE', credentials: 'include'
                         });
                         await readProviderApiResponse(response);
                       }
