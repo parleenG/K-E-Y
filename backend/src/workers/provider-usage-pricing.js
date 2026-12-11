@@ -18,6 +18,7 @@ export function calculatePricedUsage(usage, rates) {
     ['cacheCreationInputTokens',cacheCreate,rates.cache_creation_usd_per_million],
     ['reasoningOutputTokens',reasoning,rates.reasoning_output_usd_per_million]
   ]) {
+    if (rate !== null && rate !== undefined && (value === null || value === undefined)) return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'UNREPORTED_BILLABLE_CATEGORY'};
     if (value !== null && value !== undefined && rate === null) return {status:'unavailable',estimatedCost:null,snapshot:null,reason:'UNSUPPORTED_USAGE_CATEGORY'};
     if (value !== null && value !== undefined && !validCount(value)) return {status:'unavailable',estimatedCost:null,snapshot:null};
   }
