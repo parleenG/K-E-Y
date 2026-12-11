@@ -374,9 +374,11 @@ export function createProviderRouter({
     } catch(error) {
       const invalidCredential=error.code==='PROVIDER_AUTHENTICATION_FAILED';
       if(invalidCredential) await credentialBroker.remove({workspaceId,connectionId:req.params.id});
-      await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-        await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
-      });
+      if(invalidCredential) {
+        await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+          await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
+        });
+      }
       const session=invalidCredential?null:{expiresAt:credential.expiresAt};
       const code=invalidCredential?'PROVIDER_VALIDATION_FAILED':error.code||'PROVIDER_UPSTREAM_ERROR';
       const message=invalidCredential
