@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {createDatabaseContext} from '../src/db/pool.js';
 import {createTaskWorker} from '../src/workers/task-worker.js';
+import {createRunVerifier} from '../src/workers/verification.js';
 
 const {Pool}=pg;
 
@@ -11,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -96,6 +97,36 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.deepEqual(completed.tasks.map(row=>row.status),['completed','completed']);
     assert.deepEqual(completed.tasks.map(row=>row.lease_token),[null,null]);
 
+    // Completed execution now enters a distinct verification stage before the run is finalized.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[verificationRunId,workspaceId,userId,'Verify execution evidence',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','ready')",[verificationTaskId,workspaceId,verificationRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,verificationRunId,userId]);
+    const verifyingWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>({text:'The completed task produced a substantive output.'}),
+      verifyRun:createRunVerifier({databaseContext:database})
+    });
+    const verificationCandidate={userId,workspaceId,runId:verificationRunId};
+    assert.equal(await verifyingWorker.processCandidate(verificationCandidate),true);
+    const awaitingVerification=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,verificationRunId]);
+      return result.rows[0];
+    });
+    assert.equal(awaitingVerification.status,'verifying');
+    assert.equal(awaitingVerification.result.verificationStatus,'pending');
+    assert.equal(await verifyingWorker.processCandidate(verificationCandidate),true);
+    const verifiedStage=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,verificationRunId]);
+      return result.rows[0];
+    });
+    assert.equal(verifiedStage.status,'completed');
+    assert.equal(verifiedStage.result.verified,false);
+    assert.equal(verifiedStage.result.verificationStatus,'structural_checks_passed');
+    assert.equal(verifiedStage.result.verification.semanticVerification,'not_performed');
+    assert.equal(verifiedStage.result.verification.checks.every(check=>check.passed),true);
+
     // A stale attempt must not overwrite a result after another worker has taken ownership.
     const fencedTaskId=randomUUID(),replacementToken=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
@@ -169,7 +200,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
