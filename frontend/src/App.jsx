@@ -427,17 +427,8 @@ const PROVIDER_TEMPLATES = {
     supportsZeroKeyRuntime: false,
     supportsDiscovery: true,
     description: 'OpenAI-compatible model gateway with live account-available model discovery.',
-    models: [
-      {
-        id: 'perplexity/kimi-k3',
-        name: 'Perplexity Kimi K3 (Gateway)',
-        tier: 'frontier',
-        capabilities: ['analysis', 'summarization', 'verification'],
-        contextWindow: 200000,
-        inputCostPer1M: 3.00,
-        outputCostPer1M: 15.00
-      }
-    ]
+    // Gateway model availability is account-specific; require live discovery.
+    models: []
   },
   openrouter: {
     id: 'openrouter',
