@@ -6109,6 +6109,7 @@ Return ONLY valid JSON matching this schema:
         dependsOn: routedTasks.map((task) => task.id),
         input: {
           modelId: synthRoute.model.id,
+          providerType: synthRoute.provider.typeId || 'unknown',
           agentRole: 'synthesizer',
           agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
           agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
@@ -6134,6 +6135,7 @@ Return ONLY valid JSON matching this schema:
         dependsOn: [...routedTasks.map((task) => task.id), 'final_synthesis'],
         input: {
           modelId: verifierRoute.model.id,
+          providerType: verifierRoute.provider.typeId || 'unknown',
           maxOutputTokens: 1400,
           agentRole: 'verifier',
           agentName: String(verifierAgent?.name || 'Quality Verifier').slice(0, 120),
