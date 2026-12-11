@@ -40,7 +40,9 @@ export function deriveRunVerification(tasks){
  const synthesis=tasks.find((task)=>task.task_key==='final_synthesis');
  const reviewerModel=reviewer.input?.modelId||null;
  const synthesisModel=synthesis?.input?.modelId||null;
- const separateProvider=Boolean(synthesis?.assigned_provider_connection_id&&reviewer.assigned_provider_connection_id&&synthesis.assigned_provider_connection_id!==reviewer.assigned_provider_connection_id);
+ const synthesisProviderType=synthesis?.input?.providerType||null;
+ const reviewerProviderType=reviewer.input?.providerType||null;
+ const separateProvider=Boolean(synthesisProviderType&&reviewerProviderType&&synthesisProviderType!==reviewerProviderType);
  const separateModel=Boolean(reviewerModel&&synthesisModel&&reviewerModel!==synthesisModel);
  const independent=separateProvider||separateModel;
  let status;
