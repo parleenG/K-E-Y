@@ -23,3 +23,9 @@ test('unsupported reported usage categories make the estimate unavailable',()=>{
 test('inconsistent subcategory totals are not priced',()=>{
   assert.equal(calculatePricedUsage({inputTokens:10,outputTokens:5,cachedInputTokens:11},base).status,'unavailable');
 });
+
+test('unreported billable categories keep the full estimate unavailable',()=>{
+  const result=calculatePricedUsage({inputTokens:100,outputTokens:50,cachedInputTokens:null},{...base,cached_input_usd_per_million:0.5});
+  assert.equal(result.status,'unavailable');
+  assert.equal(result.estimatedCost,null);
+});
