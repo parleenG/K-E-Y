@@ -54,6 +54,10 @@ export function normalizeProviderUsage(provider, data) {
         };
 
   const hasPrimary = normalized.inputTokens !== null && normalized.outputTokens !== null;
+  if (provider === 'gemini' && !hasPrimary) {
+    if (usage.cachedContentTokenCount === null || usage.cachedContentTokenCount === undefined) normalized.cachedInputTokens = null;
+    if (usage.thoughtsTokenCount === null || usage.thoughtsTokenCount === undefined) normalized.reasoningOutputTokens = null;
+  }
   const hasAny = TOKEN_FIELDS.some((field) => normalized[field] !== null);
   return { ...normalized, usageStatus: hasPrimary ? 'reported' : hasAny ? 'partial' : 'missing' };
 }
