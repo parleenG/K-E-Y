@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
 import './orchestrator-polish.css';
+import './my-builds-polish.css';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -3489,6 +3490,7 @@ function MyBuildsWorkspace({
                       <button
                         type="button"
                         onClick={() => onUpdateBuild(activeBuild.id)}
+                        title="Update this build"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -3508,7 +3510,7 @@ function MyBuildsWorkspace({
                     </button>
                     {sourceFiles.length > 0 && (
                       <button type="button" onClick={() => setViewMode('files')} aria-pressed={viewMode === 'files'} className={tabClass('files')}>
-                        <FileText className="h-3.5 w-3.5" /><span>Project files ({sourceFiles.length})</span>
+                        <FileText className="h-3.5 w-3.5" /><span>Project Files ({sourceFiles.length})</span>
                       </button>
                     )}
                   </div>
@@ -3537,7 +3539,7 @@ function MyBuildsWorkspace({
                     </button>
                     {sourceFiles.length > 0 && (
                       <button type="button" onClick={handleDownloadSourceZip} className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-600">
-                        <Download className="h-3.5 w-3.5" /><span>ZIP</span>
+                        <Download className="h-3.5 w-3.5" /><span>Export .zip</span>
                       </button>
                     )}
                   </div>
