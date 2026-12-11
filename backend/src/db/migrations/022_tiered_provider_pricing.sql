@@ -24,8 +24,9 @@ CREATE UNIQUE INDEX provider_model_pricing_version_tier_unique
 -- tiers, grounding/tool charges, cached-input charges, cache storage, and other
 -- non-token fees. Google lists output pricing inclusive of thinking tokens;
 -- Gemini usage metadata reports candidates and thoughts separately, so K.E.Y.
--- prices both categories at the same output rate. Positive cached-input usage remains unpriced until the
--- full cache billing dimensions can be represented.
+-- prices both categories at the same output rate. Positive cached-input usage
+-- remains unpriced until the full cache billing dimensions can be represented.
+-- Flash-Lite is intentionally not seeded pending independent usage-metering validation.
 INSERT INTO public.provider_model_pricing (
   provider,model_id,input_usd_per_million,output_usd_per_million,
   cached_input_usd_per_million,cache_creation_usd_per_million,reasoning_output_usd_per_million,
@@ -44,6 +45,5 @@ INSERT INTO public.provider_model_pricing (
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
   'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
   '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,false,true,true,true
-),
-
+)
 ON CONFLICT (provider,model_id,effective_from,input_tokens_min) DO NOTHING;
