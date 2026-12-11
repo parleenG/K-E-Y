@@ -5,7 +5,47 @@ import { createAuthMiddleware } from './auth.js';
 
 const MAX_TEXT_LENGTH = 12000;
 const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
+const MAX_TRANSCRIPTION_RESPONSE_BYTES = 64 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set(['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/ogg']);
+
+function upstreamSizeError() {
+  const error = new Error('The configured voice service returned an oversized response.');
+  error.code = 'UPSTREAM_RESPONSE_TOO_LARGE';
+  return error;
+}
+
+export async function readLimitedResponse(response, maxBytes) {
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw upstreamSizeError();
+  }
+
+  if (!response.body?.getReader) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw upstreamSizeError();
+    return bytes;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw upstreamSizeError();
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
 
 function configuredService(name) {
   const raw = process.env[name];
@@ -38,13 +78,14 @@ export function createVoiceRouter({ production = false, fetchImpl = fetch } = {}
       if (!response.ok) return res.status(502).json({ error: { code: 'VOICE_GENERATION_FAILED', message: 'OmniVoice could not generate this audio.' } });
       const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
       if (!ALLOWED_AUDIO_TYPES.has(contentType)) return res.status(502).json({ error: { code: 'VOICE_AUDIO_TYPE_INVALID', message: 'Voice service returned an unsupported audio format.' } });
-      const audio = Buffer.from(await response.arrayBuffer());
-      if (!audio.length || audio.length > MAX_AUDIO_BYTES) return res.status(502).json({ error: { code: 'VOICE_AUDIO_SIZE_INVALID', message: 'Voice service returned an invalid audio size.' } });
+      const audio = await readLimitedResponse(response, MAX_AUDIO_BYTES);
+      if (!audio.length) return res.status(502).json({ error: { code: 'VOICE_AUDIO_SIZE_INVALID', message: 'Voice service returned an invalid audio size.' } });
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', contentType);
       res.setHeader('Content-Length', String(audio.length));
       return res.status(200).send(audio);
     } catch (error) {
+      if (error?.code === 'UPSTREAM_RESPONSE_TOO_LARGE') return res.status(502).json({ error: { code: 'VOICE_RESPONSE_TOO_LARGE', message: 'Voice service returned an oversized audio response.' } });
       if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return res.status(504).json({ error: { code: 'VOICE_TIMEOUT', message: 'Speech generation timed out.' } });
       return next(error);
     }
@@ -64,12 +105,16 @@ export function createVoiceRouter({ production = false, fetchImpl = fetch } = {}
         body: req.body
       });
       if (!response.ok) return res.status(502).json({ error: { code: 'TRANSCRIPTION_FAILED', message: 'Local Whisper could not transcribe this recording.' } });
-      const data = await response.json();
+      const transcriptBody = await readLimitedResponse(response, MAX_TRANSCRIPTION_RESPONSE_BYTES);
+      let data;
+      try { data = JSON.parse(transcriptBody.toString('utf8')); }
+      catch { return res.status(502).json({ error: { code: 'TRANSCRIPTION_RESPONSE_INVALID', message: 'Local Whisper returned an invalid response.' } }); }
       const text = typeof data.text === 'string' ? data.text.trim().slice(0, 20000) : '';
       if (!text) return res.status(422).json({ error: { code: 'EMPTY_TRANSCRIPT', message: 'No speech was recognized in the recording.' } });
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ transcript: text, language: data.language || null, engine: 'local-whisper', model: data.model || null });
     } catch (error) {
+      if (error?.code === 'UPSTREAM_RESPONSE_TOO_LARGE') return res.status(502).json({ error: { code: 'TRANSCRIPTION_RESPONSE_TOO_LARGE', message: 'Local Whisper returned an oversized response.' } });
       if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return res.status(504).json({ error: { code: 'TRANSCRIPTION_TIMEOUT', message: 'Local transcription timed out.' } });
       return next(error);
     }
