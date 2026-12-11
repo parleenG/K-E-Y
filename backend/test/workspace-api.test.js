@@ -6,7 +6,7 @@ import { createWorkspaceRouter } from '../src/routes/workspace.js';
 
 function fixture(){
   const userId=randomUUID(),workspaceId=randomUUID(),secret='workspace-test-session-secret-1234567890';
-  const projects=[],agents=[],audit=[];
+  const projects=[],agents=[],memories=[],audit=[];
   const db={async query(sql,values=[]){
     if(sql.includes('SELECT u.id,u.email,u.display_name'))return{rowCount:1,rows:[{id:userId,email:'user@key.test',display_name:'KEY User',email_verified_at:null,age_attested_at:new Date(),created_at:new Date()}]};
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
@@ -16,6 +16,10 @@ function fixture(){
     if(sql.startsWith('UPDATE projects')){const row=projects.find(p=>p.workspace_id===values[0]&&p.id===values[1]);if(!row)return{rowCount:0,rows:[]};row.name=values[2]??row.name;row.description=values[3]??row.description;row.updated_at=new Date();return{rowCount:1,rows:[row]};}
     if(sql.includes('SELECT id FROM projects'))return{rowCount:projects.some(p=>p.workspace_id===values[0]&&p.id===values[1])?1:0,rows:[]};
     if(sql.includes('SELECT id FROM provider_connections'))return{rowCount:0,rows:[]};
+    if(sql.includes('SELECT id,workspace_id,project_id,owner_user_id,source_type,content,metadata,created_at,updated_at FROM memory_items'))return{rowCount:memories.filter(m=>m.workspace_id===values[0]&&m.project_id===values[1]).length,rows:memories.filter(m=>m.workspace_id===values[0]&&m.project_id===values[1])};
+    if(sql.includes('INSERT INTO memory_items')){const row={id:values[0],workspace_id:values[1],project_id:values[2],owner_user_id:values[3],source_type:'manual_project_decision',content:values[4],metadata:values[5],created_at:new Date(),updated_at:new Date()};memories.push(row);return{rowCount:1,rows:[row]};}
+    if(sql.startsWith('UPDATE memory_items')){const row=memories.find(m=>m.workspace_id===values[0]&&m.project_id===values[1]&&m.id===values[2]);if(!row)return{rowCount:0,rows:[]};row.content=values[3];row.metadata=values[4];row.updated_at=new Date();return{rowCount:1,rows:[row]};}
+    if(sql.startsWith('DELETE FROM memory_items')){const index=memories.findIndex(m=>m.workspace_id===values[0]&&m.project_id===values[1]&&m.id===values[2]);if(index<0)return{rowCount:0,rows:[]};const [row]=memories.splice(index,1);return{rowCount:1,rows:[row]};}
     if(sql.includes('INSERT INTO agents')){const row={id:values[0],workspace_id:values[1],project_id:values[2],provider_connection_id:values[3],name:values[4],role:values[5],model_id:values[6],capability_tags:values[7],configuration:values[8],status:values[9],created_at:new Date(),updated_at:new Date()};agents.push(row);return{rowCount:1,rows:[row]};}
     if(sql.includes('SELECT id,workspace_id,project_id,provider_connection_id,name,role,model_id,capability_tags,configuration,status,created_at,updated_at FROM agents WHERE workspace_id=$1 ORDER BY'))return{rowCount:agents.length,rows:agents.filter(a=>a.workspace_id===values[0])};
     if(sql.includes('SELECT id,workspace_id,project_id,provider_connection_id,name,role,model_id,capability_tags,configuration,status,created_at,updated_at FROM agents WHERE workspace_id=$1 AND id=$2 FOR UPDATE')){const row=agents.find(a=>a.workspace_id===values[0]&&a.id===values[1]);return{rowCount:row?1:0,rows:row?[row]:[]};}
@@ -29,7 +33,7 @@ function fixture(){
   };
   const app=express();app.use(express.json());app.use('/api/v1/workspace',createWorkspaceRouter({databaseContext}));
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'INTERNAL_ERROR',message:error.message}}));
-  return{app,userId,workspaceId,secret,projects,agents,audit,hash:createHash('sha256').update(secret).digest()};
+  return{app,userId,workspaceId,secret,projects,agents,memories,audit,hash:createHash('sha256').update(secret).digest()};
 }
 
 async function withServer(fx,callback){
@@ -90,5 +94,51 @@ test('workspace API rejects unauthenticated access and credential-shaped agent c
     assert.equal(rejected.status,400);
     assert.equal((await rejected.json()).error.code,'INVALID_AGENT_CONFIGURATION');
     assert.equal(fx.agents.length,0);
+  });
+});
+
+test('project memory API persists, updates, lists and deletes tenant-scoped context entries',async()=>{
+  const fx=fixture();
+  await withServer(fx,async(base)=>{
+    const headers={cookie:'key_session='+fx.userId+'.'+fx.secret,origin:'http://localhost:5173','content-type':'application/json'};
+    const projectResponse=await fetch(base+'/projects',{method:'POST',headers,body:JSON.stringify({workspaceId:fx.workspaceId,name:'Memory Project',description:'Context persistence'})});
+    const project=(await projectResponse.json()).project;
+    const payload={workspaceId:fx.workspaceId,projectId:project.id,title:'Database decision',summary:'Use the existing project memory table and preserve workspace isolation.',category:'decision',source:'Architecture review'};
+    const created=await fetch(base+'/memory',{method:'POST',headers,body:JSON.stringify(payload)});
+    assert.equal(created.status,201);
+    const memory=(await created.json()).memory;
+    assert.equal(memory.title,payload.title);
+    assert.equal(memory.summary,payload.summary);
+    assert.equal(memory.category,'decision');
+
+    const listed=await fetch(base+'/memory?workspaceId='+fx.workspaceId+'&projectId='+project.id,{headers});
+    assert.equal(listed.status,200);
+    assert.equal((await listed.json()).memories.length,1);
+
+    const updated=await fetch(base+'/memory/'+memory.id,{method:'PATCH',headers,body:JSON.stringify({...payload,title:'Updated decision',summary:'Updated context summary.',category:'discovery'})});
+    assert.equal(updated.status,200);
+    const updatedMemory=(await updated.json()).memory;
+    assert.equal(updatedMemory.title,'Updated decision');
+    assert.equal(updatedMemory.category,'discovery');
+
+    const deleted=await fetch(base+'/memory/'+memory.id+'?workspaceId='+fx.workspaceId+'&projectId='+project.id,{method:'DELETE',headers});
+    assert.equal(deleted.status,200);
+    assert.equal((await deleted.json()).deleted,true);
+    assert.equal(fx.memories.length,0);
+  });
+});
+
+test('project memory API rejects credential-like content',async()=>{
+  const fx=fixture();
+  await withServer(fx,async(base)=>{
+    const headers={cookie:'key_session='+fx.userId+'.'+fx.secret,origin:'http://localhost:5173','content-type':'application/json'};
+    const projectResponse=await fetch(base+'/projects',{method:'POST',headers,body:JSON.stringify({workspaceId:fx.workspaceId,name:'Secret Test',description:''})});
+    const project=(await projectResponse.json()).project;
+    const response=await fetch(base+'/memory',{method:'POST',headers,body:JSON.stringify({
+      workspaceId:fx.workspaceId,projectId:project.id,title:'Key',summary:'sk-abcdefghijklmnopqrstuvwxyz1234567890',category:'decision'
+    })});
+    assert.equal(response.status,400);
+    assert.equal((await response.json()).error.code,'SECRET_LIKE_MEMORY');
+    assert.equal(fx.memories.length,0);
   });
 });
