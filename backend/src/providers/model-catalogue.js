@@ -73,7 +73,7 @@ function isAvailableModel(model) {
 export function normalizeProviderModels(provider, payload) {
   if (provider === 'gemini') {
     return (Array.isArray(payload?.models) ? payload.models : [])
-      .filter((model) => (model.supportedGenerationMethods || []).includes('generateContent'))
+      .filter((model) => typeof model?.name === 'string' && model.name.trim() && (model.supportedGenerationMethods || []).includes('generateContent'))
       .map((model) => modelRecord(model, {
         id: String(model.name || '').split('/').pop(),
         name: model.displayName || model.name,
