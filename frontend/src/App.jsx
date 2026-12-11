@@ -1875,6 +1875,8 @@ function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, provi
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
+  const [editingAgentId, setEditingAgentId] = useState(null);
+  const [instructionDraft, setInstructionDraft] = useState('');
 
   const handleCreateAgent = (e) => {
     e.preventDefault();
@@ -1917,6 +1919,16 @@ function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, provi
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">{agent.description}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAgentId(agent.id);
+                    setInstructionDraft(agent.systemPrompt || '');
+                  }}
+                  className="mt-2 text-[11px] font-medium text-blue-700 hover:text-blue-800"
+                >
+                  Edit system instructions
+                </button>
               </div>
               <button
                 type="button"
@@ -1929,6 +1941,32 @@ function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, provi
               </button>
             </div>
 
+            {editingAgentId === agent.id && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                <div className="text-[11px] font-semibold text-slate-700">Specialist system instructions</div>
+                <textarea
+                  rows={5}
+                  maxLength={12000}
+                  value={instructionDraft}
+                  onChange={(event) => setInstructionDraft(event.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-700 focus:border-blue-400 focus:outline-none"
+                  placeholder="Describe this specialist's responsibilities, constraints and output expectations..."
+                />
+                <div className="flex items-center justify-end gap-2">
+                  <button type="button" onClick={() => setEditingAgentId(null)} className="rounded-lg px-3 py-1.5 text-[11px] text-slate-600 hover:bg-white">Cancel</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateAgent(agent.id, { systemPrompt: instructionDraft });
+                      setEditingAgentId(null);
+                    }}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-blue-700"
+                  >
+                    Save instructions
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">Model Binding</span>
               <select
