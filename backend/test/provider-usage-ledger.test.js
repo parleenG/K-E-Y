@@ -47,6 +47,14 @@ test('Anthropic and Gemini provider-specific billable categories are normalized'
   });
 });
 
+test('Gemini usage with no explicit cached content records zero cached input', () => {
+  const usage = normalizeProviderUsage('gemini', {
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 40 }
+  });
+  assert.equal(usage.cachedInputTokens, 0);
+  assert.equal(usage.usageStatus, 'reported');
+});
+
 test('missing, partial, and genuine zero usage remain distinct', () => {
   assert.equal(normalizeProviderUsage('openai', {}).usageStatus, 'missing');
   assert.equal(normalizeProviderUsage('openai', { usage: { prompt_tokens: 0 } }).usageStatus, 'partial');
