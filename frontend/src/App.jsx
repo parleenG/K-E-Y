@@ -5117,6 +5117,9 @@ function KEYOSApp() {
                 role: String(agent.role || 'worker').slice(0, 64),
                 capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 24) : [],
                 modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+                providerConnectionId: agent.preferredProviderId && agent.preferredProviderId !== 'auto'
+                  ? providers.find((provider) => provider.id === agent.preferredProviderId)?.serverConnectionId || null
+                  : null,
                 configuration: {
                   description: String(agent.description || '').slice(0, 1000),
                   systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
@@ -5135,7 +5138,9 @@ function KEYOSApp() {
         setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role, runtimeType: 'native',
           description: agent.description || '', capabilities: agent.capabilities || [],
-          preferredProviderId: agent.preferredProviderId || 'auto',
+          preferredProviderId: agent.providerConnectionId
+            ? (providers.find((provider) => provider.serverConnectionId === agent.providerConnectionId)?.id || agent.providerConnectionId)
+            : (agent.preferredProviderId || 'auto'),
           preferredModelId: agent.preferredModelId || 'auto',
           enabled: agent.enabled !== false, systemPrompt: agent.systemPrompt || ''
         })));
@@ -5571,6 +5576,20 @@ function KEYOSApp() {
       showToast(error.message || 'Agent update could not be saved.', 'error');
     }
   };
+
+  useEffect(() => {
+    if (!providers.length) return;
+    setAgents((previous) => {
+      let changed = false;
+      const next = previous.map((agent) => {
+        const provider = providers.find((item) => item.serverConnectionId && item.serverConnectionId === agent.preferredProviderId);
+        if (!provider || provider.id === agent.preferredProviderId) return agent;
+        changed = true;
+        return { ...agent, preferredProviderId: provider.id };
+      });
+      return changed ? next : previous;
+    });
+  }, [providers]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0];
   const projectRuns = useMemo(
