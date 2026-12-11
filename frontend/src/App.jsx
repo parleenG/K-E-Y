@@ -417,7 +417,7 @@ const PROVIDER_TEMPLATES = {
   },
   perplexity: {
     id: 'perplexity',
-    name: 'Perplexity Sonar',
+    name: 'Perplexity Gateway',
     type: 'cloud',
     category: 'research_service',
     authType: 'api_key',
@@ -425,12 +425,12 @@ const PROVIDER_TEMPLATES = {
     docsUrl: 'https://docs.perplexity.ai',
     defaultBaseUrl: 'https://api.perplexity.ai',
     supportsZeroKeyRuntime: false,
-    supportsDiscovery: false,
-    description: 'Web-grounded research and real-time citation synthesis API.',
+    supportsDiscovery: true,
+    description: 'OpenAI-compatible model gateway with live account-available model discovery.',
     models: [
       {
-        id: 'sonar-pro',
-        name: 'Sonar Pro (Grounded Research)',
+        id: 'perplexity/kimi-k3',
+        name: 'Perplexity Kimi K3 (Gateway)',
         tier: 'frontier',
         capabilities: ['analysis', 'summarization', 'verification'],
         contextWindow: 200000,
