@@ -2077,6 +2077,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onDele
           <input
             type="text"
             required
+            maxLength={160}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Decision or fact title..."
@@ -2094,6 +2095,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onDele
         <textarea
           rows={2}
           required
+          maxLength={12000}
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           placeholder="Concise context summary injected into relevant downstream tasks..."
