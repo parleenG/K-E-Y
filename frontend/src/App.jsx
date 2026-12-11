@@ -2253,7 +2253,6 @@ function UsageCostWorkspace({ runs }) {
   }, [rows, query, statusFilter]);
   const totals = useMemo(() => {
     const reported = rows.filter((row) => row.inputTokens !== null && row.outputTokens !== null);
-    const usageCoverage = `${reported.length}/${rows.length}`;
     const priced = rows.filter((row) => Number.isFinite(row.estimatedCost));
     return {
       input: reported.reduce((sum, row) => sum + row.inputTokens, 0),
@@ -6778,7 +6777,7 @@ Return ONLY valid JSON matching this schema:
         <div className="p-3 border-t border-slate-100 space-y-2">
           {!sidebarCollapsed && (
             <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 text-[11px] flex items-center justify-between text-slate-500 tabular-nums">
-              <span>Session Tokens</span>
+              <span>Reported Session Tokens</span>
               <span className="font-mono font-semibold text-slate-800">
                 {Object.values(sessionMetrics)
                   .reduce((s, m) => s + (m.tokens || 0), 0)
