@@ -5306,7 +5306,7 @@ function KEYOSApp() {
         backendRunId: summary.id,
         workspaceId,
         sessionId: existing?.sessionId || null,
-        projectId: existing?.projectId || null,
+        projectId: summary.projectId || existing?.projectId || null,
         objective: summary.objective,
         status: summary.status,
         tasks,
