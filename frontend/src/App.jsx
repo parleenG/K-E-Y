@@ -1871,7 +1871,7 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
   );
 }
 
-function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) {
+function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToast }) {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
@@ -1879,8 +1879,8 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
   const handleCreateAgent = (e) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    setAgents((prev) => [
-      ...prev,
+    onAgentsChange([
+      ...agents,
       {
         id: `agent-${Date.now()}`,
         name: newName.trim(),
@@ -1927,9 +1927,7 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
               <button
                 type="button"
                 onClick={() =>
-                  setAgents((prev) =>
-                    prev.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a))
-                  )
+                  onAgentsChange(agents.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a)))
                 }
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
                   agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
@@ -1950,22 +1948,10 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === 'auto') {
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' }
-                          : a
-                      )
-                    );
+                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' } : a));
                   } else {
                     const [pId, mId] = val.split('::');
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: pId, preferredModelId: mId }
-                          : a
-                      )
-                    );
+                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: pId, preferredModelId: mId } : a));
                   }
                 }}
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
@@ -6615,7 +6601,54 @@ Return ONLY valid JSON matching this schema:
               {activeTab === 'agents' && (
                 <AgentsManagementWorkspace
                   agents={agents}
-                  setAgents={setAgents}
+                  onAgentsChange={async (nextAgents) => {
+                    const previousAgents = agents;
+                    setAgents(nextAgents);
+                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return;
+                    try {
+                      const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]));
+                      const persisted = [];
+                      for (const agent of nextAgents) {
+                        const payload = {
+                          workspaceId,
+                          name: String(agent.name || 'Specialist').slice(0, 120),
+                          role: String(agent.role || 'worker').slice(0, 64),
+                          modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+                          capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+                          status: agent.enabled === false ? 'disabled' : 'idle',
+                          configuration: {
+                            description: String(agent.description || '').slice(0, 500),
+                            systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                            runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                            preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                            preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+                          }
+                        };
+                        const isPersisted = /^[0-9a-f-]{36}$/i.test(agent.id || '');
+                        const changed = JSON.stringify(previousById.get(agent.id)) !== JSON.stringify(agent);
+                        if (isPersisted && !changed) { persisted.push(agent); continue; }
+                        const response = await fetch(isPersisted
+                          ? `/api/v1/workspace/agents/${encodeURIComponent(agent.id)}`
+                          : '/api/v1/workspace/agents', {
+                          method: isPersisted ? 'PATCH' : 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(payload)
+                        });
+                        const data = await readProviderApiResponse(response);
+                        if (data.agent) persisted.push({
+                          ...agent,
+                          id: data.agent.id,
+                          enabled: !['disabled', 'paused'].includes(data.agent.status)
+                        });
+                      }
+                      if (persisted.length === nextAgents.length) setAgents(persisted);
+                      showToast('Specialist configuration saved to your workspace.', 'success');
+                    } catch (error) {
+                      setAgents(previousAgents);
+                      showToast(error.message || 'Could not save specialist configuration.', 'error');
+                    }
+                  }}
                   providers={providers}
                   showToast={showToast}
                 />
@@ -6687,10 +6720,31 @@ Return ONLY valid JSON matching this schema:
                     setActiveProjectId(id);
                     setActiveTab('orchestrator');
                   }}
-                  onCreateProject={(proj) => {
-                    setProjects((prev) => [proj, ...prev]);
-                    setActiveProjectId(proj.id);
-                    showToast(`Created project "${proj.name}".`, 'success');
+                  onCreateProject={async (proj) => {
+                    try {
+                      let savedProject = proj;
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId)) {
+                        const response = await fetch('/api/v1/workspace/projects', {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, name: proj.name, description: proj.description })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedProject = {
+                          id: data.project.id,
+                          name: data.project.name,
+                          description: data.project.description,
+                          createdAt: data.project.createdAt,
+                          updatedAt: data.project.updatedAt
+                        };
+                      }
+                      setProjects((prev) => [savedProject, ...prev]);
+                      setActiveProjectId(savedProject.id);
+                      showToast(`Created project "${savedProject.name}".`, 'success');
+                    } catch (error) {
+                      showToast(error.message || 'Could not create project.', 'error');
+                    }
                   }}
                 />
               )}
