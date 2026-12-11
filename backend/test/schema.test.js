@@ -47,3 +47,16 @@ test('provider usage ledger stores allowlisted usage only and isolates access by
   assert.match(sql, /GRANT SELECT, INSERT, UPDATE ON TABLE public\.provider_usage_events TO key_worker/);
   assert.doesNotMatch(sql, /prompt text|output text|api_key|secret_ciphertext|response_body/i);
 });
+
+const pricingMigrationUrl = new URL('../src/db/migrations/021_versioned_provider_pricing.sql', import.meta.url);
+test('versioned pricing catalogue preserves immutable rate metadata and nullable estimates', async () => {
+  const sql = await readFile(pricingMigrationUrl, 'utf8');
+  assert.match(sql, /CREATE TABLE public\\.provider_model_pricing/);
+  assert.match(sql, /effective_from timestamptz NOT NULL/);
+  assert.match(sql, /source_url text NOT NULL/);
+  assert.match(sql, /verified_at timestamptz NOT NULL/);
+  assert.match(sql, /catalogue_version text NOT NULL/);
+  assert.match(sql, /GRANT SELECT ON TABLE public\\.provider_model_pricing TO key_app_runtime,key_worker/);
+  assert.match(sql, /estimated_cost numeric/);
+  assert.match(sql, /pricing_status='unavailable'.*estimated_cost IS NULL/s);
+});
