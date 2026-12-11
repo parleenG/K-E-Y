@@ -5332,7 +5332,7 @@ function KEYOSApp() {
         verificationNote: summary.result?.verificationStatus === 'verified'
           ? 'Structural checks and a separate-model review passed. Model review is evidence-based assistance, not a mathematical proof.'
           : summary.result?.verificationStatus === 'structural_checks_passed'
-            ? 'Deterministic structural checks passed. No separate reviewer model was available, so semantic correctness is not independently reviewed.'
+            ? 'Deterministic structural checks passed. No independent model review was performed for this run.'
             : summary.result?.verificationStatus === 'issues_found'
               ? 'Verification checks found incomplete evidence. This run is not verified.'
               : summary.result?.verificationStatus?.startsWith('model_review_')
