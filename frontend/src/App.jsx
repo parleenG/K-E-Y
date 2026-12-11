@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, Component } f
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
+import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
+import { buildProviderTelemetry, selectProviderRoute } from './lib/provider-routing.js';
 import {
   Command,
   Folder,
@@ -417,7 +419,7 @@ const PROVIDER_TEMPLATES = {
   },
   perplexity: {
     id: 'perplexity',
-    name: 'Perplexity Sonar',
+    name: 'Perplexity Gateway',
     type: 'cloud',
     category: 'research_service',
     authType: 'api_key',
@@ -425,19 +427,10 @@ const PROVIDER_TEMPLATES = {
     docsUrl: 'https://docs.perplexity.ai',
     defaultBaseUrl: 'https://api.perplexity.ai',
     supportsZeroKeyRuntime: false,
-    supportsDiscovery: false,
-    description: 'Web-grounded research and real-time citation synthesis API.',
-    models: [
-      {
-        id: 'sonar-pro',
-        name: 'Sonar Pro (Grounded Research)',
-        tier: 'frontier',
-        capabilities: ['analysis', 'summarization', 'verification'],
-        contextWindow: 200000,
-        inputCostPer1M: 3.00,
-        outputCostPer1M: 15.00
-      }
-    ]
+    supportsDiscovery: true,
+    description: 'OpenAI-compatible model gateway with live account-available model discovery.',
+    // Gateway model availability is account-specific; require live discovery.
+    models: []
   },
   openrouter: {
     id: 'openrouter',
@@ -1013,9 +1006,7 @@ const ProviderAdapter = {
     const outputTokens = typeof data.outputTokens === 'number'
       ? data.outputTokens
       : Math.ceil((data.text || '').length / 4);
-    const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
-      ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-      : 0;
+    const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
     return {
       text: data.text,
       latencyMs: data.latencyMs || 0,
@@ -1027,70 +1018,7 @@ const ProviderAdapter = {
   }
 };
 
-const ModelRouter = {
-  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
-    const eligibleProviders = providers.filter(
-      (p) =>
-        p.enabled &&
-        !excludeProviderIds.includes(p.id) &&
-        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
-        (p.models || []).some((m) => m.enabled !== false)
-    );
-
-    if (eligibleProviders.length === 0) return null;
-
-    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
-      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
-      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
-      if (prefProv && prefModel) {
-        return {
-          provider: prefProv,
-          model: prefModel,
-          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
-        };
-      }
-    }
-
-    const candidates = [];
-    for (const prov of eligibleProviders) {
-      for (const model of prov.models || []) {
-        if (model.enabled === false) continue;
-        let score = 50;
-
-        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
-        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
-        score += matchedCaps * 12;
-
-        if (prov.status === 'tested') score += 15;
-
-        if (routingStrategy === 'cost') {
-          if (model.tier === 'fast') score += 30;
-          if (model.tier === 'balanced') score += 18;
-          if (model.inputCostPer1M === 0) score += 25;
-        } else if (routingStrategy === 'quality') {
-          if (model.tier === 'frontier') score += 35;
-          if (model.tier === 'balanced') score += 15;
-        } else {
-          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
-          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
-          else if (model.tier === 'balanced') score += 24;
-        }
-
-        candidates.push({ provider: prov, model, score });
-      }
-    }
-
-    candidates.sort((a, b) => b.score - a.score);
-    const best = candidates[0];
-    if (!best) return null;
-
-    return {
-      provider: best.provider,
-      model: best.model,
-      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
-    };
-  }
-};
+// Provider routing is isolated in a pure, tested policy module.
 
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
@@ -1606,7 +1534,7 @@ function OrchestratorWorkspace({
                             </button>
                           )}
                           <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                            ${(run.totalCost || 0).toFixed(4)}
+                            ${run.totalCost == null ? 'Cost unavailable' : '$' + run.totalCost.toFixed(4)}
                           </span>
                         </div>
                       </div>
@@ -2236,12 +2164,14 @@ function UsageCostWorkspace({ runs }) {
     let input = 0;
     let output = 0;
     let cost = 0;
+    let costKnown = true;
     for (const r of runs) {
       input += r.inputTokens || 0;
       output += r.outputTokens || 0;
-      cost += r.totalCost || 0;
+      if ((r.tasks || []).length > 0 && r.totalCost == null) costKnown = false;
+      else cost += r.totalCost || 0;
     }
-    return { input, output, total: input + output, cost };
+    return { input, output, total: input + output, cost: costKnown ? cost : null };
   }, [runs]);
 
   return (
@@ -2264,7 +2194,7 @@ function UsageCostWorkspace({ runs }) {
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
           <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.cost == null ? 'Incomplete pricing data' : '$' + totals.cost.toFixed(4)}</div>
         </div>
       </div>
     </div>
@@ -4203,7 +4133,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             {existing && sessionMetrics[existing.id] && (
               <div className="text-right font-mono text-[10.5px] text-slate-400 tabular-nums">
                 <div>{sessionMetrics[existing.id].tokens.toLocaleString()} tok</div>
-                <div>${sessionMetrics[existing.id].cost.toFixed(4)}</div>
+                <div>{sessionMetrics[existing.id].costKnown ? '$' + sessionMetrics[existing.id].cost.toFixed(4) : 'Cost unknown'}</div>
               </div>
             )}
           </div>
@@ -5266,9 +5196,9 @@ function KEYOSApp() {
       const model = provider?.models?.find((item) => item.id === modelId);
       const inputTokens = Number(result.inputTokens) || 0;
       const outputTokens = Number(result.outputTokens) || 0;
-      const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-        : 0;
+      const estimatedCost = inputTokens + outputTokens > 0
+        ? calculateEstimatedCost(model, inputTokens, outputTokens)
+        : null;
       const prior = existingTasks.find((task) => task.id === row.task_key);
       return {
         ...(prior || {}),
@@ -5278,6 +5208,7 @@ function KEYOSApp() {
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
         output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
         modelId,
@@ -5304,7 +5235,7 @@ function KEYOSApp() {
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
       const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
-      const totalCost = tasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+      const totalCost = sumEstimatedCosts(tasks);
       return {
         ...(existing || {}),
         id: existing?.id || `run-${summary.id}`,
@@ -5546,9 +5477,10 @@ function KEYOSApp() {
     for (const r of runs) {
       for (const t of r.tasks || []) {
         if (!t.providerId) continue;
-        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0 };
+        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0, costKnown: true };
         map[t.providerId].tokens += (t.inputTokens || 0) + (t.outputTokens || 0);
-        map[t.providerId].cost += t.estimatedCost || 0;
+        if (Number.isFinite(t.estimatedCost)) map[t.providerId].cost += t.estimatedCost;
+        else map[t.providerId].costKnown = false;
       }
     }
     return map;
@@ -5664,11 +5596,12 @@ function KEYOSApp() {
       const serverProviders = providers.filter((provider) =>
         provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
       );
+      const providerTelemetry = buildProviderTelemetry(runs);
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
       const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
       updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
-      const plannerRoute = directResponse ? null : ModelRouter.selectRoute({
+      const plannerRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
@@ -5685,7 +5618,7 @@ function KEYOSApp() {
         ...provider,
         models: (provider.models || []).filter((model) => model.tier === 'fast' && model.enabled !== false)
       })).filter((provider) => provider.models.length > 0);
-      const directRoute = directResponse ? ModelRouter.selectRoute({
+      const directRoute = directResponse ? selectProviderRoute({ providerTelemetry,
         providers: fastProviders.length ? fastProviders : serverProviders,
         agent: null,
         task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
@@ -5839,7 +5772,7 @@ Return ONLY valid JSON matching this schema:
 
       const routedTasks = hydratedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
-        const route = directResponse ? directRoute : ModelRouter.selectRoute({
+        const route = directResponse ? directRoute : selectProviderRoute({ providerTelemetry,
           providers: serverProviders,
           agent,
           task,
@@ -5854,7 +5787,7 @@ Return ONLY valid JSON matching this schema:
       });
 
       const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = directResponse ? null : ModelRouter.selectRoute({
+      const synthRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
@@ -5875,7 +5808,7 @@ Return ONLY valid JSON matching this schema:
           !(provider.id === synthRoute.provider.id && model.id === synthRoute.model.id)
         )
       })).filter((provider) => provider.models.length > 0);
-      const verifierRoute = directResponse ? null : ModelRouter.selectRoute({
+      const verifierRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: verifierProviders,
         agent: verifierAgent,
         task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
@@ -6077,9 +6010,7 @@ Return ONLY valid JSON matching this schema:
         const model = provider?.models?.find((item) => item.id === template.modelId);
         const inputTokens = Number(result.inputTokens) || 0;
         const outputTokens = Number(result.outputTokens) || 0;
-        const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-          ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-          : 0;
+        const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
         return {
           ...template,
           id: row.task_key,
@@ -6087,6 +6018,7 @@ Return ONLY valid JSON matching this schema:
           title: row.title,
           status: row.status === 'ready' ? 'pending' : row.status,
           output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
           inputTokens,
           outputTokens,
           latencyMs: Number(result.latencyMs) || null,
@@ -6110,7 +6042,7 @@ Return ONLY valid JSON matching this schema:
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
-        const totalCost = mappedTasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+        const totalCost = sumEstimatedCosts(mappedTasks);
         updateRun({
           backendRunId,
           status: snapshot.run.status,

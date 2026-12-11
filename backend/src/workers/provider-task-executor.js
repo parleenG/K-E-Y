@@ -8,7 +8,9 @@ const PROVIDER_ENDPOINTS = Object.freeze({
   deepseek:'https://api.deepseek.com/v1',
   groq:'https://api.groq.com/openai/v1',
   mistral:'https://api.mistral.ai/v1',
-  openrouter:'https://openrouter.ai/api/v1'
+  openrouter:'https://openrouter.ai/api/v1',
+  xai:'https://api.x.ai/v1',
+  perplexity:'https://api.perplexity.ai'
 });
 const MAX_RESPONSE_BYTES=1024*1024;
 
@@ -127,7 +129,7 @@ export function createProviderTaskExecutor({
       url=credential.baseUrl+'/messages';
       body={model,max_tokens:maxOutputTokens,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
     } else {
-      url=credential.baseUrl+'/chat/completions';
+      url=credential.baseUrl+(provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions');
       body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
     }
     const startedAt=Date.now();

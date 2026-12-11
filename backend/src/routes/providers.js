@@ -13,7 +13,9 @@ const PROVIDERS={
   deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1'},
   groq:{name:'Groq',baseUrl:'https://api.groq.com/openai/v1'},
   mistral:{name:'Mistral',baseUrl:'https://api.mistral.ai/v1'},
-  openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'}
+  openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'},
+  xai:{name:'xAI (Grok)',baseUrl:'https://api.x.ai/v1'},
+  perplexity:{name:'Perplexity Sonar',baseUrl:'https://api.perplexity.ai'}
 };
 function safeConnection(row) {
   return {
@@ -238,7 +240,8 @@ export function createProviderRouter({
 
   async function fetchProviderModels(provider,baseUrl,secret) {
     const headers=providerRequestHeaders(provider,secret);
-    const response=await fetchImpl(baseUrl+'/models',{
+    const modelsUrl=provider==='perplexity'?baseUrl+'/router/v1/models':baseUrl+'/models';
+    const response=await fetchImpl(modelsUrl,{
       method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
     });
     if(!response.ok) throw new Error('Provider model endpoint rejected validation.');
@@ -298,7 +301,8 @@ export function createProviderRouter({
           messages:[...(systemPrompt?[{role:'system',content:systemPrompt}]:[]),{role:'user',content:userPrompt}],
           ...(jsonMode?{response_format:{type:'json_object'}}:{})
         };
-        response=await fetchImpl(baseUrl+'/chat/completions',{
+        const chatPath=provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions';
+        response=await fetchImpl(baseUrl+chatPath,{
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
         });
         if(!response.ok) throw upstreamError();

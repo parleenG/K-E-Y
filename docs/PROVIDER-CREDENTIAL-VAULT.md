@@ -10,7 +10,7 @@ Provider credentials are encrypted before database insertion with envelope encry
 
 Configure KEY_VAULT_MASTER_KEY as a base64url-encoded 32-byte key from a secrets manager. KEY_VAULT_KEY_VERSION defaults to env-v1. Never commit the key or store it in the same database as wrapped credentials. The current environment-key wrapper is a foundation; production should use a managed KMS/HSM and a tested rotation process.
 
-Supported cloud provider IDs in this vault: openai, anthropic, gemini, deepseek, groq, mistral and openrouter. Local/Ollama connections and arbitrary custom base URLs are intentionally not accepted by this endpoint yet; they need a separate secure local-runtime/SSRF design.
+Supported cloud provider IDs in this vault: openai, anthropic, gemini, deepseek, groq, mistral, openrouter, xai and perplexity. The Perplexity Router/Gateway path is account-entitlement and product-version sensitive; the current implementation's mocked tests do not establish live access or universal availability. Verify the current official endpoint, account eligibility, model catalogue and terms before public launch. Local/Ollama connections and arbitrary custom base URLs are intentionally not accepted by this endpoint yet; they need a separate secure local-runtime/SSRF design.
 
 Provider records are workspace-scoped under PostgreSQL RLS. Workspace owners/admins and the connection owner may manage credentials. Other members may list safe connection metadata only. The list response never contains encrypted credential fields.
 

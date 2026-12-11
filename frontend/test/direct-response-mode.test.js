@@ -12,10 +12,10 @@ test('simple conversation has a deterministic direct-response classifier', () =>
 
 test('direct responses skip planner and synthesis model calls', () => {
   assert.match(app, /const directResponse = isDirectResponseIntent/);
-  assert.match(app, /directResponse \? null : ModelRouter\.selectRoute/);
+  assert.match(app, /directResponse \? null : selectProviderRoute/);
   assert.match(app, /if \(directResponse\) throw Object\.assign\(new Error\('Direct response does not require a planning call\.'/);
   assert.match(app, /if \(!directResponse\) backendTasks\.push\(/);
-  assert.match(app, /directResponse \? directRoute : ModelRouter\.selectRoute/);
+  assert.match(app, /directResponse \? directRoute : selectProviderRoute/);
 });
 
 test('direct response uses one low-complexity fast-cost route and bounded output', () => {
