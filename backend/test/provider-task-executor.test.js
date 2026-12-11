@@ -116,3 +116,52 @@ test('provider executor rejects oversized user-configured agent instructions',as
     {code:'TASK_INPUT_TOO_LARGE'}
   );
 });
+
+
+for (const providerCase of [
+  {provider:'xai',baseUrl:'https://api.x.ai/v1',modelId:'grok-2-latest'},
+  {provider:'perplexity',baseUrl:'https://api.perplexity.ai',modelId:'sonar-pro'}
+]) {
+  test(`provider executor supports ${providerCase.provider} through its fixed OpenAI-compatible endpoint`,async()=>{
+    let request;
+    const providerContext={
+      async withWorkspaceTransaction(_userId,_workspaceId,operation) {
+        return operation({async query(){
+          return {rows:[{
+            id:'provider-1',workspace_id:'workspace-1',provider:providerCase.provider,
+            base_url:providerCase.baseUrl,status:'connected',
+            secret_ciphertext:Buffer.from('cipher'),secret_nonce:Buffer.alloc(12),
+            wrapped_data_key:Buffer.from('wrapped'),encryption_key_version:'test-v1'
+          }]};
+        }});
+      }
+    };
+    const providerVault=()=>({decrypt(record,associated){
+      assert.equal(record.encryptionKeyVersion,'test-v1');
+      assert.deepEqual(associated,{workspaceId:'workspace-1',connectionId:'provider-1',provider:providerCase.provider});
+      return 'provider-secret';
+    }});
+    const execute=createProviderTaskExecutor({
+      databaseContext:providerContext,
+      vaultProvider:providerVault,
+      fetchImpl:async(url,options)=>{
+        request={url,options};
+        return new Response(JSON.stringify({
+          choices:[{message:{content:'Provider response.'}}],
+          usage:{prompt_tokens:10,completion_tokens:4}
+        }),{status:200,headers:{'content-type':'application/json'}});
+      }
+    });
+    const result=await execute({
+      userId:'user-1',workspaceId:'workspace-1',
+      task:{...task,input:{...task.input,modelId:providerCase.modelId}}
+    });
+    assert.equal(request.url,providerCase.baseUrl+'/chat/completions');
+    assert.equal(request.options.headers.Authorization,'Bearer provider-secret');
+    assert.equal(result.provider,providerCase.provider);
+    assert.equal(result.providerConnectionId,'provider-1');
+    assert.equal(result.model,providerCase.modelId);
+    assert.equal(result.text,'Provider response.');
+    assert.equal(JSON.stringify(result).includes('provider-secret'),false);
+  });
+}
