@@ -5220,7 +5220,7 @@ function KEYOSApp() {
           return {
             id: build.id,
             workspaceId,
-            projectId: activeProjectId,
+            projectId: build.projectId || activeProjectId,
             title: build.title,
             objective: build.objective,
             htmlDoc: current?.htmlDoc || '',
@@ -6196,6 +6196,7 @@ Return ONLY valid JSON matching this schema:
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 workspaceId,
+                projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
                 title: extractedBuild.title,
                 objective,
                 sourceRunId: backendRunId,
@@ -6209,7 +6210,7 @@ Return ONLY valid JSON matching this schema:
               ...extractedBuild,
               sourceFiles: saved.version.sourceFiles || extractedBuild.sourceFiles || [],
               id: saved.build.id,
-              projectId: activeProjectId,
+              projectId: saved.build.projectId || activeProjectId,
               currentVersion: saved.build.currentVersion,
               updatedAt: saved.build.updatedAt,
               versions: [saved.version]
