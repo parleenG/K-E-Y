@@ -1,4 +1,5 @@
 import os
+import secrets
 import tempfile
 from pathlib import Path
 from threading import Semaphore
@@ -25,7 +26,7 @@ def health():
 @app.post("/transcribe")
 async def transcribe(request: Request, authorization: str | None = Header(default=None)):
     supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if supplied != TOKEN:
+    if not secrets.compare_digest(supplied, TOKEN):
         raise HTTPException(status_code=401, detail="Unauthorized")
     content_type = request.headers.get("content-type", "").split(";")[0].lower()
     suffix = {"audio/webm": ".webm", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mp4": ".mp4", "audio/ogg": ".ogg"}.get(content_type)
