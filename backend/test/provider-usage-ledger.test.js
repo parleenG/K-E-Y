@@ -35,16 +35,35 @@ test('Anthropic and Gemini provider-specific billable categories are normalized'
     usageStatus: 'reported'
   });
   assert.deepEqual(normalizeProviderUsage('gemini', {
-    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: 6, thoughtsTokenCount: 3, totalTokenCount: 40 }
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: 6, thoughtsTokenCount: 3, totalTokenCount: 43 }
   }), {
     inputTokens: 30,
     outputTokens: 10,
     cachedInputTokens: 6,
     cacheCreationInputTokens: null,
     reasoningOutputTokens: 3,
-    providerTotalTokens: 40,
+    providerTotalTokens: 43,
     usageStatus: 'reported'
   });
+});
+
+test('Gemini usage with no explicit cached content records zero cached input', () => {
+  const usage = normalizeProviderUsage('gemini', {
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 40 }
+  });
+  assert.equal(usage.cachedInputTokens, 0);
+  assert.equal(usage.reasoningOutputTokens, 0);
+  assert.equal(usage.usageStatus, 'reported');
+  const invalid = normalizeProviderUsage('gemini', {
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: -1, thoughtsTokenCount: -1, totalTokenCount: 40 }
+  });
+  assert.equal(invalid.cachedInputTokens, null);
+  assert.equal(invalid.reasoningOutputTokens, null);
+});
+
+test('Gemini usage metadata without primary counters remains missing or partial', () => {
+  assert.equal(normalizeProviderUsage('gemini', { usageMetadata: {} }).usageStatus, 'missing');
+  assert.equal(normalizeProviderUsage('gemini', { usageMetadata: { promptTokenCount: 12 } }).usageStatus, 'partial');
 });
 
 test('missing, partial, and genuine zero usage remain distinct', () => {

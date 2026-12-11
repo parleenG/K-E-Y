@@ -23,9 +23,16 @@ export function normalizeProviderUsage(provider, data) {
     ? {
         inputTokens: tokenCount(usage.promptTokenCount),
         outputTokens: tokenCount(usage.candidatesTokenCount),
-        cachedInputTokens: tokenCount(usage.cachedContentTokenCount),
+        // This adapter sends inline content and never sets Gemini's cachedContent field.
+        // An omitted cachedContentTokenCount therefore means no cached input on this request path.
+        cachedInputTokens: usage.cachedContentTokenCount === null || usage.cachedContentTokenCount === undefined
+          ? 0
+          : tokenCount(usage.cachedContentTokenCount),
         cacheCreationInputTokens: null,
-        reasoningOutputTokens: tokenCount(usage.thoughtsTokenCount),
+        // Google documents omitted thoughtsTokenCount as no thinking tokens for the response.
+        reasoningOutputTokens: usage.thoughtsTokenCount === null || usage.thoughtsTokenCount === undefined
+          ? 0
+          : tokenCount(usage.thoughtsTokenCount),
         providerTotalTokens: tokenCount(usage.totalTokenCount)
       }
     : provider === 'anthropic'
@@ -47,6 +54,10 @@ export function normalizeProviderUsage(provider, data) {
         };
 
   const hasPrimary = normalized.inputTokens !== null && normalized.outputTokens !== null;
+  if (provider === 'gemini' && !hasPrimary) {
+    if (usage.cachedContentTokenCount === null || usage.cachedContentTokenCount === undefined) normalized.cachedInputTokens = null;
+    if (usage.thoughtsTokenCount === null || usage.thoughtsTokenCount === undefined) normalized.reasoningOutputTokens = null;
+  }
   const hasAny = TOKEN_FIELDS.some((field) => normalized[field] !== null);
   return { ...normalized, usageStatus: hasPrimary ? 'reported' : hasAny ? 'partial' : 'missing' };
 }

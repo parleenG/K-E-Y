@@ -60,3 +60,19 @@ test('versioned pricing catalogue preserves immutable rate metadata and nullable
   assert.match(sql, /estimated_cost numeric/);
   assert.match(sql, /pricing_status='unavailable'.*estimated_cost IS NULL/s);
 });
+
+const tieredPricingMigrationUrl = new URL('../src/db/migrations/022_tiered_provider_pricing.sql', import.meta.url);
+test('tiered pricing catalogue enforces token bands and records verified Gemini rates', async () => {
+  const sql = await readFile(tieredPricingMigrationUrl, 'utf8');
+  assert.match(sql, /input_tokens_min bigint NOT NULL/);
+  assert.match(sql, /input_tokens_max bigint/);
+  assert.match(sql, /reasoning_output_included_in_output boolean/);
+  assert.match(sql, /cached_input_must_be_zero boolean/);
+  assert.match(sql, /reasoning_output_additive boolean/);
+  assert.match(sql, /provider_total_must_equal_usage boolean/);
+  assert.match(sql, /provider_model_pricing_version_tier_unique/);
+  assert.match(sql, /'gemini','gemini-2\.5-pro',1\.25,10\.00/);
+  assert.match(sql, /'gemini','gemini-2\.5-pro',2\.50,15\.00/);
+  assert.doesNotMatch(sql, /'gemini','gemini-2\.5-flash-lite'/);
+  assert.match(sql, /ON CONFLICT \(provider,model_id,effective_from,input_tokens_min\) DO NOTHING/);
+});
