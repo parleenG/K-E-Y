@@ -1871,7 +1871,7 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
   );
 }
 
-function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, providers, showToast }) {
+function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, providers }) {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
@@ -1891,7 +1891,6 @@ function AgentsManagementWorkspace({ agents, onCreateAgent, onUpdateAgent, provi
     });
     setNewName('');
     setNewPrompt('');
-    showToast('Added specialist agent to workforce.', 'success');
   };
 
   return (
@@ -6675,7 +6674,6 @@ Return ONLY valid JSON matching this schema:
                       showToast(error.message || 'Unable to restore this version.', 'error');
                     }
                   }}
-                  showToast={showToast}
                 />
               )}
 
