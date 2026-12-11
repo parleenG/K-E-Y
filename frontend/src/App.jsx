@@ -3,6 +3,7 @@ import './orchestrator-polish.css';
 import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
+import './integrations-workspace.css';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -875,159 +876,25 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 }
 
 function ProviderBrandLogo({ typeId, size = 'md' }) {
-  const box = size === 'sm' ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl';
-  const iconDim = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
-
-  switch (typeId) {
-    case 'openai':
-    case 'openai-codex':
-      return (
-        <div className={`${box} bg-slate-900 border border-slate-700/80 text-white flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" className={iconDim} stroke="currentColor" strokeWidth="1.75">
-            <path d="M12 3.2c2.3 0 4.3 1.4 5.1 3.5 2.1.5 3.7 2.4 3.7 4.7 0 1.8-.9 3.4-2.4 4.2.1 2.2-1.1 4.3-3.2 5.1-1.7.7-3.6.4-5-.7-2 .9-4.4.4-5.8-1.3-1.2-1.4-1.5-3.4-.8-5.1-1.5-1.5-1.9-3.9-.9-5.8 1-1.7 2.8-2.6 4.7-2.4C8.2 4.1 10 3.2 12 3.2Z" />
-            <circle cx="12" cy="12" r="2.75" />
-          </svg>
-        </div>
-      );
-    case 'anthropic':
-    case 'claude-code':
-      return (
-        <div className={`${box} bg-amber-950/90 border border-amber-700/60 text-amber-200 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <path d="M14.6 4h2.5L22 20h-2.5l-1.1-3.7h-4.7L12.6 20h-2.4L14.6 4Zm.2 10.1h3l-1.5-5.2-1.5 5.2ZM7.4 4h2.5l4.9 16h-2.5L7.4 4ZM2 20l4.9-16h2.4L4.4 20H2Z" />
-          </svg>
-        </div>
-      );
-    case 'gemini':
-    case 'gemini-cli':
-      return (
-        <div className={`${box} bg-blue-950/90 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <path d="M12 2c.6 5.1 4.9 9.4 10 10-5.1.6-9.4 4.9-10 10-.6-5.1-4.9-9.4-10-10 5.1-.6 9.4-4.9 10-10Z" />
-          </svg>
-        </div>
-      );
-    case 'deepseek':
-      return (
-        <div className={`${box} bg-indigo-950/90 border border-indigo-500/40 text-indigo-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={iconDim}>
-            <path d="M3 13c2.5-4.5 7.5-7 13-6 2.2.4 4 1.6 5 3.2-1.6.6-3 .6-4.5.2 1 1.6 1.2 3.5.3 5.2-2.6 2.8-7.4 3.4-11.3 1.4C3.8 16.1 3 14.6 3 13Z" />
-            <circle cx="15.5" cy="10.5" r="1" fill="currentColor" />
-          </svg>
-        </div>
-      );
-    case 'groq':
-      return (
-        <div className={`${box} bg-sky-950/90 border border-sky-500/40 text-sky-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={iconDim}>
-            <path d="M6.5 16.5c-2.2 0-3.5-1.6-3.5-3.8 0-2.8 2.1-5.2 4.5-5.2 1.8 0 3.1 1.1 4.5 3.2 1.4-2.1 2.7-3.2 4.5-3.2 2.4 0 4.5 2.4 4.5 5.2 0 2.2-1.3 3.8-3.5 3.8-1.7 0-2.9-1-4.3-3l-1.2-1.8-1.2 1.8c-1.4 2-2.6 3-4.3 3Z" />
-          </svg>
-        </div>
-      );
-    case 'mistral':
-      return (
-        <div className={`${box} bg-orange-950/90 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <rect x="3" y="4" width="3.5" height="3.5" />
-            <rect x="17.5" y="4" width="3.5" height="3.5" />
-            <rect x="3" y="8.5" width="7" height="3.5" />
-            <rect x="14" y="8.5" width="7" height="3.5" />
-            <rect x="3" y="13" width="18" height="3.5" />
-            <rect x="3" y="17.5" width="3.5" height="3.5" />
-            <rect x="10.25" y="17.5" width="3.5" height="3.5" />
-            <rect x="17.5" y="17.5" width="3.5" height="3.5" />
-          </svg>
-        </div>
-      );
-    default:
-      return (
-        <div className={`${box} bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[10px] font-bold flex items-center justify-center shrink-0`}>
-          {(typeId || 'AI').slice(0, 3).toUpperCase()}
-        </div>
-      );
-  }
+  // Brand marks are sourced from the Simple Icons SVG catalogue (CC0); unsupported marks fall back to a neutral wordmark tile.
+  const brand = {
+    openai: ['openai', 'OpenAI'], 'openai-codex': ['openai', 'Codex'],
+    anthropic: ['anthropic', 'Anthropic'], 'claude-code': ['claudecode', 'Claude Code'],
+    gemini: ['googlegemini', 'Google Gemini'], 'gemini-cli': ['googlegemini', 'Gemini CLI'],
+    deepseek: ['deepseek', 'DeepSeek'], groq: ['groq', 'Groq'],
+    xai: ['x', 'xAI'], mistral: ['mistralai', 'Mistral AI'],
+    perplexity: ['perplexity', 'Perplexity'], openrouter: ['openrouter', 'OpenRouter'],
+    ollama: ['ollama', 'Ollama'], lmstudio: ['lmstudio', 'LM Studio'],
+    langgraph: ['langchain', 'LangGraph'], crewai: ['crewai', 'CrewAI']
+  }[typeId];
+  const dims = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
+  const icon = brand?.[0];
+  const label = brand?.[1] || String(typeId || 'AI').toUpperCase();
+  return <div className={`relative flex ${dims} shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 text-[10px] font-semibold text-slate-600`} title={label}>
+    {icon && <img src={`https://cdn.simpleicons.org/${icon}`} alt={`${label} logo`} loading="lazy" className="h-full w-full object-contain" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+    <span className="absolute inset-0 -z-0 flex items-center justify-center">{label.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase()}</span>
+  </div>;
 }
-
-// ============================================================================
-// 4. PROVIDER ADAPTER, MODEL ROUTER & SELECTIVE SHARED CONTEXT ENGINE
-// ============================================================================
-
-const ProviderAdapter = {
-  async testConnection(provider) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('Store this provider in the secure workspace vault before validating it.');
-    }
-    const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId: provider.workspaceId })
-    });
-    const data = await readProviderApiResponse(response);
-    return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
-  },
-
-  async discoverModels(provider) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('Store this provider in the secure workspace vault before discovering models.');
-    }
-    const response = await fetch(
-      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
-      { credentials: 'include' }
-    );
-    const data = await readProviderApiResponse(response);
-    return (data.models || []).map((model) => ({
-      id: model.id,
-      name: model.name || model.id,
-      tier: 'balanced',
-      capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-      contextWindow: model.contextWindow || 128000,
-      inputCostPer1M: null,
-      outputCostPer1M: null,
-      enabled: true
-    }));
-  },
-
-  async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('This provider must be saved in the secure workspace vault before it can execute.');
-    }
-    const response = await fetch(
-      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspaceId: provider.workspaceId,
-          modelId: model.id,
-          systemPrompt,
-          userPrompt,
-          jsonMode
-        })
-      }
-    );
-    const data = await readProviderApiResponse(response);
-    const inputTokens = typeof data.inputTokens === 'number'
-      ? data.inputTokens
-      : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-    const outputTokens = typeof data.outputTokens === 'number'
-      ? data.outputTokens
-      : Math.ceil((data.text || '').length / 4);
-    const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
-    return {
-      text: data.text,
-      latencyMs: data.latencyMs || 0,
-      inputTokens,
-      outputTokens,
-      tokensReported: Boolean(data.tokensReported),
-      estimatedCost
-    };
-  }
-};
-
-// Provider routing is isolated in a pure, tested policy module.
 
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
@@ -2023,166 +1890,85 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
   const handleCreateAgent = (event) => {
     event.preventDefault();
     if (!newName.trim()) return;
-    onAgentsChange([
-      ...agents,
-      {
-        id: `agent-${Date.now()}`,
-        name: newName.trim(),
-        role: newRole.trim() || 'specialist',
-        runtimeType: 'native',
-        description: 'Custom user-configured specialist agent.',
-        capabilities: ['reasoning', 'analysis', 'coding'],
-        preferredProviderId: 'auto',
-        preferredModelId: 'auto',
-        enabled: true,
-        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized K.E.Y. agent.`
-      }
-    ]);
-    setNewName('');
-    setNewPrompt('');
+    onAgentsChange([...agents, {
+      id: `agent-${Date.now()}`, name: newName.trim(), role: newRole.trim() || 'specialist',
+      runtimeType: 'native', description: 'Custom user-configured specialist agent.',
+      capabilities: ['reasoning', 'analysis', 'coding'], preferredProviderId: 'auto',
+      preferredModelId: 'auto', enabled: true,
+      systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized K.E.Y. agent.`
+    }]);
+    setNewName(''); setNewPrompt('');
     showToast('Added specialist agent to workforce.', 'success');
   };
-
   const beginEdit = (agent) => {
     setEditingAgentId(agent.id);
-    setEditDraft({
-      name: agent.name || '',
-      role: agent.role || 'specialist',
-      description: agent.description || '',
-      systemPrompt: agent.systemPrompt || '',
-      runtimeType: agent.runtimeType || 'native',
-      capabilitiesText: (agent.capabilities || []).join(', ')
-    });
+    setEditDraft({ name: agent.name || '', role: agent.role || 'specialist', description: agent.description || '', systemPrompt: agent.systemPrompt || '', runtimeType: agent.runtimeType || 'native', capabilitiesText: (agent.capabilities || []).join(', ') });
   };
-
   const updateDraft = (field, value) => setEditDraft((current) => ({ ...current, [field]: value }));
-
   const saveAgent = async (event) => {
     event.preventDefault();
     if (!editDraft?.name.trim() || !editDraft?.role.trim()) return;
     const capabilities = [...new Set(editDraft.capabilitiesText.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
-    const updatedAgent = {
-      name: editDraft.name.trim(),
-      role: editDraft.role.trim(),
-      description: editDraft.description.trim().slice(0, 500),
-      systemPrompt: editDraft.systemPrompt.slice(0, 12000),
-      runtimeType: ['native', 'tool', 'mcp'].includes(editDraft.runtimeType) ? editDraft.runtimeType : 'native',
-      capabilities
-    };
+    const updatedAgent = { name: editDraft.name.trim(), role: editDraft.role.trim(), description: editDraft.description.trim().slice(0, 500), systemPrompt: editDraft.systemPrompt.slice(0, 12000), runtimeType: ['native', 'tool', 'mcp'].includes(editDraft.runtimeType) ? editDraft.runtimeType : 'native', capabilities };
     const saved = await onAgentsChange(agents.map((agent) => agent.id === editingAgentId ? { ...agent, ...updatedAgent } : agent));
     if (saved === false) return;
-    setEditingAgentId(null);
-    setEditDraft(null);
+    setEditingAgentId(null); setEditDraft(null);
   };
 
+  const runtimeLabel = (agent) => agent.runtimeType === 'mcp' ? 'MCP tool' : agent.runtimeType === 'tool' ? 'Tool agent' : 'Native agent';
+  const enabledCount = agents.filter((agent) => agent.enabled).length;
+  const boundCount = agents.filter((agent) => agent.preferredProviderId && agent.preferredProviderId !== 'auto').length;
+
   return (
-    <div className="workspace-management space-y-5 min-w-0">
-      <SectionHeader
-        title="AI Workforce & Specialist Agents"
-        subtitle="Manage specialist instructions, capabilities, availability and model routing for your workforce."
-      />
+    <section className="key-agents space-y-5 min-w-0">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div><div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / workforce</div><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">AI agents</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Shape your specialist team, define responsibilities and choose which connected models each agent can use.</p></div>
+        <a href="#agent-create" className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"><Plus className="h-4 w-4" /> Create agent</a>
+      </header>
 
-      {agents.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-          <Bot className="mx-auto h-6 w-6 text-slate-400" />
-          <h3 className="mt-2 text-sm font-semibold text-slate-900">No specialist agents yet</h3>
-          <p className="mt-1 text-xs text-slate-500">Create a specialist below to start configuring your workforce.</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {agents.map((agent) => (
-            <div key={agent.id} className={`workspace-management__card rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${agent.enabled ? '' : 'opacity-70'}`}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-xs font-semibold text-slate-900">{agent.name}</h3>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">{agent.role}</span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">{agent.description || 'No description added.'}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button type="button" onClick={() => beginEdit(agent)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50" aria-label={`Edit ${agent.name}`}>Edit</button>
-                  <button type="button" onClick={() => onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, enabled: !item.enabled } : item))} aria-pressed={agent.enabled} className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                    {agent.enabled ? 'Active' : 'Disabled'}
-                  </button>
-                </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Specialist agents</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{agents.length}</div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available to orchestrator</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{enabledCount}</div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Pinned model bindings</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{boundCount}</div></div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-slate-950">Your workforce</h2><p className="mt-0.5 text-xs text-slate-500">Each agent has its own role, capabilities and model preference.</p></div><span className="text-[11px] font-medium text-slate-500">{agents.length} configured</span></div>
+        {agents.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center"><Bot className="mx-auto h-7 w-7 text-slate-400" /><h3 className="mt-3 text-sm font-semibold text-slate-900">Your workforce is ready to take shape</h3><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">Create your first specialist and define what it should handle.</p><a href="#agent-create" className="mt-4 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create first agent</a></div> :
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            {agents.map((agent) => <article key={agent.id} className={`rounded-2xl border bg-white p-4 shadow-sm transition ${agent.enabled ? 'border-slate-200' : 'border-slate-200 opacity-70'}`}>
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700"><Bot className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-slate-950">{agent.name}</h3><span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{agent.role}</span></div><p className="mt-1 text-xs leading-5 text-slate-500">{agent.description || 'No description added.'}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-md border border-slate-200 px-2 py-1 text-[10px] text-slate-500">{runtimeLabel(agent)}</span>{(agent.capabilities || []).slice(0,5).map((capability) => <span key={capability} className="rounded-md bg-slate-50 px-2 py-1 text-[10px] text-slate-600">{capability}</span>)}</div></div>
+                <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{agent.enabled ? 'Available' : 'Paused'}</span>
               </div>
-
-              {(agent.capabilities || []).length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {agent.capabilities.slice(0, 8).map((capability) => <span key={capability} className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">{capability}</span>)}
-                </div>
-              )}
-
-              {editingAgentId === agent.id && editDraft && (
-                <form onSubmit={saveAgent} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <div className="text-[11px] font-semibold text-slate-800">Edit specialist configuration</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <label className="space-y-1 text-[10px] font-medium text-slate-600">Agent name
-                      <input value={editDraft.name} onChange={(event) => updateDraft('name', event.target.value)} maxLength={120} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
-                    </label>
-                    <label className="space-y-1 text-[10px] font-medium text-slate-600">Role
-                      <input value={editDraft.role} onChange={(event) => updateDraft('role', event.target.value)} maxLength={64} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
-                    </label>
-                  </div>
-                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Description
-                    <input value={editDraft.description} onChange={(event) => updateDraft('description', event.target.value)} maxLength={500} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
-                  </label>
-                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Capabilities (comma-separated)
-                    <input value={editDraft.capabilitiesText} onChange={(event) => updateDraft('capabilitiesText', event.target.value)} placeholder="reasoning, coding, verification" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
-                  </label>
-                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Runtime
-                    <select value={editDraft.runtimeType} onChange={(event) => updateDraft('runtimeType', event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800">
-                      <option value="native">Native agent</option><option value="tool">Tool agent</option><option value="mcp">MCP agent</option>
-                    </select>
-                  </label>
-                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">System instructions
-                    <textarea value={editDraft.systemPrompt} onChange={(event) => updateDraft('systemPrompt', event.target.value)} maxLength={12000} rows={4} className="w-full resize-y rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800" />
-                  </label>
-                  <div className="flex justify-end gap-2">
-                    <button type="button" onClick={() => { setEditingAgentId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
-                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
-                  </div>
-                </form>
-              )}
-
-              <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <label className="text-slate-500" htmlFor={`agent-model-${agent.id}`}>Model binding</label>
-                <select id={`agent-model-${agent.id}`} aria-label={`Model binding for ${agent.name}`} value={agent.preferredModelId === 'auto' ? 'auto' : `${agent.preferredProviderId}::${agent.preferredModelId}`} onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === 'auto') onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, preferredProviderId: 'auto', preferredModelId: 'auto' } : item));
-                  else {
-                    const [providerId, modelId] = value.split('::');
-                    onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, preferredProviderId: providerId, preferredModelId: modelId } : item));
-                  }
-                }} className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono text-slate-700">
-                  <option value="auto">Auto Router</option>
-                  {providers.filter((provider) => provider.enabled).flatMap((provider) => (provider.models || []).filter((model) => model.enabled !== false).map((model) => <option key={`${provider.id}::${model.id}`} value={`${provider.id}::${model.id}`}>{provider.name}: {model.id}</option>))}
-                </select>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <label className="min-w-0 flex-1 text-[10px] font-medium text-slate-500">Preferred model<select aria-label={`Model binding for ${agent.name}`} value={agent.preferredModelId === 'auto' ? 'auto' : `${agent.preferredProviderId}::${agent.preferredModelId}`} onChange={(event) => {const value=event.target.value;if(value==='auto') onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,preferredProviderId:'auto',preferredModelId:'auto'}:item));else{const [providerId,modelId]=value.split('::');onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,preferredProviderId:providerId,preferredModelId:modelId}:item));}}} className="mt-1 block w-full max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono text-slate-700"><option value="auto">Automatic routing</option>{providers.filter((provider)=>provider.enabled).flatMap((provider)=>(provider.models||[]).filter((model)=>model.enabled!==false).map((model)=><option key={`${provider.id}::${model.id}`} value={`${provider.id}::${model.id}`}>{provider.name}: {model.id}</option>))}</select></label>
+                <div className="flex shrink-0 items-center gap-1.5"><button type="button" onClick={()=>beginEdit(agent)} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Configure</button><button type="button" onClick={()=>onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,enabled:!item.enabled}:item))} aria-pressed={agent.enabled} className={`rounded-lg px-3 py-2 text-[11px] font-semibold ${agent.enabled?'bg-slate-100 text-slate-700 hover:bg-slate-200':'bg-emerald-700 text-white hover:bg-emerald-800'}`}>{agent.enabled?'Pause':'Enable'}</button></div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+              {editingAgentId === agent.id && editDraft && <form onSubmit={saveAgent} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs font-semibold text-slate-800">Agent configuration</div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="text-[10px] font-medium text-slate-600">Name<input value={editDraft.name} onChange={(event)=>updateDraft('name',event.target.value)} maxLength={120} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-medium text-slate-600">Role<input value={editDraft.role} onChange={(event)=>updateDraft('role',event.target.value)} maxLength={64} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label></div>
+                <label className="block text-[10px] font-medium text-slate-600">Description<input value={editDraft.description} onChange={(event)=>updateDraft('description',event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label>
+                <label className="block text-[10px] font-medium text-slate-600">Capabilities (comma-separated)<input value={editDraft.capabilitiesText} onChange={(event)=>updateDraft('capabilitiesText',event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label>
+                <label className="block text-[10px] font-medium text-slate-600">Runtime<select value={editDraft.runtimeType} onChange={(event)=>updateDraft('runtimeType',event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"><option value="native">Native agent</option><option value="tool">Tool agent</option><option value="mcp">MCP agent</option></select></label>
+                <label className="block text-[10px] font-medium text-slate-600">System instructions<textarea value={editDraft.systemPrompt} onChange={(event)=>updateDraft('systemPrompt',event.target.value)} maxLength={12000} rows={4} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed" /></label>
+                <div className="flex justify-end gap-2"><button type="button" onClick={()=>{setEditingAgentId(null);setEditDraft(null);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600">Cancel</button><button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white">Save changes</button></div>
+              </form>}
+            </article>)}
+          </div>}
+      </div>
 
-      <form onSubmit={handleCreateAgent} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
-        <div className="font-semibold text-slate-900">Register custom specialist agent</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label className="space-y-1 text-[10px] font-medium text-slate-600">Agent name
-            <input type="text" required value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={120} placeholder="e.g. Security Auditor" className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-slate-400 focus:outline-none" />
-          </label>
-          <label className="space-y-1 text-[10px] font-medium text-slate-600">Role tag
-            <input type="text" value={newRole} onChange={(event) => setNewRole(event.target.value)} maxLength={64} placeholder="e.g. security, docs" className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono focus:border-slate-400 focus:outline-none" />
-          </label>
-        </div>
-        <label className="block space-y-1 text-[10px] font-medium text-slate-600">System instructions
-          <textarea rows={3} maxLength={12000} value={newPrompt} onChange={(event) => setNewPrompt(event.target.value)} placeholder="Define the agent's responsibilities, boundaries and expected output..." className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-slate-400 focus:outline-none" />
-        </label>
-        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">Add agent</button>
+      <form id="agent-create" onSubmit={handleCreateAgent} className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><Plus className="h-5 w-5" /></div><div><h2 className="text-sm font-semibold text-slate-950">Create a specialist agent</h2><p className="mt-1 text-xs leading-5 text-slate-500">Give your agent a clear responsibility and instructions. You can bind it to a connected model afterward.</p></div></div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="text-[11px] font-medium text-slate-600">Agent name<input type="text" required value={newName} onChange={(event)=>setNewName(event.target.value)} maxLength={120} placeholder="e.g. Security reviewer" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400" /></label><label className="text-[11px] font-medium text-slate-600">Role<input type="text" value={newRole} onChange={(event)=>setNewRole(event.target.value)} maxLength={64} placeholder="e.g. security, research, coding" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400" /></label></div>
+        <label className="mt-3 block text-[11px] font-medium text-slate-600">System instructions<textarea rows={4} maxLength={12000} value={newPrompt} onChange={(event)=>setNewPrompt(event.target.value)} placeholder="Describe responsibilities, boundaries, preferred methods and expected output…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm leading-6 text-slate-900 outline-none focus:border-slate-400" /></label>
+        <div className="mt-3 flex justify-end"><button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700"><Plus className="h-3.5 w-3.5" /> Add to workforce</button></div>
       </form>
-    </div>
+    </section>
   );
 }
+
 
 function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpdateMemory, onDeleteMemory }) {
   const [title, setTitle] = useState('');
@@ -4085,359 +3871,82 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   };
 
   const filterTabs = [
-    { id: 'all', label: 'All' },
-    { id: 'connected', label: 'Active' },
-    { id: 'model_provider', label: 'Cloud APIs' },
-    { id: 'local_model', label: 'Local' },
-    { id: 'coding_agent', label: 'CLI Agents' }
+    { id: 'all', label: 'All integrations' },
+    { id: 'connected', label: 'Connected' },
+    { id: 'model_provider', label: 'Model APIs' },
+    { id: 'local_model', label: 'Local runtimes' },
+    { id: 'coding_agent', label: 'Coding agents' },
+    { id: 'agent_platform', label: 'Agent platforms' }
   ];
+  const connectedCount = providers.filter((provider) => provider.enabled && ['connected', 'tested'].includes(provider.status)).length;
+  const modelCount = providers.reduce((total, provider) => total + (provider.models || []).filter((model) => model.enabled !== false).length, 0);
 
   return (
-    <div className="space-y-4 min-w-0">
-      <SectionHeader
-        title="Providers & Model Routing Pool"
-        subtitle="Store BYOK credentials in the encrypted workspace vault. Provider validation and execution are being connected."
-        action={
-          <button
-            type="button"
-            onClick={onOpenVault}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
-          >
-            <Key className="w-3.5 h-3.5 text-blue-400" />
-            <span>BYOK Vault</span>
-          </button>
-        }
-      />
+    <section className="key-integrations space-y-5 min-w-0">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / integrations</div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Your credentials stay in your encrypted K.E.Y. workspace vault.</p>
+        </div>
+        <button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Open secure vault</button>
+      </header>
 
-      <div className="rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-slate-800/90 p-3 sm:p-4 text-slate-100 shadow-xl">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
-          <div className="lg:col-span-4 rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-3 min-w-0">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter providers & runtimes..."
-                className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-              />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Connected integrations</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{connectedCount}</span><span className="text-xs text-slate-500">of {catalogList.length} available</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available models</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{modelCount}</span><span className="text-xs text-slate-500">enabled across connections</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Encrypted workspace vault</div><p className="mt-1 text-xs text-slate-500">Keys are never returned to the browser.</p></div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)]">
+          <aside className="min-w-0 border-b border-slate-200 bg-slate-50/70 lg:border-b-0 lg:border-r">
+            <div className="border-b border-slate-200 p-4">
+              <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search integrations" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /></div>
+              <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:flex-wrap">{filterTabs.map((tab) => <button key={tab.id} type="button" onClick={() => setCategoryFilter(tab.id)} className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${categoryFilter === tab.id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}>{tab.label}</button>)}</div>
             </div>
-
-            <div className="flex flex-wrap gap-1">
-              {filterTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                    categoryFilter === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5">
+            <div className="max-h-[620px] space-y-1 overflow-y-auto p-2">
               {filteredCatalog.map((tpl) => {
-                const conn = providers.find((p) => p.typeId === tpl.id);
-                const isSelected = tpl.id === selectedTemplate.id;
-                const isHealthy = conn && conn.enabled && (conn.status === 'connected' || conn.status === 'tested');
-                const enabledModelsCount = conn
-                  ? (conn.models || []).filter((m) => m.enabled !== false).length
-                  : tpl.models.length;
-
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => setSelectedTypeId(tpl.id)}
-                    className={`w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2.5 ${
-                      isSelected
-                        ? 'bg-blue-600/15 border-blue-500/50 text-white'
-                        : isHealthy
-                          ? 'bg-slate-900/60 border-transparent hover:bg-slate-800/70 text-slate-200'
-                          : 'bg-slate-950/40 border-transparent hover:bg-slate-800/50 text-slate-400 opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ProviderBrandLogo typeId={tpl.id} size="sm" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{tpl.name}</div>
-                        <div className="font-mono text-[10px] text-slate-400 truncate">
-                          {enabledModelsCount} model{enabledModelsCount === 1 ? '' : 's'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      {isHealthy ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          Live
-                        </span>
-                      ) : conn ? (
-                        <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px]">
-                          Paused
-                        </span>
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                      )}
-                    </div>
-                  </button>
-                );
+                const conn = providers.find((provider) => provider.typeId === tpl.id);
+                const selected = tpl.id === selectedTemplate.id;
+                const healthy = conn && conn.enabled && ['connected', 'tested'].includes(conn.status);
+                const count = conn ? (conn.models || []).filter((model) => model.enabled !== false).length : tpl.models.length;
+                return <button key={tpl.id} type="button" onClick={() => setSelectedTypeId(tpl.id)} aria-current={selected ? 'true' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selected ? 'border-slate-300 bg-white shadow-sm ring-1 ring-slate-200' : 'border-transparent hover:border-slate-200 hover:bg-white'}`}>
+                  <ProviderBrandLogo typeId={tpl.id} size="md" />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{tpl.name}</span><span className="mt-0.5 block text-[11px] text-slate-500">{count} model{count === 1 ? '' : 's'} · {tpl.type === 'agent_runtime' ? 'Agent runtime' : tpl.type === 'local' ? 'Local runtime' : 'Cloud provider'}</span></span>
+                  {healthy ? <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Connected</span> : conn ? <span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Paused</span> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
+                </button>;
               })}
+              {filteredCatalog.length === 0 && <div className="px-3 py-8 text-center text-xs text-slate-500">No integrations match this search.</div>}
             </div>
-          </div>
+          </aside>
 
-          <div className="lg:col-span-8 space-y-4 min-w-0">
-            <form
-              onSubmit={handleSaveAndVerify}
-              className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4"
-            >
+          <main className="min-w-0 p-4 sm:p-6">
+            <form onSubmit={handleSaveAndVerify} className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <ProviderBrandLogo typeId={selectedTemplate.id} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-sm font-semibold text-white">{selectedTemplate.name}</h2>
-                      <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
-                        {selectedTemplate.protocol}
-                      </span>
-                      {connectedProvider?.lastLatencyMs != null && (
-                        <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 tabular-nums">
-                          {connectedProvider.lastLatencyMs} ms
-                        </span>                      )}
-                    </div>
-                    <p className="text-xs text-slate-400 mt-1">{selectedTemplate.description}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={selectedTemplate.docsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition"
-                  >
-                    <span>Docs</span>
-                    <ArrowUpRight className="w-3 h-3" />
-                  </a>
-                  {connectedProvider && (
-                    <button
-                      type="button"
-                      onClick={handleToggleProvider}
-                      disabled={connectedProvider.status === 'needs_reconnect'}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-70 ${
-                        connectedProvider.enabled
-                          ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
-                          : 'bg-slate-800 text-slate-400 border-slate-700'
-                      }`}
-                    >
-                      {connectedProvider.status === 'needs_reconnect' ? 'Needs validation' : connectedProvider.enabled ? 'Active' : 'Disabled'}
-                    </button>
-                  )}
-                </div>
+                <div className="flex min-w-0 items-center gap-3"><ProviderBrandLogo typeId={selectedTemplate.id} size="lg" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold tracking-tight text-slate-950">{selectedTemplate.name}</h2><span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-600">{selectedTemplate.protocol}</span></div><p className="mt-1 max-w-xl text-xs leading-5 text-slate-500">{selectedTemplate.description}</p></div></div>
+                <a href={selectedTemplate.docsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50">Official docs <ArrowUpRight className="h-3.5 w-3.5" /></a>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-300 mb-1.5">
-                    BYOK API Key (Required)
-                  </label>
-                  <input
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder={
-                      connectedProvider?.maskedKey
-                        ? `Stored: ${connectedProvider.maskedKey}`
-                        : 'Paste provider API key'
-                    }
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                  />
-                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-                    Your key is sent to KEY's backend and encrypted before storage. It is never returned to the browser. Prompts are sent to this provider only when you run a task.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-300 mb-1.5">Provider Endpoint (managed)</label>
-                  <input
-                    type="url"
-                    required
-                    value={baseUrlInput}
-                    readOnly
-                    onChange={(e) => setBaseUrlInput(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-
-                {selectedTemplate.id === 'openai' && (
-                  <div className="sm:col-span-2">
-                    <label className="block font-medium text-slate-300 mb-1.5">Organization ID (Optional)</label>
-                    <input
-                      type="text"
-                      value={orgIdInput}
-                      onChange={(e) => setOrgIdInput(e.target.value)}
-                      placeholder="org-..."
-                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-                <div>
-                  {connectedProvider && (
-                    <button
-                      type="button"
-                      onClick={handleDisconnect}
-                      className="px-3 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/60 font-medium transition"
-                    >
-                      Disconnect & Wipe Key
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {selectedTemplate.supportsDiscovery && (
-                    <button
-                      type="button"
-                      disabled={discovering}
-                      onClick={handleDiscoverModels}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition"
-                    >
-                      {discovering ? 'Discovering...' : 'Discover Live Models'}
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={testing}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition disabled:opacity-50"
-                  >
-                    {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                    <span>{testing ? 'Saving securely...' : 'Save to Workspace Vault'}</span>
-                  </button>
-                </div>
+              {connectedProvider && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3"><div className="flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="font-semibold text-emerald-900">{connectedProvider.status === 'needs_reconnect' ? 'Reconnect required' : connectedProvider.enabled ? 'Connection enabled' : 'Connection paused'}</span>{connectedProvider.lastLatencyMs != null && <span className="text-emerald-800/70">{connectedProvider.lastLatencyMs} ms last check</span>}</div><div className="flex items-center gap-2"><button type="button" onClick={handleToggleProvider} disabled={connectedProvider.status === 'needs_reconnect'} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800 disabled:opacity-50">{connectedProvider.enabled ? 'Pause connection' : 'Enable connection'}</button><button type="button" onClick={handleDisconnect} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100">Disconnect</button></div></div>}
+              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2"><div className="text-xs font-semibold text-slate-900">Connection credentials</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Use your own provider account and credentials. K.E.Y. does not pool or share provider quotas.</p></div>
+                <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Stored securely · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend and encrypted before storage. The saved secret is never exposed to the browser.</span></label>
+                <label className="block min-w-0 text-xs font-medium text-slate-700">Provider endpoint<input type="url" required readOnly value={baseUrlInput} onChange={(event) => setBaseUrlInput(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-[11px] text-slate-600 outline-none" /></label>
+                {selectedTemplate.id === 'openai' && <label className="block min-w-0 text-xs font-medium text-slate-700">Organization ID <span className="font-normal text-slate-400">(optional)</span><input type="text" value={orgIdInput} onChange={(event) => setOrgIdInput(event.target.value)} placeholder="org-..." className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400" /></label>}
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider ? 'Update secure connection' : 'Connect provider'}</button></div></div>
               </div>
             </form>
-
-            <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-semibold text-white">
-                    Model Routing Pool ({activeModelsList.length})
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Context windows, token rates, and routing switches per model ID.
-                  </p>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 font-medium">
-                    <tr>
-                      <th className="px-4 py-2.5">Model ID</th>
-                      <th className="px-3 py-2.5">Tier</th>
-                      <th className="px-3 py-2.5">Context</th>
-                      <th className="px-3 py-2.5">Price / 1M (In / Out)</th>
-                      <th className="px-4 py-2.5 text-right">Routing</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80 tabular-nums">
-                    {activeModelsList.map((m) => {
-                      const isModelEnabled = m.enabled !== false;
-                      return (
-                        <tr
-                          key={m.id}
-                          className={`transition ${isModelEnabled ? 'hover:bg-slate-800/40' : 'opacity-45'}`}
-                        >
-                          <td className="px-4 py-2.5">
-                            <div className="font-mono font-semibold text-slate-100">{m.id}</div>
-                            <div className="text-[10.5px] text-slate-400">{m.name}</div>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span
-                              className={`px-2 py-0.5 rounded-md font-mono text-[10px] uppercase ${
-                                m.tier === 'frontier'
-                                  ? 'bg-blue-500/20 text-blue-300'
-                                  : m.tier === 'fast'
-                                    ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-slate-800 text-slate-300'
-                              }`}
-                            >
-                              {m.tier}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-300">
-                            {m.contextWindow
-                              ? m.contextWindow >= 1000000
-                                ? `${(m.contextWindow / 1048576).toFixed(0)}M`
-                                : `${Math.round(m.contextWindow / 1024)}k`
-                              : '—'}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-300">
-                            {m.inputCostPer1M != null && m.outputCostPer1M != null
-                              ? `$${m.inputCostPer1M.toFixed(2)} / $${m.outputCostPer1M.toFixed(2)}`
-                              : 'Local / Custom'}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleModel(m.id)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                                isModelEnabled
-                                  ? 'bg-blue-600 text-white hover:bg-blue-500'
-                                  : 'bg-slate-800 text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              {isModelEnabled ? 'Enabled' : 'Disabled'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <form
-                onSubmit={handleAddCustomModel}
-                className="p-3 bg-slate-950/60 border-t border-slate-800 flex flex-wrap items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={customModelId}
-                  onChange={(e) => setCustomModelId(e.target.value)}
-                  placeholder="Register custom model ID (e.g. claude-sonnet-4-20250514, gpt-4.1)..."
-                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                />
-                <select
-                  value={customModelTier}
-                  onChange={(e) => setCustomModelTier(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 text-xs"
-                >
-                  <option value="fast">Fast Tier</option>
-                  <option value="balanced">Balanced Tier</option>
-                  <option value="frontier">Frontier Tier</option>
-                </select>
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
-                >
-                  Add Model
-                </button>
-              </form>
-            </div>
-          </div>
+            <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model routing</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} catalogue / discovered models · enable only the models you want K.E.Y. to route to.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} enabled</span></div>
+              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">{model.inputCostPer1M != null && model.outputCostPer1M != null ? `$${model.inputCostPer1M.toFixed(2)} / $${model.outputCostPer1M.toFixed(2)}` : 'Provider pricing'}</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
+              <form onSubmit={handleAddCustomModel} className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3"><input type="text" value={customModelId} onChange={(event) => setCustomModelId(event.target.value)} placeholder="Add a custom model ID…" className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-slate-400" /><select value={customModelTier} onChange={(event) => setCustomModelTier(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="frontier">Frontier</option></select><button type="submit" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100">Add model</button></form>
+            </section>
+          </main>
         </div>
       </div>
-    </div>
+    </section>
   );
+
 }
 
 // ============================================================================
