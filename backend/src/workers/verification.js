@@ -55,8 +55,10 @@ function evaluateIndependentReview(tasks) {
   const separateModel=Boolean(reviewerModel&&synthesisModel&&reviewerModel!==synthesisModel);
   const independent=separateProvider||separateModel;
   let status;
-  if(parsed.verdict==='fail'||!parsed.allChecksPassed)status='failed';
-  else if(parsed.verdict==='needs_review')status='needs_review';
+  const hasFailedCheck=parsed.checks.some((check)=>check.status==='fail');
+  const hasUncertainCheck=parsed.checks.some((check)=>check.status==='uncertain');
+  if(parsed.verdict==='fail'||hasFailedCheck)status='failed';
+  else if(parsed.verdict==='needs_review'||hasUncertainCheck)status='needs_review';
   else status=independent?'passed':'limited_independence';
   return{
     verified:status==='passed',
