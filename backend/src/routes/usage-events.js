@@ -63,7 +63,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         routeIndex:row.route_index,providerConnectionId:row.provider_connection_id,
         provider:row.provider,modelId:row.model_id,outcome:row.outcome,usageStatus:row.usage_status,
         pricingStatus:row.pricing_status,pricingCurrency:row.pricing_currency,
-        estimatedCost:row.estimated_cost===null?null:Number(row.estimated_cost),pricingRateId:row.pricing_rate_id,pricedAt:row.priced_at,
+        estimatedCost:row.estimated_cost==null?null:Number(row.estimated_cost),pricingRateId:row.pricing_rate_id,pricedAt:row.priced_at,
         inputTokens:row.input_tokens===null?null:Number(row.input_tokens),
         outputTokens:row.output_tokens===null?null:Number(row.output_tokens),
         cachedInputTokens:row.cached_input_tokens===null?null:Number(row.cached_input_tokens),
