@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -127,6 +127,44 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(verifiedStage.result.verification.semanticVerification,'not_performed');
     assert.equal(verifiedStage.result.verification.checks.every(check=>check.passed),true);
 
+    // An unavailable independent reviewer must not turn a completed deliverable into a failed run.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[reviewUnavailableRunId,workspaceId,userId,'Preserve the deliverable when review is unavailable',{concurrency:1}]);
+    await admin.query(
+      "INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,result,input,max_attempts) VALUES ($1,$2,$3,'final_synthesis','Final synthesis','completed',$4,$5,2),($6,$2,$3,'final_verification','Independent model review','ready',NULL,$7,2)",
+      [reviewSynthesisId,workspaceId,reviewUnavailableRunId,{text:'The requested deliverable is complete.'},{modelId:'model-a',providerType:'openai'},reviewTaskId,{modelId:'model-b',providerType:'gemini'}]
+    );
+    await admin.query('INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',[workspaceId,reviewUnavailableRunId,reviewTaskId,reviewSynthesisId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,reviewUnavailableRunId,userId]);
+    const reviewFailureWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{
+        const error=new Error('Temporary reviewer provider outage.');
+        error.code='PROVIDER_UPSTREAM_ERROR';
+        throw error;
+      },
+      verifyRun:createRunVerifier({databaseContext:database})
+    });
+    const reviewCandidate={userId,workspaceId,runId:reviewUnavailableRunId};
+    assert.equal(await reviewFailureWorker.processCandidate(reviewCandidate),true);
+    const firstReviewAttempt=await admin.query('SELECT status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewTaskId]);
+    assert.equal(firstReviewAttempt.rows[0].status,'ready');
+    assert.equal(firstReviewAttempt.rows[0].attempt_count,1);
+    await admin.query("UPDATE run_tasks SET next_attempt_at=now()-interval '1 second' WHERE workspace_id=$1 AND id=$2",[workspaceId,reviewTaskId]);
+    assert.equal(await reviewFailureWorker.processCandidate(reviewCandidate),true);
+    const unavailableReview=await admin.query('SELECT status,result FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewTaskId]);
+    assert.equal(unavailableReview.rows[0].status,'completed');
+    assert.equal(unavailableReview.rows[0].result.verificationError.code,'PROVIDER_UPSTREAM_ERROR');
+    const preservedRun=await admin.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewUnavailableRunId]);
+    assert.equal(preservedRun.rows[0].status,'verifying');
+    assert.equal(await reviewFailureWorker.processCandidate(reviewCandidate),true);
+    const finalizedReview=await admin.query('SELECT status,result FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewUnavailableRunId]);
+    assert.equal(finalizedReview.rows[0].status,'completed');
+    assert.equal(finalizedReview.rows[0].result.verified,false);
+    assert.equal(finalizedReview.rows[0].result.verificationStatus,'model_review_unavailable');
+    assert.equal(finalizedReview.rows[0].result.tasks.find((row)=>row.task_key==='final_synthesis').result.text,'The requested deliverable is complete.');
+
     // A stale attempt must not overwrite a result after another worker has taken ownership.
     const fencedTaskId=randomUUID(),replacementToken=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
@@ -200,7 +238,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
