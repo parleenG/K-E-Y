@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
+import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import {
   Command,
   Folder,
@@ -5219,7 +5220,7 @@ function KEYOSApp() {
           return {
             id: build.id,
             workspaceId,
-            projectId: activeProjectId,
+            projectId: build.projectId || activeProjectId,
             title: build.title,
             objective: build.objective,
             htmlDoc: current?.htmlDoc || '',
@@ -5305,7 +5306,7 @@ function KEYOSApp() {
         backendRunId: summary.id,
         workspaceId,
         sessionId: existing?.sessionId || null,
-        projectId: existing?.projectId || null,
+        projectId: summary.projectId || existing?.projectId || null,
         objective: summary.objective,
         status: summary.status,
         tasks,
@@ -5853,11 +5854,6 @@ Return ONLY valid JSON matching this schema:
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
 
-      const memoryContext = projectMemories.slice(0, 8).map((memory) => ({
-        category: memory.category,
-        title: String(memory.title || '').slice(0, 160),
-        summary: String(memory.summary || '').slice(0, 1400)
-      }));
       const attachmentContext = (attachments || []).slice(0, 5).map((attachment) => ({
         name: String(attachment.name || 'Attachment').slice(0, 160),
         content: String(attachment.content || '').slice(0, 3000)
@@ -5867,8 +5863,25 @@ Return ONLY valid JSON matching this schema:
         description: String(activeProject.description || '').slice(0, 3000)
       } : null;
 
+      const synthesisMemoryPackage = selectRelevantProjectMemories(projectMemories, {
+        objective,
+        taskTitle: 'Final synthesis',
+        taskInstructions: 'Combine the verified specialist outputs into the final deliverable.',
+        projectDescription: activeProject?.description,
+        maxItems: 4,
+        maxChars: 4200
+      });
       const backendTasks = routedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
+        const memoryPackage = selectRelevantProjectMemories(projectMemories, {
+          objective,
+          taskTitle: task.title,
+          taskInstructions: task.description,
+          projectDescription: activeProject?.description,
+          maxItems: 4,
+          maxChars: 4200
+        });
+        const memoryContext = memoryPackage.items;
         return {
           key: task.id,
           title: String(task.title || 'Untitled task').slice(0, 200),
@@ -5887,6 +5900,14 @@ Return ONLY valid JSON matching this schema:
             agentRole: 'responder',
             agentName: String(directAgent?.name || 'Responder').slice(0, 120),
             agentInstructions: String(directAgent?.systemPrompt || '').slice(0, 8000),
+            project: projectContext,
+            memories: memoryContext,
+            memoryContextMeta: {
+              strategy: memoryPackage.selectionStrategy,
+              selectedCount: memoryPackage.selectedCount,
+              estimatedTokens: memoryPackage.estimatedTokens,
+              characterCount: memoryPackage.characterCount
+            },
             attachments: attachmentContext
           } : {
             modelId: task.modelId,
@@ -5897,6 +5918,12 @@ Return ONLY valid JSON matching this schema:
             agentInstructions: String(agent?.systemPrompt || '').slice(0, 8000),
             project: projectContext,
             memories: memoryContext,
+            memoryContextMeta: {
+              strategy: memoryPackage.selectionStrategy,
+              selectedCount: memoryPackage.selectedCount,
+              estimatedTokens: memoryPackage.estimatedTokens,
+              characterCount: memoryPackage.characterCount
+            },
             attachments: attachmentContext
           }
         };
@@ -5918,6 +5945,14 @@ Return ONLY valid JSON matching this schema:
           agentRole: 'synthesizer',
           agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
           agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
+          project: projectContext,
+          memories: synthesisMemoryPackage.items,
+          memoryContextMeta: {
+            strategy: synthesisMemoryPackage.selectionStrategy,
+            selectedCount: synthesisMemoryPackage.selectedCount,
+            estimatedTokens: synthesisMemoryPackage.estimatedTokens,
+            characterCount: synthesisMemoryPackage.characterCount
+          },
           objective,
           buildRequested,
           outputFormat: 'markdown'
@@ -5933,7 +5968,7 @@ Return ONLY valid JSON matching this schema:
         },
         body: JSON.stringify({
           workspaceId,
-          projectId: null,
+          projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
           objective,
           idempotencyKey: `key-${runId}`,
           concurrency: maxConcurrency,
@@ -6161,6 +6196,7 @@ Return ONLY valid JSON matching this schema:
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 workspaceId,
+                projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
                 title: extractedBuild.title,
                 objective,
                 sourceRunId: backendRunId,
@@ -6174,7 +6210,7 @@ Return ONLY valid JSON matching this schema:
               ...extractedBuild,
               sourceFiles: saved.version.sourceFiles || extractedBuild.sourceFiles || [],
               id: saved.build.id,
-              projectId: activeProjectId,
+              projectId: saved.build.projectId || activeProjectId,
               currentVersion: saved.build.currentVersion,
               updatedAt: saved.build.updatedAt,
               versions: [saved.version]
