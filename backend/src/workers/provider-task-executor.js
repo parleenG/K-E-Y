@@ -196,10 +196,11 @@ export function createProviderTaskExecutor({
           latencyMs:Date.now()-startedAt,fallbackUsed:route.providerConnectionId!==task.providerConnectionId};
       } catch(error) {
         if(usageLedger&&usageEventId&&!eventFinalized) {
-          const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError'||!Number.isInteger(responseStatus)||responseStatus>=500;
+          const unknownOutcome=!Number.isInteger(responseStatus)||responseStatus>=500;
+          const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';
           try {
             await usageLedger.finishAttempt({
-              userId,workspaceId,eventId:usageEventId,outcome:timedOut?'unknown':'failed',
+              userId,workspaceId,eventId:usageEventId,outcome:unknownOutcome?'unknown':'failed',
               usage:null,httpStatus:responseStatus,latencyMs:Date.now()-attemptStartedAt,
               errorCode:timedOut?'PROVIDER_TIMEOUT':error?.code||'PROVIDER_UPSTREAM_ERROR'
             });
