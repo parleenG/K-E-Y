@@ -101,7 +101,7 @@ export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now 
     return client.del(redisKey(scope));
   }
 
-  return Object.freeze({ put, get, inspect, renew, remove, ttlSeconds: sessionTtl });
+  return Object.freeze({ put, get, inspect, renew, remove, health: ready, ttlSeconds: sessionTtl });
 }
 
 let environmentBroker;
@@ -112,7 +112,7 @@ export function getEnvironmentCredentialBroker() {
   const url = process.env.KEY_CREDENTIAL_REDIS_URL;
   if (!url) {
     const unavailable = async () => { throw new CredentialBrokerConfigurationError('KEY_CREDENTIAL_REDIS_URL is required for shared ephemeral provider sessions.'); };
-    return Object.freeze({ put: unavailable, get: unavailable, inspect: unavailable, renew: unavailable, remove: unavailable, ttlSeconds: ttlSeconds() });
+    return Object.freeze({ put: unavailable, get: unavailable, inspect: unavailable, renew: unavailable, remove: unavailable, health: unavailable, ttlSeconds: ttlSeconds() });
   }
   const parsed = new URL(url);
   const production = process.env.NODE_ENV === 'production';
