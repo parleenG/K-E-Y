@@ -2067,7 +2067,8 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
       runtimeType: ['native', 'tool', 'mcp'].includes(editDraft.runtimeType) ? editDraft.runtimeType : 'native',
       capabilities
     };
-    await onAgentsChange(agents.map((agent) => agent.id === editingAgentId ? { ...agent, ...updatedAgent } : agent));
+    const saved = await onAgentsChange(agents.map((agent) => agent.id === editingAgentId ? { ...agent, ...updatedAgent } : agent));
+    if (saved === false) return;
     setEditingAgentId(null);
     setEditDraft(null);
   };
@@ -2204,7 +2205,8 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
   const saveEdit = async (event) => {
     event.preventDefault();
     if (!editDraft?.title.trim() || !editDraft?.summary.trim()) return;
-    await onUpdateMemory(editingMemoryId, { ...editDraft, title: editDraft.title.trim(), summary: editDraft.summary.trim() });
+    const saved = await onUpdateMemory(editingMemoryId, { ...editDraft, title: editDraft.title.trim(), summary: editDraft.summary.trim() });
+    if (saved === false) return;
     setEditingMemoryId(null);
     setEditDraft(null);
   };
@@ -2448,7 +2450,8 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
   const saveEdit = async (event) => {
     event.preventDefault();
     if (!editDraft?.name.trim()) return;
-    await onUpdateProject(editingProjectId, { name: editDraft.name.trim(), description: editDraft.description.trim() });
+    const saved = await onUpdateProject(editingProjectId, { name: editDraft.name.trim(), description: editDraft.description.trim() });
+    if (saved === false) return;
     setEditingProjectId(null);
     setEditDraft(null);
   };
@@ -7122,7 +7125,7 @@ Return ONLY valid JSON matching this schema:
                   onAgentsChange={async (nextAgents) => {
                     const previousAgents = agents;
                     setAgents(nextAgents);
-                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return;
+                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return true;
                     try {
                       const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]));
                       const persisted = [];
@@ -7162,9 +7165,11 @@ Return ONLY valid JSON matching this schema:
                       }
                       if (persisted.length === nextAgents.length) setAgents(persisted);
                       showToast('Specialist configuration saved to your workspace.', 'success');
+                      return true;
                     } catch (error) {
                       setAgents(previousAgents);
                       showToast(error.message || 'Could not save specialist configuration.', 'error');
+                      return false;
                     }
                   }}
                   providers={providers}
@@ -7221,8 +7226,10 @@ Return ONLY valid JSON matching this schema:
                       }
                       setMemories((previous) => previous.map((memory) => memory.id === id ? { ...memory, ...savedMemory } : memory));
                       showToast('Updated project context entry.', 'success');
+                      return true;
                     } catch (error) {
                       showToast(error.message || 'Could not update project memory.', 'error');
+                      return false;
                     }
                   }}
                   onDeleteMemory={async (id) => {
@@ -7324,8 +7331,10 @@ Return ONLY valid JSON matching this schema:
                       }
                       setProjects((previous) => previous.map((project) => project.id === id ? { ...project, ...savedProject } : project));
                       showToast('Project details updated.', 'success');
+                      return true;
                     } catch (error) {
                       showToast(error.message || 'Could not update project details.', 'error');
+                      return false;
                     }
                   }}
                 />
