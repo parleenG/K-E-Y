@@ -5950,6 +5950,36 @@ Return ONLY valid JSON matching this schema:
         };
       });
 
+      if (!directResponse) backendTasks.push({
+        key: 'final_synthesis',
+        title: 'Final synthesis',
+        instructions: [
+          'Synthesize the completed specialist outputs into one clear, accurate final deliverable for the original objective.',
+          'Preserve important implementation details and distinguish confirmed results from assumptions.',
+          buildRequested ? 'If the objective asks for a build, preserve the complete runnable HTML/CSS/JS artifact in a fenced code block.' : ''
+        ].filter(Boolean).join(' '),
+        providerConnectionId: synthRoute.provider.serverConnectionId,
+        modelId: synthRoute.model.id,
+        dependsOn: routedTasks.map((task) => task.id),
+        input: {
+          modelId: synthRoute.model.id,
+          agentRole: 'synthesizer',
+          agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
+          agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
+          project: projectContext,
+          memories: synthesisMemoryPackage.items,
+          memoryContextMeta: {
+            strategy: synthesisMemoryPackage.selectionStrategy,
+            selectedCount: synthesisMemoryPackage.selectedCount,
+            estimatedTokens: synthesisMemoryPackage.estimatedTokens,
+            characterCount: synthesisMemoryPackage.characterCount
+          },
+          objective,
+          buildRequested,
+          outputFormat: 'markdown'
+        }
+      });
+
       if (!directResponse && verificationRoute?.provider?.serverConnectionId) {
         backendTasks.push({
           key: 'final_verification',
@@ -5981,36 +6011,6 @@ Return ONLY valid JSON matching this schema:
           }
         });
       }
-
-      if (!directResponse) backendTasks.push({
-        key: 'final_synthesis',
-        title: 'Final synthesis',
-        instructions: [
-          'Synthesize the completed specialist outputs into one clear, accurate final deliverable for the original objective.',
-          'Preserve important implementation details and distinguish confirmed results from assumptions.',
-          buildRequested ? 'If the objective asks for a build, preserve the complete runnable HTML/CSS/JS artifact in a fenced code block.' : ''
-        ].filter(Boolean).join(' '),
-        providerConnectionId: synthRoute.provider.serverConnectionId,
-        modelId: synthRoute.model.id,
-        dependsOn: routedTasks.map((task) => task.id),
-        input: {
-          modelId: synthRoute.model.id,
-          agentRole: 'synthesizer',
-          agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
-          agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
-          project: projectContext,
-          memories: synthesisMemoryPackage.items,
-          memoryContextMeta: {
-            strategy: synthesisMemoryPackage.selectionStrategy,
-            selectedCount: synthesisMemoryPackage.selectedCount,
-            estimatedTokens: synthesisMemoryPackage.estimatedTokens,
-            characterCount: synthesisMemoryPackage.characterCount
-          },
-          objective,
-          buildRequested,
-          outputFormat: 'markdown'
-        }
-      });
 
       const createResponse = await fetch('/api/v1/runs', {
         method: 'POST',
