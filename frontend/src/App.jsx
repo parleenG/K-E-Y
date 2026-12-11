@@ -3405,7 +3405,6 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        if (cancelled) return;
         setProviders((previous) => {
           const serverIds = new Set(data.connections.map((connection) => connection.id));
           const retained = previous.filter((provider) =>
@@ -4058,7 +4057,6 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        if (cancelled) return;
         setProviders((previous) => data.connections.reduce(
           (next, connection) => upsertServerProvider(next, connection), previous
         ));
@@ -4924,6 +4922,7 @@ function KEYOSApp() {
   const runControllersRef = useRef(new Map());
   const projectsRef = useRef(projects);
   const agentsRef = useRef(agents);
+  const workspaceSyncRef = useRef(null);
   projectsRef.current = projects;
   agentsRef.current = agents;
 
@@ -5085,7 +5084,9 @@ function KEYOSApp() {
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
-    let cancelled = false;
+    const syncKey = authUser.id + ':' + workspaceId;
+    if (workspaceSyncRef.current === syncKey) return undefined;
+    workspaceSyncRef.current = syncKey;
     const syncWorkspaceResources = async () => {
       try {
         const [projectResponse, agentResponse] = await Promise.all([
@@ -5094,7 +5095,6 @@ function KEYOSApp() {
         ]);
         const projectData = await readProviderApiResponse(projectResponse);
         const agentData = await readProviderApiResponse(agentResponse);
-        if (cancelled) return;
         let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
         if (!serverProjects.length) {
           for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
@@ -5106,7 +5106,6 @@ function KEYOSApp() {
             if (data.project) serverProjects.push(data.project);
           }
         }
-        if (cancelled) return;
         if (serverProjects.length) {
           setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
           setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
@@ -5134,7 +5133,6 @@ function KEYOSApp() {
             if (data.agent) serverAgents.push(data.agent);
           }
         }
-        if (cancelled) return;
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
           runtimeType: agent.configuration?.runtimeType || 'native',
@@ -5146,11 +5144,12 @@ function KEYOSApp() {
           systemPrompt: agent.configuration?.systemPrompt || ''
         })));
       } catch (error) {
-        if (!cancelled) showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
+        workspaceSyncRef.current = null;
+        showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
       }
     };
     void syncWorkspaceResources();
-    return () => { cancelled = true; };
+    return undefined;
   }, [backendOnline, authUser?.id, workspaceId]);
 
   useEffect(() => {
@@ -5178,7 +5177,6 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
-        if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,
