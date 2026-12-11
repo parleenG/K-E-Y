@@ -1222,9 +1222,13 @@ function OrchestratorWorkspace({
   const [routingPopoverOpen, setRoutingPopoverOpen] = useState(false);
   const [expandedTimelineIds, setExpandedTimelineIds] = useState({});
   const [dictating, setDictating] = useState(false);
+  const [localRecording, setLocalRecording] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
   const [speakingRunId, setSpeakingRunId] = useState(null);
   const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const recordedChunksRef = useRef([]);
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -1243,6 +1247,8 @@ function OrchestratorWorkspace({
 
   useEffect(() => () => {
     try { recognitionRef.current?.stop(); } catch {}
+    try { mediaRecorderRef.current?.stop(); } catch {}
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     audioRef.current?.pause();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     stopSpeaking();
@@ -1269,6 +1275,56 @@ function OrchestratorWorkspace({
     setDictating(true);
     setVoiceStatus('Listening… speak your objective.');
     try { recognition.start(); } catch { recognitionRef.current = null; setDictating(false); setVoiceStatus('Could not start microphone input.'); }
+  };
+
+  const toggleLocalRecording = async () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+      setLocalRecording(false);
+      setVoiceStatus('Transcribing locally…');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceStatus('Local recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      recordedChunksRef.current = [];
+      const preferredType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data?.size) recordedChunksRef.current.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        recordedChunksRef.current = [];
+        if (!blob.size) { setVoiceStatus('No audio was recorded.'); return; }
+        try {
+          const response = await fetch('/api/v1/voice/transcriptions', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': blob.type || 'audio/webm' },
+            body: blob
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data?.error?.message || 'Local transcription service is unavailable.');
+          const transcript = String(data.transcript || '').trim();
+          if (!transcript) throw new Error('No speech was recognized.');
+          setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${transcript}`);
+          setVoiceStatus(`Added local Whisper transcript${data.language ? ` · ${data.language}` : ''}. Review it before sending.`);
+        } catch (error) {
+          setVoiceStatus(error.message || 'Local transcription failed.');
+        }
+      };
+      recorder.start();
+      setLocalRecording(true);
+      setVoiceStatus('Recording locally for Whisper. Press Local again to stop.');
+    } catch (error) {
+      setVoiceStatus(error?.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'Could not access the microphone.');
+    }
   };
 
   const toggleSpeechOutput = async (run) => {
@@ -1417,6 +1473,16 @@ function OrchestratorWorkspace({
                   onChange={handleFileAttach}
                   className="hidden"
                 />
+                <button
+                  type="button"
+                  onClick={toggleLocalRecording}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={localRecording ? 'Stop local Whisper recording' : 'Record for local Whisper transcription'}
+                  aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>Local</span>
+                </button>
                 <button
                   type="button"
                   onClick={toggleDictation}
