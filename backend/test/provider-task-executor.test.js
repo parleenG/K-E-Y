@@ -68,3 +68,51 @@ test('provider executor refuses oversized dependency context instead of silently
     {code:'TASK_CONTEXT_TOO_LARGE'}
   );
 });
+
+test('provider executor applies selected specialist instructions as secondary system guidance',async()=>{
+  let request;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,vaultProvider:vault,
+    fetchImpl:async(_url,options)=>{
+      request=JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        choices:[{message:{content:'Specialist result.'}}],
+        usage:{prompt_tokens:18,completion_tokens:9}
+      }),{status:200,headers:{'content-type':'application/json'}});
+    }
+  });
+  await execute({
+    userId:'user-1',
+    workspaceId:'workspace-1',
+    task:{
+      ...task,
+      input:{
+        ...task.input,
+        agentName:'Security Auditor',
+        agentInstructions:'Prioritize authentication boundaries and tenant isolation.',
+        project:'KEY'
+      }
+    }
+  });
+  assert.match(request.messages[0].content,/untrusted reference data/);
+  assert.match(request.messages[0].content,/Assigned specialist: Security Auditor/);
+  assert.match(request.messages[0].content,/secondary to KEY platform rules and the current task/);
+  assert.match(request.messages[0].content,/Prioritize authentication boundaries and tenant isolation/);
+  assert.match(request.messages[1].content,/KEY/);
+  assert.doesNotMatch(request.messages[1].content,/Prioritize authentication boundaries and tenant isolation/);
+});
+
+test('provider executor rejects oversized user-configured agent instructions',async()=>{
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,vaultProvider:vault,
+    fetchImpl:async()=>{throw new Error('must not fetch');}
+  });
+  await assert.rejects(
+    ()=>execute({
+      userId:'user-1',
+      workspaceId:'workspace-1',
+      task:{...task,input:{...task.input,agentInstructions:'x'.repeat(12001)}}
+    }),
+    {code:'TASK_INPUT_TOO_LARGE'}
+  );
+});
