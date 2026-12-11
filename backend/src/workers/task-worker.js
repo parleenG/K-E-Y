@@ -34,7 +34,7 @@ export function createTaskWorker({
     const taskSummaries=tasks.rows.map(({task_key,title,attempt_count,result})=>({task_key,title,attempt_count,result}));
     const runResult={tasks:taskSummaries,verified:verification.verified,verificationStatus:verification.status,verification:verification.details};
     await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,runResult]);
-    const completionMessage=verification.verified?'All tasks completed and independent verification passed.':'All tasks completed; verification status: '+verification.status+'.';
+    const completionMessage=verification.verified?'All tasks completed and independent model review passed.':'All tasks completed; verification status: '+verification.status+'.';
     await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,completionMessage,{taskCount:tasks.rowCount,verified:verification.verified,verificationStatus:verification.status}]);
     await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
     return true;
