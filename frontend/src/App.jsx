@@ -6084,8 +6084,10 @@ Return ONLY valid JSON matching this schema:
       const mapBackendTask = (row) => {
         const template = taskTemplates.get(row.task_key) || {};
         const result = row.result && typeof row.result === 'object' ? row.result : {};
-        const provider = serverProviders.find((item) => item.serverConnectionId === row.assigned_provider_connection_id);
-        const model = provider?.models?.find((item) => item.id === template.modelId);
+        const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
+        const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
+        const actualModelId = result.model || template.modelId;
+        const model = provider?.models?.find((item) => item.id === actualModelId);
         const inputTokens = Number(result.inputTokens) || 0;
         const outputTokens = Number(result.outputTokens) || 0;
         const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
@@ -6094,6 +6096,10 @@ Return ONLY valid JSON matching this schema:
           id: row.task_key,
           backendTaskId: row.id,
           title: row.title,
+          providerId: provider?.id || result.provider || template.providerId || null,
+          providerConnectionId: actualConnectionId || null,
+          modelId: actualModelId || null,
+          fallbackUsed: Boolean(result.fallbackUsed),
           status: row.status === 'ready' ? 'pending' : row.status,
           output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
         errorCode: result.error?.code || result.verificationError?.code || null,
