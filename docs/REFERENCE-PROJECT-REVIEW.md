@@ -74,6 +74,7 @@ Platform boundary:
 - The existing K.E.Y. frontend catalog already contains xAI and Perplexity entries, but the secure backend provider allowlist and task executor did not support them. The Perplexity integration uses its documented Gateway model-list and chat-completions routes, rather than assuming the legacy Sonar endpoint is interchangeable with the Gateway.
 - This milestone adds their fixed provider endpoints to the secure provider-connection allowlist and enables their OpenAI-compatible task execution path. Perplexity model discovery uses `/router/v1/models`, and execution uses `/router/v1/chat/completions`.
 - Regression tests cover endpoint selection, workspace-scoped credential decryption, returned provider/model attribution, and secret non-disclosure.
+- The existing K.E.Y. implementation uses Perplexity's Router/Gateway model-list and chat-completions routes; those route names and account eligibility are product-version sensitive. Mocked regression tests prove only request construction and response handling, not live account access. Before enabling this integration broadly, verify the current official Perplexity API documentation, account entitlement, model catalogue, terms, and pricing. Treat unavailable or preview-restricted access as unavailable; do not promise universal access.
 - No external reference repository code, models, datasets, hosted service, or provider credentials are bundled or called by this change.
 
 ## Future sequence
