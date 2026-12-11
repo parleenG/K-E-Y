@@ -148,23 +148,28 @@ export function getEnvironmentCredentialBroker() {
 
 export async function assertVolatileCredentialStore(client) {
   try {
-    const [save, appendonly, eviction] = await Promise.all([
+    const [save, appendonly, eviction, slowlog] = await Promise.all([
       client.configGet('save'),
       client.configGet('appendonly'),
-      client.configGet('maxmemory-policy')
+      client.configGet('maxmemory-policy'),
+      client.configGet('slowlog-log-slower-than')
     ]);
     const saveValue = save?.save ?? save?.SAVE ?? '';
     const appendOnlyValue = appendonly?.appendonly ?? appendonly?.APPENDONLY ?? '';
     const evictionPolicy = eviction?.['maxmemory-policy'] ?? eviction?.['MAXMEMORY-POLICY'] ?? '';
+    const slowlogThreshold = slowlog?.['slowlog-log-slower-than'] ?? slowlog?.['SLOWLOG-LOG-SLOWER-THAN'] ?? '';
     if (String(saveValue).trim() !== '' || String(appendOnlyValue).toLowerCase() !== 'no') {
       throw new CredentialBrokerConfigurationError('Redis persistence must be disabled: configure save with an empty value and appendonly no before storing provider sessions.');
     }
     if (String(evictionPolicy).toLowerCase() !== 'noeviction') {
       throw new CredentialBrokerConfigurationError('Redis must use maxmemory-policy noeviction so credential sessions are not silently evicted.');
     }
+    if (String(slowlogThreshold) !== '-1') {
+      throw new CredentialBrokerConfigurationError('Redis slowlog must be disabled with slowlog-log-slower-than -1 so provider keys are not captured in command diagnostics.');
+    }
   } catch (error) {
     if (error instanceof CredentialBrokerConfigurationError) throw error;
-    throw new CredentialBrokerConfigurationError('Cannot verify Redis persistence and eviction settings. Grant CONFIG GET for save, appendonly and maxmemory-policy, or use a broker deployment that enforces volatile-only storage.');
+    throw new CredentialBrokerConfigurationError('Cannot verify Redis persistence, eviction and diagnostics settings. Grant CONFIG GET for save, appendonly, maxmemory-policy and slowlog-log-slower-than, or use a broker deployment that enforces volatile-only storage.');
   }
 }
 
