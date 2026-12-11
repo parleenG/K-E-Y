@@ -115,6 +115,21 @@ export function createProviderRouter({
     }
     const connectionId=randomUUID();
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      // Lock the workspace row so simultaneous connection requests cannot oversubscribe its plan.
+      const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
+      if(!workspace.rowCount) return null;
+      const planCode=String(workspace.rows[0].plan_code||'free').toLowerCase();
+      const integrationLimit=({free:2,plus:4,pro:7,team:15,ultimate:null})[planCode];
+      if(integrationLimit===undefined) {
+        const error=new Error('This workspace has an unsupported subscription plan.');error.status=409;error.code='PLAN_CONFIGURATION_INVALID';throw error;
+      }
+      if(integrationLimit!==null) {
+        const existing=await db.query('SELECT count(*)::int AS total FROM provider_connections WHERE workspace_id=$1',[workspaceId]);
+        if(existing.rows[0].total>=integrationLimit) {
+          const error=new Error('This workspace has reached its '+planCode+' plan limit of '+integrationLimit+' provider integrations. Upgrade the plan or remove an existing integration.');
+          error.status=409;error.code='PROVIDER_INTEGRATION_LIMIT_REACHED';error.planCode=planCode;error.integrationLimit=integrationLimit;throw error;
+        }
+      }
       const result=await db.query(
         'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
         [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,'needs_reconnect']
