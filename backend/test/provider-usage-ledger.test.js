@@ -52,11 +52,13 @@ test('Gemini usage with no explicit cached content records zero cached input', (
     usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, thoughtsTokenCount: 0, totalTokenCount: 40 }
   });
   assert.equal(usage.cachedInputTokens, 0);
+  assert.equal(usage.reasoningOutputTokens, 0);
   assert.equal(usage.usageStatus, 'reported');
   const invalid = normalizeProviderUsage('gemini', {
-    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: -1, totalTokenCount: 40 }
+    usageMetadata: { promptTokenCount: 30, candidatesTokenCount: 10, cachedContentTokenCount: -1, thoughtsTokenCount: -1, totalTokenCount: 40 }
   });
   assert.equal(invalid.cachedInputTokens, null);
+  assert.equal(invalid.reasoningOutputTokens, null);
 });
 
 test('missing, partial, and genuine zero usage remain distinct', () => {
