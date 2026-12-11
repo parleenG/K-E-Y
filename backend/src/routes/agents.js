@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}
 function apiError(status,code,message){const error=new Error(message);error.status=status;error.code=code;return error;}
 function validateWorkspace(value){if(typeof value!=='string'||!UUID.test(value))throw apiError(400,'INVALID_WORKSPACE','A valid workspaceId is required.');}
