@@ -3205,28 +3205,72 @@ function MyBuildsWorkspace({
   const [viewport, setViewport] = useState('desktop');
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedFilePath, setSelectedFilePath] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('recent');
 
   const activeBuild = useMemo(
     () => builds.find((build) => build.id === selectedBuildId) || builds[0] || null,
     [builds, selectedBuildId]
   );
+  const filteredBuilds = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = builds.filter((build) => {
+      const matchesQuery = !query || [
+        build.title, build.objective, build.language,
+        ...(Array.isArray(build.sourceFiles) ? build.sourceFiles.map((file) => file.path) : [])
+      ].some((value) => String(value || '').toLowerCase().includes(query));
+      const language = String(build.language || 'html').toLowerCase();
+      const matchesType = typeFilter === 'all'
+        || (typeFilter === 'multi-file' ? language === 'multi-file' || (build.sourceFiles || []).length > 1 : language === typeFilter);
+      return matchesQuery && matchesType;
+    });
+    return filtered.sort((a, b) => {
+      if (sortOrder === 'name') return String(a.title || '').localeCompare(String(b.title || ''));
+      if (sortOrder === 'oldest') return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+      return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
+    });
+  }, [builds, searchQuery, typeFilter, sortOrder]);
+
   const sourceFiles = Array.isArray(activeBuild?.sourceFiles) ? activeBuild.sourceFiles : [];
   const activeSourceFile = sourceFiles.find((file) => file.path === selectedFilePath) || sourceFiles[0] || null;
   const sanitizedBuildHtml = useMemo(
     () => (activeBuild ? sanitizeSandboxHtml(activeBuild.htmlDoc) : ''),
     [activeBuild]
   );
+  const totalSourceFiles = builds.reduce((sum, build) => sum + (build.sourceFiles?.length || 0), 0);
+  const totalVersions = builds.reduce((sum, build) => sum + (build.versions?.length || 0), 0);
+  const formatDate = (value) => {
+    if (!value) return 'Date unavailable';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+  };
+  const formatRelativeDate = (value) => {
+    if (!value) return 'Not updated yet';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Date unavailable';
+    const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
+    if (days === 0) return 'Updated today';
+    if (days === 1) return 'Updated yesterday';
+    if (days < 30) return 'Updated ' + days + ' days ago';
+    return 'Updated ' + formatDate(value);
+  };
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const handleDownloadHtml = () => {
     if (!activeBuild) return;
     const blob = new Blob([sanitizedBuildHtml], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build') + '.html';
-    anchor.click();
-    URL.revokeObjectURL(url);
-    showToast('Downloaded CSP-hardened standalone .html artifact.', 'success');
+    downloadBlob(blob, (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build') + '.html');
+    showToast('Downloaded CSP-hardened standalone HTML artifact.', 'success');
   };
 
   const handleDownloadSourceZip = () => {
@@ -3237,24 +3281,24 @@ function MyBuildsWorkspace({
         files.unshift({ path: 'index.html', content: sanitizedBuildHtml, language: 'html' });
       }
       const blob = createZipBlob(files);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-project') + '-source.zip';
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-project') + '-source.zip');
       showToast('Exported ' + files.length + ' project files as a ZIP archive.', 'success');
     } catch (error) {
       showToast(error.message || 'Unable to export this project.', 'error');
     }
   };
 
-  const handleCopySource = () => {
+  const handleCopySource = async () => {
     if (!activeBuild) return;
     const content = viewMode === 'files' ? activeSourceFile?.content : sanitizedBuildHtml;
     if (typeof content !== 'string') return;
-    navigator.clipboard?.writeText(content);
-    showToast(viewMode === 'files' ? 'Copied project file source.' : 'Copied sanitized HTML source to clipboard.', 'success');
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(content);
+      showToast(viewMode === 'files' ? 'Copied project file source.' : 'Copied sanitized HTML source.', 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not copy source to the clipboard.', 'error');
+    }
   };
 
   const viewportWidthClass = viewport === 'mobile'
@@ -3262,257 +3306,322 @@ function MyBuildsWorkspace({
     : viewport === 'tablet'
       ? 'max-w-[768px]'
       : 'w-full';
-  const tabClass = (mode) => 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition '
-    + (viewMode === mode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600');
+  const tabClass = (mode) => 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition '
+    + (viewMode === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900');
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="key-builds space-y-4 min-w-0">
       <SectionHeader
-        title="My Builds · Project Studio"
-        subtitle="Preview generated apps, inspect their source files, export projects, and keep follow-up updates in the same build."
+        title="My Builds"
+        subtitle="Your generated apps and deliverables, with live previews, editable project source, exports and version history."
         action={
-          <div className="flex items-center gap-2">
-            {activeBuild && (
-              <button
-                type="button"
-                onClick={() => onUpdateBuild(activeBuild.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Update this build</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onGoToOrchestrator}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Build New App</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onGoToOrchestrator}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Build New App</span>
+          </button>
         }
       />
 
-      {builds.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-10 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Box className="w-5 h-5" />
+      <div className="key-builds__overview grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+        {[
+          { label: 'Saved builds', value: builds.length, detail: 'Across this workspace' },
+          { label: 'Project files', value: totalSourceFiles, detail: 'Source files available' },
+          { label: 'Saved versions', value: totalVersions, detail: 'Version snapshots' },
+          { label: 'Current selection', value: activeBuild ? 'v' + (activeBuild.currentVersion || 1) : '—', detail: activeBuild ? activeBuild.title : 'Choose a build to inspect' }
+        ].map((item) => (
+          <div key={item.label} className="key-builds__metric rounded-xl border border-slate-200/80 bg-white px-3.5 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</div>
+            <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900 tabular-nums truncate">{item.value}</div>
+            <div className="mt-0.5 text-[10.5px] text-slate-500 truncate">{item.detail}</div>
           </div>
-          <div className="space-y-1 max-w-md mx-auto">
-            <h2 className="text-sm font-semibold text-slate-900">No builds generated yet</h2>
-            <p className="text-xs text-slate-500">
-              Ask the Orchestrator to build an app. KEY saves its preview and any named project source files here.
+        ))}
+      </div>
+
+      {builds.length === 0 ? (
+        <div className="key-builds__empty rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 sm:py-16 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-700">
+            <Box className="h-5 w-5" />
+          </div>
+          <div className="mx-auto max-w-md space-y-1.5">
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">Your workspace is ready for its first build</h2>
+            <p className="text-sm leading-relaxed text-slate-500">
+              Describe an app, website or deliverable in Orchestrator. Completed builds will appear here with a preview, source files and recoverable versions.
             </p>
           </div>
           <button
             type="button"
             onClick={onGoToOrchestrator}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
           >
-            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            <span>Open Orchestrator</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            Open Orchestrator
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
-          <div className="lg:col-span-3 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1.5 min-w-0">
-            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-              Builds ({builds.length})
+        <>
+          <div className="key-builds__toolbar flex flex-col gap-2.5 rounded-xl border border-slate-200/80 bg-white p-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Search builds and source files"
+                placeholder="Search builds, objectives or source files…"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-100"
+              />
             </div>
-            <div className="space-y-1 max-h-[560px] overflow-y-auto">
-              {builds.map((build) => {
-                const isSelected = activeBuild?.id === build.id;
-                return (
-                  <div
-                    key={build.id}
-                    className={'rounded-xl border p-2.5 transition flex items-start justify-between gap-2 '
-                      + (isSelected
-                        ? 'bg-blue-50/70 border-blue-300 text-slate-900'
-                        : 'bg-slate-50/60 border-transparent hover:bg-slate-100/70 text-slate-700')}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectBuild(build.id)}
-                      className="text-left min-w-0 flex-1"
-                    >
-                      <div className="text-xs font-semibold truncate">{build.title}</div>
-                      <div className="flex items-center gap-1.5 mt-1 text-[10.5px] text-slate-400 font-mono">
-                        <span className="uppercase px-1.5 py-0.2 bg-white border border-slate-200 rounded text-slate-600">
-                          {build.language}
-                        </span>
-                        {Array.isArray(build.sourceFiles) && build.sourceFiles.length > 0 && (
-                          <span>{build.sourceFiles.length} files</span>
-                        )}
-                        <span>{new Date(build.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteBuild(build.id)}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 shrink-0"
-                      title="Delete build"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'All builds' },
+                { id: 'html', label: 'HTML' },
+                { id: 'react', label: 'React' },
+                { id: 'multi-file', label: 'Multi-file' }
+              ].map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  aria-pressed={typeFilter === filter.id}
+                  onClick={() => setTypeFilter(filter.id)}
+                  className={'rounded-lg px-2.5 py-2 text-[11px] font-medium transition '
+                    + (typeFilter === filter.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900')}
+                >
+                  {filter.label}
+                </button>
+              ))}
             </div>
+            <label className="flex shrink-0 items-center gap-2 text-[11px] text-slate-500">
+              <span>Sort</span>
+              <select
+                value={sortOrder}
+                onChange={(event) => setSortOrder(event.target.value)}
+                aria-label="Sort builds"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-medium text-slate-700 outline-none focus:border-slate-400"
+              >
+                <option value="recent">Recently updated</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Name A–Z</option>
+              </select>
+            </label>
           </div>
 
-          {activeBuild && (
-            <div className="lg:col-span-9 rounded-2xl bg-white border border-slate-200/80 overflow-hidden flex flex-col min-w-0">
-              <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                  <div className="inline-flex p-0.5 rounded-lg bg-slate-200/80 text-xs">
-                    <button type="button" onClick={() => setViewMode('preview')} className={tabClass('preview')}>
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Live Preview</span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0">
+            <aside className="key-builds__library lg:col-span-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 px-2 py-2">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Build library</div>
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono text-slate-500 tabular-nums">{filteredBuilds.length}/{builds.length}</span>
+              </div>
+              <div className="key-builds__list space-y-1.5 lg:max-h-[680px] lg:overflow-y-auto">
+                {filteredBuilds.length === 0 ? (
+                  <div className="px-3 py-8 text-center">
+                    <Search className="mx-auto h-4 w-4 text-slate-400" />
+                    <p className="mt-2 text-xs font-medium text-slate-700">No matching builds</p>
+                    <p className="mt-1 text-[10.5px] text-slate-500">Try another search or file type.</p>
+                    <button type="button" onClick={() => { setSearchQuery(''); setTypeFilter('all'); }} className="mt-3 text-[11px] font-semibold text-slate-700 underline underline-offset-2">Clear filters</button>
+                  </div>
+                ) : filteredBuilds.map((build) => {
+                  const isSelected = activeBuild?.id === build.id;
+                  const updated = build.updatedAt || build.createdAt;
+                  return (
+                    <div
+                      key={build.id}
+                      className={'key-builds__item rounded-xl border p-2.5 transition '
+                        + (isSelected ? 'border-slate-300 bg-slate-50' : 'border-transparent hover:border-slate-200 hover:bg-slate-50/80')}
+                    >
+                      <div className="flex items-start gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectBuild(build.id)}
+                          aria-pressed={isSelected}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="truncate text-xs font-semibold text-slate-900">{build.title}</span>
+                            {isSelected && <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-700" aria-label="Selected" />}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                            <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 uppercase tracking-wide">{build.language || 'html'}</span>
+                            <span>v{build.currentVersion || 1}</span>
+                            {(build.sourceFiles || []).length > 0 && <span>{build.sourceFiles.length} files</span>}
+                          </div>
+                          <div className="mt-1.5 text-[10px] text-slate-400">{formatRelativeDate(updated)}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Archive "' + build.title + '" from My Builds? You can no longer open it from this workspace list.')) onDeleteBuild(build.id);
+                          }}
+                          className="shrink-0 rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                          title="Archive build"
+                          aria-label={'Archive ' + build.title}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {activeBuild && (
+              <section className="key-builds__detail lg:col-span-9 min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+                <div className="border-b border-slate-200/80 bg-white px-3.5 py-3 sm:px-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="max-w-full truncate text-sm font-semibold tracking-tight text-slate-900">{activeBuild.title}</h2>
+                        <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-mono text-slate-600">v{activeBuild.currentVersion || 1}</span>
+                        {activeBuild.localOnly && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">Local snapshot</span>}
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">{activeBuild.objective || 'No objective description was saved for this build.'}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+                        <span>Created {formatDate(activeBuild.createdAt)}</span>
+                        <span>{formatRelativeDate(activeBuild.updatedAt || activeBuild.createdAt)}</span>
+                        <span>{sourceFiles.length} source files</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateBuild(activeBuild.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Update build
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px]">
+                    <button type="button" onClick={() => setViewMode('preview')} aria-pressed={viewMode === 'preview'} className={tabClass('preview')}>
+                      <Eye className="h-3.5 w-3.5" /><span>Preview</span>
                     </button>
-                    <button type="button" onClick={() => setViewMode('code')} className={tabClass('code')}>
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>Preview Source</span>
+                    <button type="button" onClick={() => setViewMode('code')} aria-pressed={viewMode === 'code'} className={tabClass('code')}>
+                      <Code2 className="h-3.5 w-3.5" /><span>HTML source</span>
                     </button>
                     {sourceFiles.length > 0 && (
-                      <button type="button" onClick={() => setViewMode('files')} className={tabClass('files')}>
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Project Files ({sourceFiles.length})</span>
+                      <button type="button" onClick={() => setViewMode('files')} aria-pressed={viewMode === 'files'} className={tabClass('files')}>
+                        <FileText className="h-3.5 w-3.5" /><span>Project files ({sourceFiles.length})</span>
                       </button>
                     )}
                   </div>
-
-                  {viewMode === 'preview' && (
-                    <div className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 text-slate-600">
-                      <button type="button" onClick={() => setViewport('desktop')} title="Desktop viewport" className={'p-1.5 rounded-md ' + (viewport === 'desktop' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Monitor className="w-3.5 h-3.5" />
-                      </button>
-                      <button type="button" onClick={() => setViewport('tablet')} title="Tablet viewport" className={'p-1.5 rounded-md ' + (viewport === 'tablet' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Tablet className="w-3.5 h-3.5" />
-                      </button>
-                      <button type="button" onClick={() => setViewport('mobile')} title="Mobile viewport" className={'p-1.5 rounded-md ' + (viewport === 'mobile' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Smartphone className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setRefreshKey((value) => value + 1)}
-                    className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 text-xs"
-                    title="Reload sandbox"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopySource}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Copy</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadHtml}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export .html</span>
-                  </button>
-                  {sourceFiles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleDownloadSourceZip}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Export .zip</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {viewMode === 'preview' ? (
-                <div className="bg-slate-100/80 p-3 sm:p-4 flex justify-center min-h-[540px]">
-                  <div className={viewportWidthClass + ' w-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200'}>
-                    <iframe
-                      key={activeBuild.id + '-' + refreshKey}
-                      title={activeBuild.title}
-                      srcDoc={sanitizedBuildHtml}
-                      sandbox="allow-scripts allow-forms allow-modals"
-                      className="w-full h-[540px] border-0 bg-white block"
-                    />
-                  </div>
-                </div>
-              ) : viewMode === 'files' && sourceFiles.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] min-h-[540px]">
-                  <div className="border-b md:border-b-0 md:border-r border-slate-200 p-2 space-y-1 max-h-[540px] overflow-y-auto">
-                    {sourceFiles.map((file) => (
-                      <button
-                        key={file.path}
-                        type="button"
-                        onClick={() => setSelectedFilePath(file.path)}
-                        className={'w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-mono break-all '
-                          + (activeSourceFile?.path === file.path ? 'bg-blue-50 text-blue-800' : 'text-slate-600 hover:bg-slate-50')}
-                      >
-                        {file.path}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="px-3 py-2 border-b border-slate-200 text-[11px] font-mono text-slate-500">
-                      {activeSourceFile?.path || 'Select a project file'}
-                    </div>
-                    <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-auto max-h-[500px] leading-relaxed">
-                      <code>{activeSourceFile?.content || ''}</code>
-                    </pre>
-                  </div>
-                </div>
-              ) : (
-                <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto max-h-[560px] leading-relaxed">
-                  <code>{sanitizedBuildHtml}</code>
-                </pre>
-              )}
-
-              {(activeBuild.versions || []).length > 0 && (
-                <div className="border-t border-slate-200 p-3.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-slate-800">Version history</div>
-                    <span className="text-[10px] font-mono text-slate-500">Current · v{activeBuild.currentVersion || 1}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {(activeBuild.versions || []).slice(0, 8).map((version) => (
-                      <div key={version.id || version.version} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-800">Version {version.version}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
-                        </div>
-                        {version.version !== (activeBuild.currentVersion || 1) && (
-                          <button
-                            type="button"
-                            onClick={() => onRestoreVersion(activeBuild.id, version.version)}
-                            className="shrink-0 text-[10px] font-medium text-blue-700 hover:text-blue-900"
-                          >
-                            Restore
-                          </button>
-                        )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {viewMode === 'preview' && (
+                      <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-slate-600">
+                        <button type="button" onClick={() => setViewport('desktop')} aria-pressed={viewport === 'desktop'} aria-label="Desktop preview width" title="Desktop" className={'rounded-md p-1.5 ' + (viewport === 'desktop' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Monitor className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => setViewport('tablet')} aria-pressed={viewport === 'tablet'} aria-label="Tablet preview width" title="Tablet" className={'rounded-md p-1.5 ' + (viewport === 'tablet' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Tablet className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => setViewport('mobile')} aria-pressed={viewport === 'mobile'} aria-label="Mobile preview width" title="Mobile" className={'rounded-md p-1.5 ' + (viewport === 'mobile' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Smartphone className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    ))}
+                    )}
+                    <button type="button" onClick={() => setRefreshKey((value) => value + 1)} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100" title="Reload preview" aria-label="Reload preview">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" onClick={handleCopySource} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100">
+                      <Copy className="h-3.5 w-3.5" /><span>Copy source</span>
+                    </button>
+                    <button type="button" onClick={handleDownloadHtml} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-800">
+                      <Download className="h-3.5 w-3.5" /><span>HTML</span>
+                    </button>
+                    {sourceFiles.length > 0 && (
+                      <button type="button" onClick={handleDownloadSourceZip} className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-600">
+                        <Download className="h-3.5 w-3.5" /><span>ZIP</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
+
+                {viewMode === 'preview' ? (
+                  <div className="key-builds__preview-stage flex min-h-[420px] justify-center bg-slate-100/80 p-2.5 sm:min-h-[560px] sm:p-4">
+                    <div className={viewportWidthClass + ' w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-[max-width] duration-200'}>
+                      <iframe
+                        key={activeBuild.id + '-' + refreshKey}
+                        title={activeBuild.title + ' preview'}
+                        srcDoc={sanitizedBuildHtml}
+                        sandbox="allow-scripts allow-forms allow-modals"
+                        className="block h-[420px] w-full border-0 bg-white sm:h-[560px]"
+                      />
+                    </div>
+                  </div>
+                ) : viewMode === 'files' && sourceFiles.length > 0 ? (
+                  <div className="grid min-h-[420px] grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)]">
+                    <div className="max-h-[220px] space-y-1 overflow-y-auto border-b border-slate-200 p-2 md:max-h-[560px] md:border-b-0 md:border-r">
+                      {sourceFiles.map((file) => (
+                        <button
+                          key={file.path}
+                          type="button"
+                          onClick={() => setSelectedFilePath(file.path)}
+                          aria-pressed={activeSourceFile?.path === file.path}
+                          className={'w-full break-all rounded-lg px-2.5 py-2 text-left text-[11px] font-mono transition '
+                            + (activeSourceFile?.path === file.path ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100')}
+                        >
+                          {file.path}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="border-b border-slate-200 px-3 py-2 text-[11px] font-mono text-slate-500">{activeSourceFile?.path || 'Select a project file'}</div>
+                      <pre className="max-h-[520px] overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{activeSourceFile?.content || ''}</code></pre>
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="max-h-[620px] min-h-[420px] overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{sanitizedBuildHtml}</code></pre>
+                )}
+
+                {(activeBuild.versions || []).length > 0 && (
+                  <div className="border-t border-slate-200 p-3.5 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold text-slate-900">Version history</h3>
+                        <p className="mt-0.5 text-[10px] text-slate-500">Restore creates a new version; existing history remains intact.</p>
+                      </div>
+                      <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-mono text-slate-600">Current · v{activeBuild.currentVersion || 1}</span>
+                    </div>
+                    <div className="mt-3 space-y-1.5">
+                      {(activeBuild.versions || []).slice(0, 8).map((version) => (
+                        <div key={version.id || version.version} className="flex flex-col gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-slate-800">Version {version.version}{version.version === (activeBuild.currentVersion || 1) ? ' · Current' : ''}</div>
+                            <div className="truncate text-[10px] text-slate-500">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
+                            {version.createdAt && <div className="mt-0.5 text-[10px] text-slate-400">{formatDate(version.createdAt)}</div>}
+                          </div>
+                          {version.version !== (activeBuild.currentVersion || 1) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm('Restore version ' + version.version + '? This will create a new current version and keep the existing history.')) onRestoreVersion(activeBuild.id, version.version);
+                              }}
+                              className="shrink-0 self-start rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-100 sm:self-center"
+                            >
+                              Restore version
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-// ============================================================================
 // 12. PROVIDERS & MODELS STUDIO
 // ============================================================================
 
