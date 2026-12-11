@@ -59,7 +59,7 @@ function evaluateIndependentReview(tasks, dependencies = []) {
   const hasFailedCheck=parsed.checks.some((check)=>check.status==='fail');
   const hasUncertainCheck=parsed.checks.some((check)=>check.status==='uncertain');
   if(parsed.verdict==='fail'||hasFailedCheck)status='failed';
-  else if(parsed.verdict==='needs_review'||hasUncertainCheck)status='needs_review';
+  else if(parsed.verdict==='needs_review'||hasUncertainCheck||truncatedEvidence)status='needs_review';
   else status=independent?'passed':'limited_independence';
   return{
     verified:status==='passed',
