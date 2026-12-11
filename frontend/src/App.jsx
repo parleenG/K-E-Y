@@ -1871,7 +1871,7 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
   );
 }
 
-function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) {
+function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToast }) {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
@@ -1879,8 +1879,8 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
   const handleCreateAgent = (e) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    setAgents((prev) => [
-      ...prev,
+    onAgentsChange([
+      ...agents,
       {
         id: `agent-${Date.now()}`,
         name: newName.trim(),
@@ -1927,9 +1927,7 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
               <button
                 type="button"
                 onClick={() =>
-                  setAgents((prev) =>
-                    prev.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a))
-                  )
+                  onAgentsChange(agents.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a)))
                 }
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
                   agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
@@ -1950,22 +1948,10 @@ function AgentsManagementWorkspace({ agents, setAgents, providers, showToast }) 
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === 'auto') {
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' }
-                          : a
-                      )
-                    );
+                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' } : a));
                   } else {
                     const [pId, mId] = val.split('::');
-                    setAgents((prev) =>
-                      prev.map((a) =>
-                        a.id === agent.id
-                          ? { ...a, preferredProviderId: pId, preferredModelId: mId }
-                          : a
-                      )
-                    );
+                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: pId, preferredModelId: mId } : a));
                   }
                 }}
                 className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
@@ -3419,7 +3405,6 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        if (cancelled) return;
         setProviders((previous) => {
           const serverIds = new Set(data.connections.map((connection) => connection.id));
           const retained = previous.filter((provider) =>
@@ -4072,7 +4057,6 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        if (cancelled) return;
         setProviders((previous) => data.connections.reduce(
           (next, connection) => upsertServerProvider(next, connection), previous
         ));
@@ -4936,6 +4920,11 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
+  const projectsRef = useRef(projects);
+  const agentsRef = useRef(agents);
+  const workspaceSyncRef = useRef(null);
+  projectsRef.current = projects;
+  agentsRef.current = agents;
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5094,6 +5083,76 @@ function KEYOSApp() {
   }, [activeProjectId, authUser?.id]);
 
   useEffect(() => {
+    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    const syncKey = authUser.id + ':' + workspaceId;
+    if (workspaceSyncRef.current === syncKey) return undefined;
+    workspaceSyncRef.current = syncKey;
+    const syncWorkspaceResources = async () => {
+      try {
+        const [projectResponse, agentResponse] = await Promise.all([
+          fetch(`/api/v1/workspace/projects?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+        ]);
+        const projectData = await readProviderApiResponse(projectResponse);
+        const agentData = await readProviderApiResponse(agentResponse);
+        let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
+        if (!serverProjects.length) {
+          for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
+            const response = await fetch('/api/v1/workspace/projects', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
+            });
+            const data = await readProviderApiResponse(response);
+            if (data.project) serverProjects.push(data.project);
+          }
+        }
+        if (serverProjects.length) {
+          setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
+          setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
+        }
+        let serverAgents = Array.isArray(agentData.agents) ? agentData.agents : [];
+        if (!serverAgents.length) {
+          for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+            const response = await fetch('/api/v1/workspace/agents', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
+                modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+                capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+                status: agent.enabled === false ? 'disabled' : 'idle',
+                configuration: {
+                  description: String(agent.description || '').slice(0, 500),
+                  systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                  runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                  preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                  preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+                }
+              })
+            });
+            const data = await readProviderApiResponse(response);
+            if (data.agent) serverAgents.push(data.agent);
+          }
+        }
+        if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
+          id: agent.id, name: agent.name, role: agent.role,
+          runtimeType: agent.configuration?.runtimeType || 'native',
+          description: agent.configuration?.description || '',
+          capabilities: agent.capabilities || [],
+          preferredProviderId: agent.configuration?.preferredProviderId || 'auto',
+          preferredModelId: agent.configuration?.preferredModelId || agent.modelId || 'auto',
+          enabled: !['disabled', 'paused'].includes(agent.status),
+          systemPrompt: agent.configuration?.systemPrompt || ''
+        })));
+      } catch (error) {
+        workspaceSyncRef.current = null;
+        showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
+      }
+    };
+    void syncWorkspaceResources();
+    return undefined;
+  }, [backendOnline, authUser?.id, workspaceId]);
+
+  useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     let cancelled = false;
     const loadBuilds = async () => {
@@ -5118,7 +5177,6 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
-        if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,
@@ -6541,7 +6599,54 @@ Return ONLY valid JSON matching this schema:
               {activeTab === 'agents' && (
                 <AgentsManagementWorkspace
                   agents={agents}
-                  setAgents={setAgents}
+                  onAgentsChange={async (nextAgents) => {
+                    const previousAgents = agents;
+                    setAgents(nextAgents);
+                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return;
+                    try {
+                      const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]));
+                      const persisted = [];
+                      for (const agent of nextAgents) {
+                        const payload = {
+                          workspaceId,
+                          name: String(agent.name || 'Specialist').slice(0, 120),
+                          role: String(agent.role || 'worker').slice(0, 64),
+                          modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+                          capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+                          status: agent.enabled === false ? 'disabled' : 'idle',
+                          configuration: {
+                            description: String(agent.description || '').slice(0, 500),
+                            systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                            runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                            preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                            preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+                          }
+                        };
+                        const isPersisted = /^[0-9a-f-]{36}$/i.test(agent.id || '');
+                        const changed = JSON.stringify(previousById.get(agent.id)) !== JSON.stringify(agent);
+                        if (isPersisted && !changed) { persisted.push(agent); continue; }
+                        const response = await fetch(isPersisted
+                          ? `/api/v1/workspace/agents/${encodeURIComponent(agent.id)}`
+                          : '/api/v1/workspace/agents', {
+                          method: isPersisted ? 'PATCH' : 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(payload)
+                        });
+                        const data = await readProviderApiResponse(response);
+                        if (data.agent) persisted.push({
+                          ...agent,
+                          id: data.agent.id,
+                          enabled: !['disabled', 'paused'].includes(data.agent.status)
+                        });
+                      }
+                      if (persisted.length === nextAgents.length) setAgents(persisted);
+                      showToast('Specialist configuration saved to your workspace.', 'success');
+                    } catch (error) {
+                      setAgents(previousAgents);
+                      showToast(error.message || 'Could not save specialist configuration.', 'error');
+                    }
+                  }}
                   providers={providers}
                   showToast={showToast}
                 />
@@ -6613,10 +6718,31 @@ Return ONLY valid JSON matching this schema:
                     setActiveProjectId(id);
                     setActiveTab('orchestrator');
                   }}
-                  onCreateProject={(proj) => {
-                    setProjects((prev) => [proj, ...prev]);
-                    setActiveProjectId(proj.id);
-                    showToast(`Created project "${proj.name}".`, 'success');
+                  onCreateProject={async (proj) => {
+                    try {
+                      let savedProject = proj;
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId)) {
+                        const response = await fetch('/api/v1/workspace/projects', {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, name: proj.name, description: proj.description })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedProject = {
+                          id: data.project.id,
+                          name: data.project.name,
+                          description: data.project.description,
+                          createdAt: data.project.createdAt,
+                          updatedAt: data.project.updatedAt
+                        };
+                      }
+                      setProjects((prev) => [savedProject, ...prev]);
+                      setActiveProjectId(savedProject.id);
+                      showToast(`Created project "${savedProject.name}".`, 'success');
+                    } catch (error) {
+                      showToast(error.message || 'Could not create project.', 'error');
+                    }
                   }}
                 />
               )}
