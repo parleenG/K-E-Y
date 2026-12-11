@@ -26,7 +26,10 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
           COUNT(*) FILTER (WHERE usage_status='reported')::int AS reported_events,
           COUNT(*) FILTER (WHERE usage_status='partial')::int AS partial_events,
           COUNT(*) FILTER (WHERE usage_status='missing')::int AS missing_events,
-          COUNT(*) FILTER (WHERE outcome='unknown')::int AS unresolved_events
+          COUNT(*) FILTER (WHERE outcome='unknown')::int AS unresolved_events,
+          COUNT(*) FILTER (WHERE pricing_status='priced')::int AS priced_events,
+          COUNT(*) FILTER (WHERE pricing_status IS DISTINCT FROM 'priced')::int AS unpriced_events,
+          SUM(estimated_cost) FILTER (WHERE pricing_status='priced') AS known_estimated_cost_usd
          FROM provider_usage_events WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2)`,
         [workspaceId,runId||null]
       );
@@ -56,7 +59,11 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         reportedEvents:result.summary.reported_events,
         partialEvents:result.summary.partial_events,
         missingEvents:result.summary.missing_events,
-        unresolvedEvents:result.summary.unresolved_events
+        unresolvedEvents:result.summary.unresolved_events,
+        pricedEvents:result.summary.priced_events,
+        unpricedEvents:result.summary.unpriced_events,
+        knownEstimatedCostUsd:result.summary.known_estimated_cost_usd==null?null:Number(result.summary.known_estimated_cost_usd),
+        pricingCurrency:'USD'
       },
       events:rows.map(row=>({
         id:row.id,runId:row.run_id,taskId:row.task_id,attemptNumber:row.attempt_number,
