@@ -1112,6 +1112,7 @@ function RunStatusBadge({ status }) {
     queued: 'bg-slate-100 text-slate-700 border-slate-200',
     planning: 'bg-blue-50 text-blue-700 border-blue-200',
     running: 'bg-blue-50 text-blue-700 border-blue-200',
+    verifying: 'bg-amber-50 text-amber-700 border-amber-200',
     completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     failed: 'bg-rose-50 text-rose-700 border-rose-200',
     cancelled: 'bg-amber-50 text-amber-700 border-amber-200'
@@ -1487,7 +1488,7 @@ function OrchestratorWorkspace({
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
         <div className="max-w-3xl mx-auto space-y-6">
           {orderedRuns.map((run) => {
-            const isActiveRun = run.status === 'planning' || run.status === 'running';
+            const isActiveRun = run.status === 'planning' || run.status === 'running' || run.status === 'verifying';
             const timelineOpen = expandedTimelineIds[run.id] ?? isActiveRun;
             const verifiedCount = (run.tasks || []).filter((t) => t.verified).length;
 
@@ -1590,7 +1591,7 @@ function OrchestratorWorkspace({
                     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 space-y-3 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
-                          Synthesized Deliverable · {verifiedCount}/{run.tasks?.length || 0} Tasks Verified
+                          Synthesized Deliverable · {run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
                           {linkedBuild && (
@@ -1608,6 +1609,21 @@ function OrchestratorWorkspace({
                           </span>
                         </div>
                       </div>
+                      {run.verificationNote && (
+                        <div className={`rounded-xl border px-3 py-2.5 space-y-2 ${run.verificationStatus === 'structural_checks_passed' ? 'border-emerald-200 bg-emerald-50/60' : run.verificationStatus === 'issues_found' || run.verificationStatus === 'unavailable' ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                          <p className="text-[11px] text-slate-700">{run.verificationNote}</p>
+                          {run.verificationChecks?.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {run.verificationChecks.map((check) => (
+                                <div key={check.id} className="flex items-start gap-1.5 text-[10.5px] text-slate-600">
+                                  <span className={check.passed ? 'text-emerald-700' : 'text-amber-700'}>{check.passed ? '✓' : '!'}</span>
+                                  <span>{check.label}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <RichMarkdownRenderer content={run.finalOutput} />
                     </div>
                   );
@@ -5265,8 +5281,18 @@ function KEYOSApp() {
         completedAt: summary.completedAt || null,
         error: summary.result?.error?.message || existing?.error || null,
         backendResult: summary.result || null,
-        verified: false,
-        verificationNote: 'Independent verification has not run.'
+        verified: summary.result?.verified === true,
+        verificationStatus: summary.result?.verificationStatus || 'not_run',
+        verificationChecks: summary.result?.verification?.checks || [],
+        verificationNote: summary.result?.verificationStatus === 'structural_checks_passed'
+          ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
+          : summary.result?.verificationStatus === 'issues_found'
+            ? 'Verification checks found incomplete evidence. This run is not verified.'
+            : summary.result?.verificationStatus === 'unavailable'
+              ? 'Verification was unavailable. This run is not verified.'
+              : summary.result?.verificationStatus === 'pending'
+                ? 'All tasks completed. Structural verification is running.'
+                : 'Independent verification has not run.'
       };
     };
 
@@ -5331,7 +5357,7 @@ function KEYOSApp() {
         return merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 80);
       });
 
-      for (const run of hydrated.filter((item) => ['queued', 'running'].includes(item.status))) {
+      for (const run of hydrated.filter((item) => ['queued', 'running', 'verifying'].includes(item.status))) {
         activeBackendIds.add(run.backendRunId);
         if (typeof EventSource !== 'undefined') {
           const stream = new EventSource(

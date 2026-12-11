@@ -10,6 +10,7 @@ function failure(error) {
 export function createTaskWorker({
   databaseContext={withWorkspaceTransaction},
   executeTask,
+  verifyRun,
   findCandidates,
   releaseCandidate=async()=>{},
   workerId=randomUUID(),
@@ -108,6 +109,12 @@ export function createTaskWorker({
       const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
         const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+        if (typeof verifyRun === 'function') {
+          await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Deterministic verification checks have started.',{taskCount:tasks.rowCount,verified:false}]);
+          await db.query("UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+          return true;
+        }
         await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'not_run'}]);
         await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.completed',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Verification has not run.',{taskCount:tasks.rowCount,verified:false}]);
         await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
@@ -129,7 +136,47 @@ export function createTaskWorker({
     });
   }
 
+  async function finalizeVerification(candidate, verification) {
+    return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      if(!run.rowCount||run.rows[0].status!=='verifying') return false;
+      const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+      const safeVerification=verification&&typeof verification==='object'&&!Array.isArray(verification)?verification:{
+        verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',
+        semanticVerification:'not_performed',checks:[],findings:[{id:'verifier_unavailable',message:'Verification could not be completed.'}]
+      };
+      const verified=safeVerification.verified===true&&safeVerification.verificationStatus==='verified';
+      const verificationStatus=typeof safeVerification.verificationStatus==='string'?safeVerification.verificationStatus:'unavailable';
+      const result={tasks:tasks.rows,verified,verificationStatus,verification:safeVerification};
+      if(JSON.stringify(result).length>250000) throw new Error('Verification result exceeds storage limit.');
+      await db.query("UPDATE runs SET status='completed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,result]);
+      const message=verificationStatus==='structural_checks_passed'
+        ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
+        : verificationStatus==='issues_found'
+          ? 'Verification checks found incomplete evidence. The run is not verified.'
+          : 'Verification was unavailable. The run is not verified.';
+      await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[candidate.workspaceId,candidate.runId,'run.verification_completed',message,{verified,verificationStatus,checkCount:Array.isArray(safeVerification.checks)?safeVerification.checks.length:0}]);
+      await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+      return true;
+    });
+  }
+
   async function processCandidate(candidate) {
+    const currentRun=await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const result=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
+      return result.rows[0]?.status||null;
+    });
+    if(currentRun==='verifying') {
+      if(typeof verifyRun!=='function') { await releaseCandidate(candidate); return false; }
+      let verification;
+      try {
+        verification=await verifyRun({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId});
+      } catch(error) {
+        logger.error('KEY run verification failed',{runId:candidate.runId,code:failure(error).code});
+        verification={verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',semanticVerification:'not_performed',checks:[],findings:[{id:'verifier_unavailable',message:'Verification could not be completed.'}]};
+      }
+      return finalizeVerification(candidate,verification);
+    }
     const task=await claim(candidate);
     await releaseCandidate(candidate);
     if(!task) return false;
