@@ -16,6 +16,7 @@ import { DatabaseConfigurationError } from './db/pool.js';
 import { getEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
+const credentialBroker=getEnvironmentCredentialBroker();
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
@@ -24,11 +25,16 @@ app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader
 app.use(express.json({limit:'1mb'}));
 app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
-app.get('/api/v1/health',(_req,res)=>res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok'},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured'}}));
+app.get('/api/v1/health',async(_req,res)=>{
+ let broker='ok';
+ try { await credentialBroker.health(); } catch { broker='unavailable'; }
+ const healthy=broker==='ok';
+ return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',credentialBroker:broker},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialBroker:process.env.KEY_CREDENTIAL_REDIS_URL?'configured':'not_configured'}});
+});
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
-app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin,credentialBroker:getEnvironmentCredentialBroker()}));
+app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin,credentialBroker}));
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
