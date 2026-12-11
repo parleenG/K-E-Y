@@ -29,7 +29,10 @@ export function normalizeProviderUsage(provider, data) {
           ? 0
           : tokenCount(usage.cachedContentTokenCount),
         cacheCreationInputTokens: null,
-        reasoningOutputTokens: tokenCount(usage.thoughtsTokenCount),
+        // Google documents omitted thoughtsTokenCount as no thinking tokens for the response.
+        reasoningOutputTokens: usage.thoughtsTokenCount === null || usage.thoughtsTokenCount === undefined
+          ? 0
+          : tokenCount(usage.thoughtsTokenCount),
         providerTotalTokens: tokenCount(usage.totalTokenCount)
       }
     : provider === 'anthropic'
