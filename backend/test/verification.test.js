@@ -44,6 +44,18 @@ test('a pass is verified only when the reviewer uses a different provider or mod
  ]);
  assert.equal(sameModel.verified,false);
  assert.equal(sameModel.status,'limited_independence');
+
+ const sameVendorDifferentConnection=deriveRunVerification([
+  {task_key:'final_synthesis',input:{modelId:'model-a',providerType:'openai'},assigned_provider_connection_id:'connection-a'},
+  {task_key:'final_verification',input:{modelId:'model-a',providerType:'openai'},assigned_provider_connection_id:'connection-b',result:{text:passingText}}
+ ]);
+ assert.equal(sameVendorDifferentConnection.status,'limited_independence');
+
+ const separateProvider=deriveRunVerification([
+  {task_key:'final_synthesis',input:{modelId:'model-a',providerType:'openai'},assigned_provider_connection_id:'connection-a'},
+  {task_key:'final_verification',input:{modelId:'model-a',providerType:'gemini'},assigned_provider_connection_id:'connection-b',result:{text:passingText}}
+ ]);
+ assert.equal(separateProvider.verified,true);
 });
 
 test('failed, uncertain and unavailable reviews never claim verification',()=>{
