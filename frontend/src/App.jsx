@@ -5898,6 +5898,7 @@ Return ONLY valid JSON matching this schema:
               ? `Update the existing application "${targetBuild.title}" in place. Preserve all existing working behavior outside the requested change. Current version: ${targetBuild.currentVersion || 1}. Existing source (may be truncated if unusually large):\n${String(targetBuild.htmlDoc || '').slice(0, 40000)}\nReturn the complete updated runnable HTML artifact.`
               : ''
           ].filter(Boolean).join('\n\n').slice(0, 50000),
+          assignedAgentId: agent?.id || null,
           providerConnectionId: serverProviders.find((provider) => provider.id === task.providerId)?.serverConnectionId,
           modelId: task.modelId,
           dependsOn: task.dependencies || [],
@@ -5905,12 +5906,16 @@ Return ONLY valid JSON matching this schema:
             modelId: task.modelId,
             maxOutputTokens: 1024,
             agentRole: 'responder',
+            agentName: String(agent?.name || 'Responder').slice(0, 120),
+            agentInstructions: String(agent?.systemPrompt || '').slice(0, 8000),
             attachments: attachmentContext
           } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
             complexity: task.complexity || 'medium',
             agentRole: agent?.role || 'worker',
+            agentName: String(agent?.name || 'Specialist').slice(0, 120),
+            agentInstructions: String(agent?.systemPrompt || '').slice(0, 8000),
             project: projectContext,
             memories: memoryContext,
             attachments: attachmentContext
@@ -5926,11 +5931,14 @@ Return ONLY valid JSON matching this schema:
           'Preserve important implementation details and distinguish confirmed results from assumptions.',
           buildRequested ? 'If the objective asks for a build, preserve the complete runnable HTML/CSS/JS artifact in a fenced code block.' : ''
         ].filter(Boolean).join(' '),
+        assignedAgentId: synthAgent?.id || null,
         providerConnectionId: synthRoute.provider.serverConnectionId,
         modelId: synthRoute.model.id,
         dependsOn: routedTasks.map((task) => task.id),
         input: {
           modelId: synthRoute.model.id,
+          agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
+          agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
           objective,
           buildRequested,
           outputFormat: 'markdown'
