@@ -6127,7 +6127,7 @@ Return ONLY valid JSON matching this schema:
           'Derive explicit acceptance criteria from the objective. Check completeness, correctness, consistency, safety, and runnable behavior where a build was requested.',
           'Do not rewrite the deliverable and do not assume the synthesizer is correct. Identify unsupported claims and missing evidence.',
           'Limit the review to at most 8 high-value checks. Return ONLY valid JSON with this exact shape: {"verdict":"pass|fail|needs_review","summary":"concise evidence-based conclusion","checks":[{"criterion":"specific acceptance criterion","status":"pass|fail|uncertain","evidence":"specific evidence from the deliverable or completed task results"}]}.',
-          'Use verdict pass only when every listed check passes with concrete evidence. Use fail for a confirmed unmet criterion. Use needs_review when evidence is insufficient or ambiguity remains.'
+          'Use verdict pass only when every listed check passes with concrete evidence. Use fail for a confirmed unmet criterion. Use needs_review when evidence is insufficient or ambiguity remains, including when any dependency result is marked truncated.'
         ].join(' '),
         assignedAgentId: verifierAgent?.id || null,
         providerConnectionId: verifierRoute.provider.serverConnectionId,
