@@ -71,9 +71,9 @@ export function createTaskWorker({
       const dependencies=await db.query(
         `SELECT p.task_key,p.title,
                 LEFT(COALESCE(p.result->>'text',p.result->>'output',''),
-                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 900 ELSE 5000 END) AS output,
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output,
                 (LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>
-                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 900 ELSE 5000 END) AS output_truncated
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
