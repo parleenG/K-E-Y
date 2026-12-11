@@ -55,7 +55,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
 
     const geminiHighTier = await priceProviderUsageAttempt(db, {
       provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
-      usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202002}
+      usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202001}
     });
     assert.equal(geminiHighTier.status,'priced');
     assert.ok(Math.abs(geminiHighTier.estimatedCost-0.0005300025)<1e-12);
