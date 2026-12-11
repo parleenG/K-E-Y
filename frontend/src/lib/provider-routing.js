@@ -162,3 +162,35 @@ export function selectProviderRoute({
     reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})${signals.length ? ' · ' + signals.join(' · ') : ''}`
   };
 }
+
+export function buildFallbackRoutes({
+  providers = [],
+  agent = null,
+  task = {},
+  routingStrategy = 'balanced',
+  providerTelemetry = {},
+  primaryProviderId = null,
+  maxFallbacks = 2
+} = {}) {
+  const routes = [];
+  const excluded = primaryProviderId ? [primaryProviderId] : [];
+  const limit = Math.max(0, Math.min(3, Number(maxFallbacks) || 0));
+  for (let index = 0; index < limit; index += 1) {
+    const route = selectProviderRoute({
+      providers,
+      agent: { ...agent, preferredProviderId: null, preferredModelId: 'auto' },
+      task,
+      routingStrategy,
+      providerTelemetry,
+      excludeProviderIds: excluded
+    });
+    if (!route?.provider?.serverConnectionId || !route?.model?.id) break;
+    routes.push({
+      providerConnectionId: route.provider.serverConnectionId,
+      providerType: route.provider.typeId,
+      modelId: route.model.id
+    });
+    excluded.push(route.provider.id);
+  }
+  return routes;
+}
