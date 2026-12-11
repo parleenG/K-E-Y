@@ -50,7 +50,7 @@ test('provider-reported reasoning tokens already included in output are not doub
     reasoning_output_included_in_output:true
   });
   assert.equal(result.status,'priced');
-  assert.equal(result.estimatedCost,0.0006);
+  assert.ok(Math.abs(result.estimatedCost-0.0006)<1e-12);
   assert.equal(result.snapshot.rates.reasoningOutputIncludedInOutput,true);
   assert.equal(result.snapshot.componentsUsd.reasoningOutput,0);
 });
