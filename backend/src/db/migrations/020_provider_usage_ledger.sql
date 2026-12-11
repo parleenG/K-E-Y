@@ -109,7 +109,7 @@ CREATE POLICY provider_usage_events_worker_update
   );
 
 REVOKE ALL ON TABLE public.provider_usage_events FROM PUBLIC;
-DO $
+DO $roles$
 DECLARE role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
@@ -118,6 +118,6 @@ BEGIN
     END IF;
   END LOOP;
 END
-$;
+$roles$;
 GRANT SELECT ON TABLE public.provider_usage_events TO key_app_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.provider_usage_events TO key_worker;
