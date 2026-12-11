@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
-import { withWorkspaceTransaction } from '../db/pool.js';
+import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SESSION_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -51,7 +51,7 @@ function publicSession(row) {
 export function createChatSessionRouter({
   production = false,
   webOrigin = 'http://localhost:5173',
-  databaseContext = { withWorkspaceTransaction }
+  databaseContext = { withUserTransaction, withWorkspaceTransaction }
 } = {}) {
   const router = Router();
   const authenticate = createAuthMiddleware({ production, databaseContext });
