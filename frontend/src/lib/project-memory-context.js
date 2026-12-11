@@ -56,7 +56,8 @@ export function selectRelevantProjectMemories(memories, {
   const hasRelevantMatch = ranked.some((item) => item.score >= 1);
   const selected = [];
   let characterCount = 0;
-  for (const item of ranked) {
+  const rankedCandidates = hasRelevantMatch ? ranked.filter((item) => item.score >= 1) : ranked;
+  for (const item of rankedCandidates) {
     if (selected.length >= Math.max(1, Math.min(8, maxItems))) break;
     const remaining = maxChars - characterCount;
     if (remaining <= 120) break;
