@@ -6032,7 +6032,7 @@ Return ONLY valid JSON matching this schema:
           providers: alternateProviders,
           agent: verifierAgent,
           task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
-          routingStrategy: 'quality'
+          routingStrategy: 'balanced'
         });
         if (!verifierRoute) {
           const alternateModel = (synthRoute.provider.models || []).find((model) => model.enabled !== false && model.id !== synthRoute.model.id);
@@ -6122,7 +6122,7 @@ Return ONLY valid JSON matching this schema:
           'Independently audit the final synthesized deliverable against the original objective and the completed specialist evidence.',
           'Derive explicit acceptance criteria from the objective. Check completeness, correctness, consistency, safety, and runnable behavior where a build was requested.',
           'Do not rewrite the deliverable and do not assume the synthesizer is correct. Identify unsupported claims and missing evidence.',
-          'Return ONLY valid JSON with this exact shape: {"verdict":"pass|fail|needs_review","summary":"concise evidence-based conclusion","checks":[{"criterion":"specific acceptance criterion","status":"pass|fail|uncertain","evidence":"specific evidence from the deliverable or completed task results"}]}.',
+          'Limit the review to at most 8 high-value checks. Return ONLY valid JSON with this exact shape: {"verdict":"pass|fail|needs_review","summary":"concise evidence-based conclusion","checks":[{"criterion":"specific acceptance criterion","status":"pass|fail|uncertain","evidence":"specific evidence from the deliverable or completed task results"}]}.',
           'Use verdict pass only when every listed check passes with concrete evidence. Use fail for a confirmed unmet criterion. Use needs_review when evidence is insufficient or ambiguity remains.'
         ].join(' '),
         assignedAgentId: verifierAgent?.id || null,
@@ -6131,7 +6131,7 @@ Return ONLY valid JSON matching this schema:
         dependsOn: [...routedTasks.map((task) => task.id), 'final_synthesis'],
         input: {
           modelId: verifierRoute.model.id,
-          maxOutputTokens: 2048,
+          maxOutputTokens: 1400,
           agentRole: 'verifier',
           agentName: String(verifierAgent?.name || 'Quality Verifier').slice(0, 120),
           agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
