@@ -85,7 +85,7 @@ Edit `.env` with a terminal editor such as `nano .env`. Set:
 - `NODE_ENV=development`.
 - `API_HOST=127.0.0.1`.
 - `API_PORT=4000`.
-- `WEB_ORIGIN=http://localhost:5173`.
+- `WEB_ORIGIN=http://127.0.0.1:5173`.
 - `DATABASE_SSL=false` only for a local PostgreSQL server. For hosted PostgreSQL, follow its TLS requirements and set `DATABASE_SSL=true` where required.
 
 Generate a vault key without printing it into the terminal output:
@@ -168,7 +168,7 @@ A successful CI run validates the code and tests in GitHub's environment. The st
 - **API reports database not configured:** check that `.env` contains `DATABASE_URL` after `npm run db:setup-roles`.
 - **Worker cannot connect:** check `KEY_WORKER_DATABASE_URL`, membership in `key_worker`, and that API and worker use the same vault key/version.
 - **Database role setup fails:** the migration URL needs permission to create roles and apply grants. Do not replace runtime credentials with a superuser URL.
-- **Browser cannot reach API:** keep the Vite URL at `http://127.0.0.1:5173`, API on port 4000, and `WEB_ORIGIN=http://localhost:5173`; if you change the browser host, update `WEB_ORIGIN` to match exactly.
+- **Browser cannot reach API:** keep the Vite URL at `http://127.0.0.1:5173`, API on port 4000, and `WEB_ORIGIN=http://127.0.0.1:5173`; if you change the browser host, update `WEB_ORIGIN` to match exactly.
 - **Port already in use:** stop the previous process or change the port consistently in `.env` and the Vite configuration/proxy.
 - **Voice controls unavailable:** core app functionality does not require the optional Python voice sidecars. Browser speech support varies by browser.
 
