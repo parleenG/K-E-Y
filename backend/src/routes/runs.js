@@ -67,6 +67,8 @@ function positiveLimit(value,fallback,maximum) { const parsed=Number(value);retu
 
 export function createRunRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction},maxActiveRuns=positiveLimit(process.env.KEY_MAX_ACTIVE_RUNS_PER_WORKSPACE,5,1000),maxActiveTasks=positiveLimit(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE,100,10000)}={}) {
   const router=Router();
+  const activeRunLimit=positiveLimit(maxActiveRuns,5,1000);
+  const activeTaskLimit=positiveLimit(maxActiveTasks,100,10000);
   const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req) {
     const origin=req.get('origin');
@@ -120,14 +122,14 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         "SELECT COUNT(*)::int AS count FROM runs WHERE workspace_id=$1 AND status=ANY($2::text[])",
         [workspaceId,ACTIVE_RUNS]
       );
-      if(activeRunCount.rows[0].count>=maxActiveRuns) {
+      if(activeRunCount.rows[0].count>=activeRunLimit) {
         throw apiError(429,'WORKSPACE_ACTIVE_RUN_LIMIT','This workspace has reached its active run limit. Wait for a run to finish or cancel one before starting another.');
       }
       const activeTaskCount=await db.query(
         "SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",
         [workspaceId,ACTIVE_RUNS,['pending','ready','running','waiting_approval','verifying']]
       );
-      if(activeTaskCount.rows[0].count+tasks.length>maxActiveTasks) {
+      if(activeTaskCount.rows[0].count+tasks.length>activeTaskLimit) {
         throw apiError(429,'WORKSPACE_ACTIVE_TASK_LIMIT','This workspace has reached its active task limit. Wait for tasks to finish or cancel an active run before starting another.');
       }
       if(projectId) {
