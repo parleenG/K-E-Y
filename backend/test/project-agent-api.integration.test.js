@@ -30,6 +30,7 @@ const databaseContext={
   return operation({async query(sql,params=[]){
    if(sql.includes('FROM projects WHERE workspace_id=$1 ORDER BY'))return result([...projects.values()].filter((p)=>p.workspace_id===params[0]));
    if(sql.startsWith('INSERT INTO projects')){const row={id:params[0],workspace_id:params[1],created_by:params[2],name:params[3],description:params[4],created_at:new Date(),updated_at:new Date()};projects.set(row.id,row);return result([row]);}
+   if(sql.startsWith('SELECT id FROM projects')){const row=projects.get(params[1]);return result(row&&row.workspace_id===params[0]?[{id:row.id}]:[]);}
    if(sql.startsWith('SELECT id,created_by FROM projects')){const row=projects.get(params[1]);return result(row&&row.workspace_id===params[0]?[row]:[]);}
    if(sql.startsWith('UPDATE projects SET')){const row=projects.get(params[1]);if(!row||row.workspace_id!==params[0])return result([]);row.name=params[2]??row.name;row.description=params[3]??row.description;row.updated_at=new Date();return result([row]);}
    if(sql.includes('FROM agents WHERE workspace_id=$1 AND project_id IS NULL ORDER BY'))return result([...agents.values()].filter((a)=>a.workspace_id===params[0]));
