@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculatePricedUsage } from '../src/workers/provider-usage-pricing.js';
+const base={input_usd_per_million:2,output_usd_per_million:8,cached_input_usd_per_million:null,cache_creation_usd_per_million:null,reasoning_output_usd_per_million:null};
+
+test('missing rate or primary usage never becomes zero cost',()=>{
+  assert.equal(calculatePricedUsage({inputTokens:10,outputTokens:5},null).estimatedCost,null);
+  assert.equal(calculatePricedUsage({inputTokens:null,outputTokens:5},base).status,'unavailable');
+});
+test('explicit zero rates remain valid and distinct from absent catalogue rows',()=>{
+  const result=calculatePricedUsage({inputTokens:0,outputTokens:0},{...base,input_usd_per_million:0,output_usd_per_million:0});
+  assert.equal(result.status,'priced');assert.equal(result.estimatedCost,0);
+});
+test('cached input and reasoning output use separate rates without double counting',()=>{
+  const result=calculatePricedUsage({inputTokens:100,outputTokens:50,cachedInputTokens:20,reasoningOutputTokens:10},{...base,cached_input_usd_per_million:0.5,reasoning_output_usd_per_million:12});
+  assert.equal(result.status,'priced');
+  assert.ok(Math.abs(result.estimatedCost-0.00069)<1e-12);
+});
+test('unsupported reported usage categories make the estimate unavailable',()=>{
+  const result=calculatePricedUsage({inputTokens:100,outputTokens:50,cacheCreationInputTokens:5},base);
+  assert.equal(result.status,'unavailable');assert.equal(result.estimatedCost,null);
+});
+test('inconsistent subcategory totals are not priced',()=>{
+  assert.equal(calculatePricedUsage({inputTokens:10,outputTokens:5,cachedInputTokens:11},base).status,'unavailable');
+});
