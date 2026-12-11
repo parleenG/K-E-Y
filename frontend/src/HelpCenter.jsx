@@ -104,7 +104,7 @@ export default function HelpCenter({ onOpenProviders }) {
 
       <div className="hc-status-note">
         <div className="hc-status-note-icon"><ShieldAlert size={18}/></div>
-        <div><strong>Credential architecture notice</strong><p>This preview still uses the encrypted server-side provider vault. The planned zero-persistence credential-session system is not active yet. We will update the connection and reconnection instructions when that migration is implemented and verified.</p></div>
+        <div><strong>Credential architecture notice</strong><p>Provider credentials use a shared volatile Redis-compatible broker with a 24-hour sliding expiry. API keys are not written to PostgreSQL or task queues. If the broker restarts, its in-memory sessions are lost and providers must be reconnected.</p></div>
       </div>
 
       <div className="hc-layout">
@@ -145,15 +145,15 @@ export default function HelpCenter({ onOpenProviders }) {
 
           <section id="hc-sessions" className="hc-section">
             <div className="hc-section-kicker">04 / SESSION LIFECYCLE</div><h2>Sessions, expiry, and reconnecting</h2>
-            <div className="hc-future-note"><Clock3 size={18}/><div><strong>Zero-persistence reconnect flow — planned, not active in this preview</strong><p>The intended design is to keep provider credentials in a short-lived, isolated credential session. The proposed default is 24 hours, with renewal while active. Closing the app should not automatically force a reconnect while that session remains valid. A broker restart or session expiry may require reconnecting.</p></div></div>
+            <div className="hc-future-note"><Clock3 size={18}/><div><strong>Zero-persistence reconnect flow — active</strong><p>K.E.Y. keeps credentials in a shared volatile broker for 24 hours. Provider requests and active-app heartbeats renew the expiry. Closing the app does not immediately disconnect providers: reopening within the remaining session lifetime should work. If 24 hours pass without renewal, or the broker restarts, reconnect the provider.</p></div></div>
             <h3>What the future reconnect flow should look like</h3>
             <ol className="hc-numbered-list"><li>Open Providers &amp; Models and find the provider marked <b>Session expired</b>.</li><li>Select <b>Reconnect</b> and enter a fresh provider API key.</li><li>K.E.Y. validates the key and starts a new temporary credential session.</li><li>Wait for the provider to show <b>Connected</b>, then retry the failed task if needed.</li></ol>
-            <p className="hc-small-note">Until the migration is complete, this preview continues to use the existing encrypted vault connection flow. Do not rely on the planned 24-hour session behaviour yet.</p>
+            <p className="hc-small-note">If a session is active, the provider list shows Connected and its session is renewed while K.E.Y. is actively used. A broker restart clears all sessions. PostgreSQL keeps only provider metadata, so K.E.Y. cannot restore an API key after that restart.</p>
           </section>
 
           <section id="hc-security" className="hc-section">
             <div className="hc-section-kicker">05 / SECURITY</div><h2>Credential handling and privacy</h2>
-            <div className="hc-security-grid"><div><LockKeyhole size={19}/><b>Current preview</b><p>Provider credentials are sent to the backend and stored encrypted in the server-side vault. They are not returned to the browser after saving.</p></div><div><ShieldCheck size={19}/><b>Target architecture</b><p>Zero persistent API-key storage: temporary isolated credentials only, with expiry and deletion on disconnect. This is a design target, not yet a live guarantee.</p></div></div>
+            <div className="hc-security-grid"><div><LockKeyhole size={19}/><b>Current implementation</b><p>Provider credentials are sent to the backend over HTTPS and held in a volatile shared broker. They are not stored in PostgreSQL, task queue payloads, browser storage, or permanent application files.</p></div><div><ShieldCheck size={19}/><b>Storage boundary</b><p>Redis-compatible broker storage is configured with RDB snapshots and append-only persistence disabled. Sessions expire after 24 hours of inactivity and are deleted on disconnect. Broker restart clears active sessions.</p></div></div>
             <p className="hc-small-note">Never share API keys in screenshots, logs, issue reports, public repositories, or support conversations. Rotate a key with the provider if you believe it has been exposed.</p>
           </section>
 
@@ -168,7 +168,7 @@ export default function HelpCenter({ onOpenProviders }) {
             <div className="hc-faq"><h3>Frequently asked questions</h3>{faqItems.map((item, index) => <div className="hc-faq-item" key={item.q}><button type="button" onClick={() => setOpenFaq(openFaq === index ? -1 : index)} aria-expanded={openFaq === index}><span>{item.q}</span><ArrowDown className={openFaq === index ? 'rotated' : ''} size={15}/></button>{openFaq === index && <p>{item.a}</p>}</div>)}</div>
           </section>
 
-          <footer className="hc-footer"><ShieldCheck size={16}/><span>Documentation should match the shipped behaviour. Security and session claims will be updated only after implementation and verification.</span></footer>
+          <footer className="hc-footer"><ShieldCheck size={16}/><span>The credential broker refuses to start storing sessions unless Redis reports RDB snapshots and append-only persistence disabled. Production must also restrict broker network access and use TLS.</span></footer>
         </main>
       </div>
     </section>
