@@ -2365,7 +2365,9 @@ function UsageCostWorkspace({ runs, workspaceId }) {
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.cachedInputTokens)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.cacheCreationInputTokens)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{token(event.reasoningOutputTokens)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{event.estimatedCost === null || event.estimatedCost === undefined ? '—' : '{event.startedAt ? new Date(event.startedAt).toLocaleString() : '—'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{event.estimatedCost === null || event.estimatedCost === undefined ? '—' : '$' + Number(event.estimatedCost).toFixed(6)}</td>
+                    <td className="px-3 py-2 capitalize">{event.pricingStatus || 'unavailable'}{event.pricingRateId && <div className="text-[10px] text-slate-400">Rate snapshot saved</div>}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{event.startedAt ? new Date(event.startedAt).toLocaleString() : '—'}</td>
                   </tr>;
                 })}
               </tbody>
