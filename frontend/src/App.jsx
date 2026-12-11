@@ -5206,10 +5206,9 @@ function KEYOSApp() {
           });
           const data = await readProviderApiResponse(response);
           migratedMemories.push(data.memory);
-        }
-        if (migratedMemories.length && !cancelled) {
-          const migratedIds = new Set(legacyMemories.map((memory) => memory.id));
-          setMemories((previous) => [...previous.filter((memory) => !migratedIds.has(memory.id)), ...migratedMemories]);
+          if (!cancelled) {
+            setMemories((previous) => [data.memory, ...previous.filter((item) => item.id !== memory.id)]);
+          }
         }
       } catch (error) {
         projectAgentBootstrapRef.current.delete(bootstrapKey);
