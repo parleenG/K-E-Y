@@ -86,6 +86,14 @@ test('model review failure, uncertainty and invalid responses never pass verific
   });
   assert.equal(needsReview.verificationStatus,'model_review_needs_review');
 
+  const passWithUncertainEvidence=verifyRunEvidence({
+    objective:'Complete the objective.',
+    tasks:[synthesis,{...separate,task_key:'final_verification',result:{text:JSON.stringify({verdict:'pass',summary:'The reviewer found a possible gap.',checks:[{criterion:'Correctness',status:'uncertain',evidence:'The supplied output does not establish this criterion.'}]})}}],
+    dependencies:[]
+  });
+  assert.equal(passWithUncertainEvidence.verificationStatus,'model_review_needs_review');
+  assert.equal(passWithUncertainEvidence.verified,false);
+
   const unavailable=verifyRunEvidence({
     objective:'Complete the objective.',
     tasks:[synthesis,{...separate,task_key:'final_verification',result:{verificationError:{code:'PROVIDER_UNAVAILABLE'}}}],
