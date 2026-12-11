@@ -148,7 +148,7 @@ export function createRunVerifier({ databaseContext = { withWorkspaceTransaction
       );
       const dependencyRows = await db.query(
         `SELECT d.task_id,d.depends_on_task_id,p.task_key AS dependency_key,p.status AS dependency_status,p.result AS dependency_result,
-           CASE WHEN t.task_key='final_verification' AND LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>900 THEN true ELSE false END AS output_truncated
+           CASE WHEN t.task_key='final_verification' AND LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>3000 THEN true ELSE false END AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks t ON t.workspace_id=d.workspace_id AND t.id=d.task_id
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
