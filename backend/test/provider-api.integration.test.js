@@ -50,7 +50,7 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     await admin.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO '+role);
     await admin.query('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
     await admin.query('INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4),($5,$6,$7,now(),$4)',[userId,email,'Provider Test','18-plus-v1',otherUserId,otherEmail,'Other User']);
-    await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',[workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId]);
+    await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id,plan_code) VALUES ($1,$2,$3,$4,$9),($5,$6,$7,$8,$9)',[workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId,'ultimate']);
     await admin.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4),($5,$6,$3,$4)',[workspaceId,userId,'owner','active',otherWorkspaceId,otherUserId]);
     await admin.query("INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[userId,createHash('sha256').update(sessionToken).digest()]);
     const runtimeUrl=new URL(process.env.DATABASE_URL);runtimeUrl.username=role;runtimeUrl.password=rolePassword;
