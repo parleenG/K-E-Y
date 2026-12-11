@@ -43,11 +43,24 @@ function modelRecord(model, { id, name, contextWindow, maxOutputTokens } = {}) {
   };
 }
 
+function joinEndpoint(baseUrl, path) {
+  return baseUrl.replace(/\\/+$/, '') + path;
+}
+
 export function providerModelsUrl(provider, baseUrl) {
-  if (provider === 'perplexity') return baseUrl + '/router/v1/models';
-  if (provider === 'deepseek') return baseUrl.replace(/\/v1$/, '') + '/models';
-  if (provider === 'anthropic') return baseUrl + '/models?limit=1000&lifecycle%5B%5D=active';
-  return baseUrl + '/models';
+  if (provider === 'perplexity') return joinEndpoint(baseUrl, '/router/v1/models');
+  if (provider === 'deepseek') return joinEndpoint(baseUrl.replace(/\\/v1$/, ''), '/models');
+  if (provider === 'anthropic') return joinEndpoint(baseUrl, '/models?limit=1000&lifecycle%5B%5D=active');
+  return joinEndpoint(baseUrl, '/models');
+}
+
+function isAvailableModel(model) {
+  if (!model || model.lifecycle === 'retired' || model.lifecycle === 'deprecated') return false;
+  if (typeof model.shutdown_date === 'string') {
+    const shutdownTime = Date.parse(model.shutdown_date);
+    if (Number.isFinite(shutdownTime) && shutdownTime <= Date.now()) return false;
+  }
+  return true;
 }
 
 export function normalizeProviderModels(provider, payload) {
