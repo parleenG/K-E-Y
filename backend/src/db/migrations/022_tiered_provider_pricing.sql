@@ -30,21 +30,21 @@ INSERT INTO public.provider_model_pricing (
   input_tokens_min,input_tokens_max,reasoning_output_included_in_output,cached_input_must_be_zero
 ) VALUES
 (
-  'gemini','gemini-2.5-pro',1.25,10.00,NULL,NULL,NULL,
+  'gemini','gemini-2.5-pro',1.25,10.00,NULL,NULL,10.00,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
-  'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts <=200K tokens. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
+  'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts <=200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
   '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,200001,true,true
 ),
 (
-  'gemini','gemini-2.5-pro',2.50,15.00,NULL,NULL,NULL,
+  'gemini','gemini-2.5-pro',2.50,15.00,NULL,NULL,15.00,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
-  'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
+  'Google Standard paid-tier text rates verified 2026-12-12. Applies to prompts >200K tokens. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
   '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',200001,NULL,true,true
 ),
 (
   'gemini','gemini-2.5-flash-lite',0.10,0.40,NULL,NULL,NULL,
   '2026-12-12 00:00:00+00',NULL,'https://ai.google.dev/gemini-api/docs/pricing',
-  'Google Standard paid-tier text rates verified 2026-12-12. Output price includes thinking tokens. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
+  'Google Standard paid-tier text rates verified 2026-12-12. Thinking tokens are reported separately and charged at the same output rate. Positive cached-input usage is unpriced; cache storage, audio, grounding/tools, batch/flex/priority, free-tier credits and non-token fees are excluded. Estimate, not provider invoice.',
   '2026-12-12 00:00:00+00','2026-12-12-google-standard-v1',0,NULL,true,true
 )
 ON CONFLICT (provider,model_id,effective_from,input_tokens_min) DO NOTHING;
