@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../src/workspace-management-polish.css', import.meta.url), 'utf8');
+const workspaceRoute = await readFile(new URL('../../backend/src/routes/workspace.js', import.meta.url), 'utf8');
 
 test('specialist agents can edit their role, instructions, capabilities and runtime', () => {
   for (const fragment of [
@@ -24,6 +25,7 @@ test('project memory entries can be edited through the existing scoped API', () 
     'method: \'PATCH\'',
     'SECRET_LIKE_MEMORY'
   ]) assert.ok(app.includes(fragment), 'missing memory edit behavior: ' + fragment);
+  assert.match(workspaceRoute, /SECRET_LIKE_MEMORY/);
 });
 
 test('projects can be renamed and their scope updated through the existing API', () => {
