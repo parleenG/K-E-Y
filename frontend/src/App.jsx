@@ -6022,7 +6022,7 @@ Return ONLY valid JSON matching this schema:
       if (!directResponse && !synthRoute?.provider?.serverConnectionId) {
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
-      const verifierAgent = directResponse ? null : agents.find((agent) => agent.role === 'verifier' && agent.enabled) || agents.find((agent) => agent.enabled) || agents[0];
+      const verifierAgent = directResponse ? null : agents.find((agent) => agent.role === 'verifier' && agent.enabled) || agents.find((agent) => agent.enabled && agent.id !== synthAgent?.id) || synthAgent || agents[0];
       let verifierRoute = null;
       if (!directResponse) {
         const alternateProviders = serverProviders.filter((provider) => provider.serverConnectionId !== synthRoute.provider.serverConnectionId);
