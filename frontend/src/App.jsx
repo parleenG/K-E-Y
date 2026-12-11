@@ -1551,7 +1551,7 @@ function OrchestratorWorkspace({
                         </button>
                       )}
                       {run.totalTokens > 0 && (
-                        <span className="font-mono">{run.totalTokens.toLocaleString()} tok</span>
+                        <span className="font-mono">{run.totalTokens.toLocaleString()} reported tok</span>
                       )}
                       <button
                         type="button"
@@ -2299,7 +2299,7 @@ function UsageCostWorkspace({ runs }) {
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
           <div className="text-[11px] text-slate-500">Reported tokens</div>
           <div className="text-xl font-semibold text-slate-900 mt-1">{(totals.input + totals.output).toLocaleString()}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{totals.reportedTasks} tasks with provider usage data</div>
+          <div className="text-[10px] text-slate-400 mt-1">{totals.reportedTasks} of {rows.length} tasks reported usage</div>
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
           <div className="text-[11px] text-slate-500">Input tokens</div>
@@ -4182,7 +4182,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             </div>
             {existing && sessionMetrics[existing.id] && (
               <div className="text-right font-mono text-[10.5px] text-slate-400 tabular-nums">
-                <div>{sessionMetrics[existing.id].tokens.toLocaleString()} tok</div>
+                <div>{sessionMetrics[existing.id].tokens.toLocaleString()} reported tok</div>
+                <div>{sessionMetrics[existing.id].reportedTasks}/{sessionMetrics[existing.id].totalTasks} tasks reported usage</div>
                 <div>{sessionMetrics[existing.id].costKnown ? '$' + sessionMetrics[existing.id].cost.toFixed(4) : 'Cost unknown'}</div>
               </div>
             )}
@@ -5440,8 +5441,8 @@ function KEYOSApp() {
       const modelId = result.model || row.input?.modelId || '';
       const model = provider?.models?.find((item) => item.id === modelId);
       const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
-      const inputTokens = usageReported ? result.inputTokens : 0;
-      const outputTokens = usageReported ? result.outputTokens : 0;
+      const inputTokens = usageReported ? result.inputTokens : null;
+      const outputTokens = usageReported ? result.outputTokens : null;
       const estimatedCost = usageReported
         ? calculateEstimatedCost(model, inputTokens, outputTokens)
         : null;
@@ -5480,8 +5481,9 @@ function KEYOSApp() {
         dependencies: Array.isArray(row.dependencies) ? row.dependencies.map((id) => taskKeyById.get(id)).filter(Boolean) : []
       }, fallbackStatus, existing?.tasks || []));
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
-      const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
-      const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
+      const reportedTasks = tasks.filter((task) => task.usageReported);
+      const inputTokens = reportedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
+      const outputTokens = reportedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
       const totalCost = sumEstimatedCosts(tasks);
       return {
         ...(existing || {}),
@@ -5720,8 +5722,12 @@ function KEYOSApp() {
     for (const r of runs) {
       for (const t of r.tasks || []) {
         if (!t.providerId) continue;
-        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0, costKnown: true };
-        map[t.providerId].tokens += (t.inputTokens || 0) + (t.outputTokens || 0);
+        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0, costKnown: true, reportedTasks: 0, totalTasks: 0 };
+        map[t.providerId].totalTasks += 1;
+        if (t.usageReported && Number.isFinite(t.inputTokens) && Number.isFinite(t.outputTokens)) {
+          map[t.providerId].tokens += t.inputTokens + t.outputTokens;
+          map[t.providerId].reportedTasks += 1;
+        }
         if (Number.isFinite(t.estimatedCost)) map[t.providerId].cost += t.estimatedCost;
         else map[t.providerId].costKnown = false;
       }
@@ -6297,8 +6303,8 @@ Return ONLY valid JSON matching this schema:
         const actualModelId = result.model || template.modelId;
         const model = provider?.models?.find((item) => item.id === actualModelId);
         const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
-        const inputTokens = usageReported ? result.inputTokens : 0;
-        const outputTokens = usageReported ? result.outputTokens : 0;
+        const inputTokens = usageReported ? result.inputTokens : null;
+        const outputTokens = usageReported ? result.outputTokens : null;
         const estimatedCost = usageReported
           ? calculateEstimatedCost(model, inputTokens, outputTokens)
           : null;
@@ -6336,8 +6342,9 @@ Return ONLY valid JSON matching this schema:
         const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
         const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
-        const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
-        const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
+        const reportedTasks = mappedTasks.filter((task) => task.usageReported);
+        const inputTokens = reportedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
+        const outputTokens = reportedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
         const totalCost = sumEstimatedCosts(mappedTasks);
         updateRun({
           backendRunId,
@@ -6770,7 +6777,7 @@ Return ONLY valid JSON matching this schema:
         <div className="p-3 border-t border-slate-100 space-y-2">
           {!sidebarCollapsed && (
             <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 text-[11px] flex items-center justify-between text-slate-500 tabular-nums">
-              <span>Session Tokens</span>
+              <span>Reported Session Tokens</span>
               <span className="font-mono font-semibold text-slate-800">
                 {Object.values(sessionMetrics)
                   .reduce((s, m) => s + (m.tokens || 0), 0)
