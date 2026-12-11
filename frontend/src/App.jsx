@@ -7125,6 +7125,7 @@ Return ONLY valid JSON matching this schema:
               <TaskStatusBadge status={inspectedTask.status} />
               <span className="text-slate-500">Agent: {inspectedTask.assignedAgentName}</span>
               {inspectedTask.modelId && <span className="font-mono text-slate-500">· {inspectedTask.modelId}</span>}
+              {inspectedTask.fallbackUsed && <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-medium">Provider fallback used</span>}
             </div>
 
             {inspectedTask.verificationNote && (
