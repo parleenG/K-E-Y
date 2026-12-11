@@ -101,7 +101,8 @@ export function createCredentialBroker({ client, ttl = DEFAULT_TTL_SECONDS, now 
     return client.del(redisKey(scope));
   }
 
-  return Object.freeze({ put, get, inspect, renew, remove, health: ready, ttlSeconds: sessionTtl });
+  const health = async () => { await ready(); if (typeof client.ping === 'function') await client.ping(); };
+  return Object.freeze({ put, get, inspect, renew, remove, health, ttlSeconds: sessionTtl });
 }
 
 let environmentBroker;
