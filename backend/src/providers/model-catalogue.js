@@ -45,6 +45,7 @@ function modelRecord(model, { id, name, contextWindow, maxOutputTokens } = {}) {
 
 export function providerModelsUrl(provider, baseUrl) {
   if (provider === 'perplexity') return baseUrl + '/router/v1/models';
+  if (provider === 'deepseek') return baseUrl.replace(/\\/v1$/, '') + '/models';
   if (provider === 'anthropic') return baseUrl + '/models?limit=1000&lifecycle%5B%5D=active';
   return baseUrl + '/models';
 }
