@@ -104,6 +104,7 @@ async function shutdown(signal) {
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
+  await credentialBroker.health();
   process.stdout.write('KEY task worker started.\n');
   await worker.start();
 } finally {
