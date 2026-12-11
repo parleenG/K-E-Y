@@ -1225,6 +1225,8 @@ function OrchestratorWorkspace({
   const [voiceStatus, setVoiceStatus] = useState('');
   const [speakingRunId, setSpeakingRunId] = useState(null);
   const recognitionRef = useRef(null);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -1241,6 +1243,8 @@ function OrchestratorWorkspace({
 
   useEffect(() => () => {
     try { recognitionRef.current?.stop(); } catch {}
+    audioRef.current?.pause();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     stopSpeaking();
   }, []);
 
@@ -1267,14 +1271,47 @@ function OrchestratorWorkspace({
     try { recognition.start(); } catch { recognitionRef.current = null; setDictating(false); setVoiceStatus('Could not start microphone input.'); }
   };
 
-  const toggleSpeechOutput = (run) => {
-    if (speakingRunId === run.id) { stopSpeaking(); setSpeakingRunId(null); return; }
+  const toggleSpeechOutput = async (run) => {
+    if (speakingRunId === run.id) {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+      stopSpeaking();
+      setSpeakingRunId(null);
+      return;
+    }
+    setSpeakingRunId(run.id);
+    setVoiceStatus('Preparing spoken deliverable…');
+    try {
+      const response = await fetch('/api/v1/voice/speech', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: String(run.finalOutput || '').slice(0, 12000) })
+      });
+      if (response.ok) {
+        const blob = await response.blob();
+        audioUrlRef.current = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrlRef.current);
+        audioRef.current = audio;
+        audio.onended = () => {
+          setSpeakingRunId(null);
+          if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+          audioUrlRef.current = null;
+          audioRef.current = null;
+        };
+        await audio.play();
+        setVoiceStatus('Speaking with the configured OmniVoice service.');
+        return;
+      }
+    } catch { /* Use the built-in browser voice if the optional OmniVoice service is unavailable. */ }
     const started = speakText(run.finalOutput, {
       language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
       onEnd: () => setSpeakingRunId(null)
     });
-    if (started) { setSpeakingRunId(run.id); setVoiceStatus('Speaking deliverable with your browser voice.'); }
-    else setVoiceStatus('Speech output is not supported in this browser.');
+    if (started) setVoiceStatus('Using your browser voice. Configure OmniVoice for neural speech output.');
+    else { setSpeakingRunId(null); setVoiceStatus('Speech output is not supported in this browser.'); }
   };
 
   const handleFileAttach = async (e) => {
