@@ -56,6 +56,16 @@ test('OpenAI-compatible discovery accepts provider-specific context metadata and
   assert.equal(openRouter[0].contextWindow, 262144);
 });
 
+test('model discovery excludes models whose announced shutdown date has passed', () => {
+  const models = normalizeProviderModels('openai', {
+    data: [
+      { id: 'still-available', shutdown_date: '2999-01-01' },
+      { id: 'already-shut-down', shutdown_date: '2000-01-01' }
+    ]
+  });
+  assert.deepEqual(models.map((model) => model.id), ['still-available']);
+});
+
 test('model discovery ignores malformed records and does not invent IDs', () => {
   assert.deepEqual(normalizeProviderModels('openai', { data: [{ name: 'No ID' }, null, { id: 'valid-model' }] }).map((model) => model.id), ['valid-model']);
 });
