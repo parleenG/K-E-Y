@@ -57,7 +57,16 @@ export function createTaskWorker({
         AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
         WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')
         ORDER BY t.created_at,t.id LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[candidate.workspaceId,candidate.runId]);
-      if(!selected.rowCount) return null;
+      if(!selected.rowCount) {
+        const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+        if(counts.rows[0].open===0&&counts.rows[0].failed===0&&typeof verifyRun==='function') {
+          const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+          await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
+          await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks settled. Final verification is starting.',{taskCount:tasks.rowCount,verified:false}]);
+          await db.query("UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
+        }
+        return null;
+      }
       const task=selected.rows[0];
       const dependencies=await db.query(
         `SELECT p.task_key,p.title,LEFT(COALESCE(p.result->>'text',p.result->>'output',''),5000) AS output,(LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>5000) AS output_truncated
