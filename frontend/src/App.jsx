@@ -5323,15 +5323,19 @@ function KEYOSApp() {
         verified: summary.result?.verified === true,
         verificationStatus: summary.result?.verificationStatus || 'not_run',
         verificationChecks: summary.result?.verification?.checks || [],
-        verificationNote: summary.result?.verificationStatus === 'structural_checks_passed'
-          ? 'Deterministic structural checks passed. Semantic correctness has not been independently verified.'
-          : summary.result?.verificationStatus === 'issues_found'
-            ? 'Verification checks found incomplete evidence. This run is not verified.'
-            : summary.result?.verificationStatus === 'unavailable'
-              ? 'Verification was unavailable. This run is not verified.'
-              : summary.result?.verificationStatus === 'pending'
-                ? 'All tasks completed. Structural verification is running.'
-                : 'Independent verification has not run.'
+        verificationNote: summary.result?.verificationStatus === 'verified'
+          ? 'Structural checks and a separate-model review passed. Model review is evidence-based assistance, not a mathematical proof.'
+          : summary.result?.verificationStatus === 'structural_checks_passed'
+            ? 'Deterministic structural checks passed. No separate reviewer model was available, so semantic correctness is not independently reviewed.'
+            : summary.result?.verificationStatus === 'issues_found'
+              ? 'Verification checks found incomplete evidence. This run is not verified.'
+              : summary.result?.verificationStatus?.startsWith('model_review_')
+                ? 'Independent model review: ' + summary.result.verificationStatus.replace('model_review_', '').replaceAll('_', ' ') + '. This run is not marked verified.'
+                : summary.result?.verificationStatus === 'unavailable'
+                  ? 'Verification was unavailable. This run is not verified.'
+                  : summary.result?.verificationStatus === 'pending'
+                    ? 'Execution finished. Independent review and structural checks are running.'
+                    : 'Verification has not run.'
       };
     };
 
@@ -5854,6 +5858,24 @@ Return ONLY valid JSON matching this schema:
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
 
+      // Prefer a different model (and, when available, a different provider) for the final review.
+      // If no distinct model is connected, keep the run usable and report structural-only verification.
+      const verifierAgent = directResponse ? null
+        : agents.find((agent) => agent.enabled && agent.role === 'verifier') || synthAgent || agents[0];
+      const verifierProviders = directResponse ? [] : serverProviders.map((provider) => ({
+        ...provider,
+        models: (provider.models || []).filter((model) =>
+          model.enabled !== false &&
+          !(provider.id === synthRoute.provider.id && model.id === synthRoute.model.id)
+        )
+      })).filter((provider) => provider.models.length > 0);
+      const verifierRoute = directResponse ? null : ModelRouter.selectRoute({
+        providers: verifierProviders,
+        agent: verifierAgent,
+        task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
+        routingStrategy: 'quality'
+      });
+
       const attachmentContext = (attachments || []).slice(0, 5).map((attachment) => ({
         name: String(attachment.name || 'Attachment').slice(0, 160),
         content: String(attachment.content || '').slice(0, 3000)
@@ -5942,6 +5964,7 @@ Return ONLY valid JSON matching this schema:
         dependsOn: routedTasks.map((task) => task.id),
         input: {
           modelId: synthRoute.model.id,
+          providerType: synthRoute.provider.typeId,
           agentRole: 'synthesizer',
           agentName: String(synthAgent?.name || 'Synthesizer').slice(0, 120),
           agentInstructions: String(synthAgent?.systemPrompt || '').slice(0, 8000),
@@ -5958,6 +5981,34 @@ Return ONLY valid JSON matching this schema:
           outputFormat: 'markdown'
         }
       });
+
+      if (!directResponse && verifierRoute?.provider?.serverConnectionId) {
+        backendTasks.push({
+          key: 'final_verification',
+          title: 'Independent model review',
+          instructions: [
+            'Review the original objective, the final synthesis, and the completed specialist evidence supplied in dependencies.',
+            'Act as a skeptical independent reviewer. Do not rewrite the deliverable and do not assume the synthesis is correct.',
+            'Check up to 8 concrete acceptance criteria derived from the objective. Cite specific evidence from the supplied outputs for every check.',
+            'If evidence is missing, ambiguous, contradictory, or marked output_truncated, use status "uncertain" and verdict "needs_review". Never invent evidence.',
+            'Return ONLY JSON: {"verdict":"pass|fail|needs_review","summary":"brief assessment","checks":[{"criterion":"specific criterion","status":"pass|fail|uncertain","evidence":"specific evidence or what is missing"}]}.',
+            'Use verdict "pass" only when every check passes with direct evidence. Use "fail" when a required criterion is demonstrably unmet. Otherwise use "needs_review".'
+          ].join(' '),
+          providerConnectionId: verifierRoute.provider.serverConnectionId,
+          modelId: verifierRoute.model.id,
+          dependsOn: [...routedTasks.map((task) => task.id), 'final_synthesis'],
+          input: {
+            modelId: verifierRoute.model.id,
+            providerType: verifierRoute.provider.typeId,
+            agentRole: 'verifier',
+            agentName: String(verifierAgent?.name || 'Independent reviewer').slice(0, 120),
+            agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
+            maxOutputTokens: 1400,
+            objective,
+            outputFormat: 'strict_json'
+          }
+        });
+      }
 
       const createResponse = await fetch('/api/v1/runs', {
         method: 'POST',
