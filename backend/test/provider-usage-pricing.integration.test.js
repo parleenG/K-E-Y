@@ -41,7 +41,32 @@ test('versioned pricing selects effective rates and preserves finalized historic
   }
 
   try {
-    await db.query(
+    const geminiLowTier = await priceProviderUsageAttempt(db, {
+      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
+      usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000}
+    });
+    assert.equal(geminiLowTier.status,'priced');
+    assert.equal(geminiLowTier.estimatedCost,0.00026);
+    assert.deepEqual(geminiLowTier.snapshot.inputTokenRange,{minInclusive:0,maxExclusive:200001});
+    assert.equal(geminiLowTier.snapshot.rates.reasoningOutputIncludedInOutput,true);
+
+    const geminiHighTier = await priceProviderUsageAttempt(db, {
+      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
+      usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000}
+    });
+    assert.equal(geminiHighTier.status,'priced');
+    assert.ok(Math.abs(geminiHighTier.estimatedCost-0.0005150025)<1e-12);
+    assert.deepEqual(geminiHighTier.snapshot.inputTokenRange,{minInclusive:200001,maxExclusive:null});
+
+    const geminiFlashLite = await priceProviderUsageAttempt(db, {
+      provider:'gemini',modelId:'gemini-2.5-flash-lite',startedAt:new Date(),
+      usage:{inputTokens:1000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:0}
+    });
+    assert.equal(geminiFlashLite.status,'priced');
+    assert.equal(geminiFlashLite.estimatedCost,0.0005);
+
+    await db.query('INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4)',
+      [userId,email,'Pricing Integration Test','18-plus-v1']);
       'INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4)',
       [userId,email,'Pricing Integration Test','18-plus-v1']
     );
