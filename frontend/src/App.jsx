@@ -5976,7 +5976,7 @@ Return ONLY valid JSON matching this schema:
             maxOutputTokens: 1024,
             agentRole: 'responder',
             agentName: String(directAgent?.name || 'Responder').slice(0, 120),
-            agentInstructions: String(agent?.systemPrompt || '').slice(0, 8000),
+            agentInstructions: String(directAgent?.systemPrompt || '').slice(0, 8000),
             attachments: attachmentContext
           } : {
             modelId: task.modelId,
