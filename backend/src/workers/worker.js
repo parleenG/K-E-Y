@@ -26,6 +26,7 @@ const workerPool={
   }
 };
 const databaseContext=createDatabaseContext(workerPool);
+const credentialBroker=getEnvironmentCredentialBroker();
 
 async function findCandidates({limit=10,workerId}) {
   const client=await workerPool.connect();
@@ -85,7 +86,7 @@ async function releaseCandidate(candidate) {
 
 const worker=createTaskWorker({
   databaseContext,
-  executeTask:createProviderTaskExecutor({databaseContext,credentialBroker:getEnvironmentCredentialBroker()}),
+  executeTask:createProviderTaskExecutor({databaseContext,credentialBroker}),
   verifyRun:createRunVerifier({databaseContext}),
   findCandidates,
   releaseCandidate,
