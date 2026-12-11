@@ -85,3 +85,27 @@ test('disabled, disconnected and excluded providers are not eligible',()=>{
   });
   assert.equal(route,null);
 });
+
+
+import { buildFallbackRoutes } from '../src/lib/provider-routing.js';
+
+test('fallback routes are distinct connected providers with server-vault IDs', () => {
+  const providers = [
+    { id: 'a', serverConnectionId: 'connection-a', typeId: 'openai', name: 'A', enabled: true, status: 'connected', models: [{ id: 'm-a', enabled: true, tier: 'balanced', capabilities: ['coding'] }] },
+    { id: 'b', serverConnectionId: 'connection-b', typeId: 'anthropic', name: 'B', enabled: true, status: 'connected', models: [{ id: 'm-b', enabled: true, tier: 'balanced', capabilities: ['coding'] }] },
+    { id: 'c', serverConnectionId: 'connection-c', typeId: 'gemini', name: 'C', enabled: true, status: 'connected', models: [{ id: 'm-c', enabled: true, tier: 'balanced', capabilities: ['coding'] }] }
+  ];
+  const routes = buildFallbackRoutes({ providers, task: { requiredCapabilities: ['coding'] }, primaryProviderId: 'a', maxFallbacks: 2 });
+  assert.equal(routes.length, 2);
+  assert.deepEqual(routes.map((route) => route.providerConnectionId), ['connection-b', 'connection-c']);
+  assert.equal(new Set(routes.map((route) => route.providerConnectionId)).size, 2);
+});
+
+test('fallback routes never include disconnected or rate-limited providers', () => {
+  const providers = [
+    { id: 'a', serverConnectionId: 'connection-a', enabled: true, status: 'connected', models: [{ id: 'm-a', enabled: true }] },
+    { id: 'b', serverConnectionId: 'connection-b', enabled: true, status: 'disconnected', models: [{ id: 'm-b', enabled: true }] }
+  ];
+  const routes = buildFallbackRoutes({ providers, primaryProviderId: 'a', providerTelemetry: { b: { rateLimited: true } } });
+  assert.deepEqual(routes, []);
+});
