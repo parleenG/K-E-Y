@@ -4933,14 +4933,7 @@ function KEYOSApp() {
               continue;
             }
             if (!response.ok) continue;
-            const data = await response.json().catch(() => ({}));
-            if (data.credentialExpiresAt) {
-              setProviders((previous) => previous.map((item) =>
-                item.serverConnectionId === provider.serverConnectionId
-                  ? { ...item, credentialExpiresAt: data.credentialExpiresAt }
-                  : item
-              ));
-            }
+            await response.json().catch(() => ({}));
           } catch {
             // Temporary network failures do not invalidate a credential session.
           }
