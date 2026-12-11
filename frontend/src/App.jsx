@@ -4907,6 +4907,8 @@ function KEYOSApp() {
   });
 
   const providerSessionExpiryNoticesRef = useRef(new Set());
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
   useEffect(() => {
     if (!authUser?.id || !workspaceId) return undefined;
     let cancelled = false;
@@ -4915,7 +4917,7 @@ function KEYOSApp() {
       if (cancelled || inFlight || document.visibilityState !== 'visible') return;
       inFlight = true;
       try {
-        const active = providers.filter((provider) =>
+        const active = providersRef.current.filter((provider) =>
           provider.serverConnectionId && provider.status === 'connected' && provider.enabled !== false
         );
         for (const provider of active) {
@@ -4943,7 +4945,15 @@ function KEYOSApp() {
               continue;
             }
             if (!response.ok) continue;
-            await response.json().catch(() => ({}));
+            const data = await response.json().catch(() => ({}));
+            providerSessionExpiryNoticesRef.current.delete(provider.serverConnectionId);
+            if (data.credentialExpiresAt) {
+              setProviders((previous) => previous.map((item) =>
+                item.serverConnectionId === provider.serverConnectionId
+                  ? { ...item, credentialExpiresAt: data.credentialExpiresAt }
+                  : item
+              ));
+            }
           } catch {
             // Temporary network failures do not invalidate a credential session.
           }
@@ -4963,7 +4973,7 @@ function KEYOSApp() {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [authUser?.id, workspaceId, providers, setProviders, showToast]);
+  }, [authUser?.id, workspaceId, setProviders, showToast]);
 
   const [agents, setAgents] = useState(() => {
     try {
