@@ -34,9 +34,11 @@ test('health endpoint reports API status and unconfigured database honestly', as
   const child = startServer(port);
   t.after(() => child.kill('SIGTERM'));
   const response = await waitForServer(port, child);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 503);
   const body = await response.json();
-  assert.equal(body.status, 'ok');
+  assert.equal(body.status, 'degraded');
+  assert.equal(body.checks.credentialBroker, 'unavailable');
+  assert.equal(body.dependencies.credentialBroker, 'not_configured');
   assert.equal(body.service, 'key-api');
   assert.equal(body.dependencies.database, 'not_configured');
   assert.ok(response.headers.get('x-request-id'));

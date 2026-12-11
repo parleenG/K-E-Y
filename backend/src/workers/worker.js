@@ -4,6 +4,7 @@ import { createDatabaseContext } from '../db/pool.js';
 import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
+import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { createRunVerifier } from './verification.js';
 
 const {Pool}=pg;
@@ -25,6 +26,7 @@ const workerPool={
   }
 };
 const databaseContext=createDatabaseContext(workerPool);
+const credentialBroker=getEnvironmentCredentialBroker();
 
 async function findCandidates({limit=10,workerId}) {
   const client=await workerPool.connect();
@@ -84,7 +86,7 @@ async function releaseCandidate(candidate) {
 
 const worker=createTaskWorker({
   databaseContext,
-  executeTask:createProviderTaskExecutor({databaseContext}),
+  executeTask:createProviderTaskExecutor({databaseContext,credentialBroker}),
   verifyRun:createRunVerifier({databaseContext}),
   findCandidates,
   releaseCandidate,
@@ -102,9 +104,11 @@ async function shutdown(signal) {
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
+  await credentialBroker.health();
   process.stdout.write('KEY task worker started.\n');
   await worker.start();
 } finally {
+  await closeEnvironmentCredentialBroker().catch(()=>{});
   await rawPool.end();
   process.stdout.write('KEY task worker stopped.\n');
 }

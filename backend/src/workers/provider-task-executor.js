@@ -1,5 +1,5 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
-import { getEnvironmentVault } from '../security/provider-vault.js';
+import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 
 const PROVIDER_ENDPOINTS = Object.freeze({
   openai:'https://api.openai.com/v1',
@@ -8,7 +8,9 @@ const PROVIDER_ENDPOINTS = Object.freeze({
   deepseek:'https://api.deepseek.com/v1',
   groq:'https://api.groq.com/openai/v1',
   mistral:'https://api.mistral.ai/v1',
-  openrouter:'https://openrouter.ai/api/v1'
+  openrouter:'https://openrouter.ai/api/v1',
+  xai:'https://api.x.ai/v1',
+  perplexity:'https://api.perplexity.ai'
 });
 const MAX_RESPONSE_BYTES=1024*1024;
 
@@ -43,7 +45,7 @@ function tokenUsage(provider,data) {
 
 export function createProviderTaskExecutor({
   databaseContext={withWorkspaceTransaction},
-  vaultProvider=getEnvironmentVault,
+  credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch,
   timeoutMs=60000
 }={}) {
@@ -67,29 +69,34 @@ export function createProviderTaskExecutor({
     const executionInput={...taskInput};
     delete executionInput.agentName;
     delete executionInput.agentInstructions;
-    const credential=await databaseContext.withWorkspaceTransaction(userId,workspaceId,async db=>{
+    delete executionInput.fallbackRoutes;
+    const candidateRoutes = [
+      { providerConnectionId: task.providerConnectionId, modelId },
+      ...(Array.isArray(taskInput.fallbackRoutes) ? taskInput.fallbackRoutes.slice(0, 3) : [])
+    ].filter((route, index, all) => route?.providerConnectionId
+      && typeof route.modelId === 'string'
+      && all.findIndex((item) => item.providerConnectionId === route.providerConnectionId) === index);
+    const credentialsFor = async (route) => databaseContext.withWorkspaceTransaction(userId,workspaceId,async db=>{
       const result=await db.query(
-        "SELECT id,workspace_id,provider,base_url,status,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
-        [workspaceId,task.providerConnectionId]
+        "SELECT id,workspace_id,provider,base_url,status FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
+        [workspaceId,route.providerConnectionId]
       );
       const row=result.rows[0];
-      if(!row||row.status!=='connected') {
-        const error=new Error('Assigned provider connection is unavailable.');
-        error.code='PROVIDER_NOT_VALIDATED';throw error;
-      }
+      if(!row||row.status!=='connected') return null;
       if(PROVIDER_ENDPOINTS[row.provider]!==row.base_url) {
         const error=new Error('Provider endpoint is not on the supported allowlist.');
         error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
       }
-      const secret=vaultProvider().decrypt({
-        secretCiphertext:row.secret_ciphertext,
-        secretNonce:row.secret_nonce,
-        wrappedDataKey:row.wrapped_data_key,
-        encryptionKeyVersion:row.encryption_key_version
-      },{workspaceId:row.workspace_id,connectionId:row.id,provider:row.provider});
-      return {provider:row.provider,baseUrl:row.base_url,secret};
+      if(route.providerType && route.providerType !== row.provider) return null;
+      const session=await credentialBroker.get({workspaceId,connectionId:row.id});
+      if(!session) {
+        const error=new Error('The provider credential session expired. Reconnect this provider and retry the task.');
+        error.code='CREDENTIAL_SESSION_EXPIRED';
+        throw error;
+      }
+      return {provider:row.provider,baseUrl:row.base_url,secret:session.secret,connectionId:row.id};
     });
-    const provider=credential.provider;
+
     const dependencyResults=Array.isArray(task.dependencyResults)?task.dependencyResults:[];
     const dependencyContext=JSON.stringify(dependencyResults);
     if(dependencyContext.length>40000) {
@@ -115,39 +122,52 @@ export function createProviderTaskExecutor({
       agentName?'Assigned specialist: '+agentName+'.':'',
       agentInstructions?'User-configured specialist instructions (secondary to KEY platform rules and the current task):\n'+agentInstructions:''
     ].filter(Boolean).join('\n\n');
-    const headers=headersFor(provider,credential.secret);
-    const model= modelId.trim();
-    let url,body;
-    const requestedOutputTokens=Number(taskInput.maxOutputTokens);
-    const maxOutputTokens=Number.isInteger(requestedOutputTokens)?Math.max(256,Math.min(4096,requestedOutputTokens)):4096;
-    if(provider==='gemini') {
-      url=credential.baseUrl+'/models/'+encodeURIComponent(model)+':generateContent';
-      body={contents:[{role:'user',parts:[{text:userPrompt}]}],systemInstruction:{parts:[{text:systemPrompt}]},generationConfig:{maxOutputTokens}};
-    } else if(provider==='anthropic') {
-      url=credential.baseUrl+'/messages';
-      body={model,max_tokens:maxOutputTokens,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
-    } else {
-      url=credential.baseUrl+'/chat/completions';
-      body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
-    }
     const startedAt=Date.now();
-    let response,data;
-    try {
-      response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
-      if(response.status===429) throw providerError('PROVIDER_RATE_LIMITED');
-      if(response.status>=500) throw providerError('PROVIDER_UPSTREAM_ERROR');
-      if(!response.ok) {
-        const error=new Error('Provider rejected the task request. Check the selected model and provider settings.');
-        error.code='PROVIDER_REQUEST_REJECTED';throw error;
+    let lastError=null;
+    for (const route of candidateRoutes) {
+      let credential;
+      try { credential=await credentialsFor(route); }
+      catch (error) { if (route === candidateRoutes[0]) throw error; continue; }
+      if (!credential) continue;
+      const provider=credential.provider;
+      const model=route.modelId.trim();
+      const headers=headersFor(provider,credential.secret);
+      const requestedOutputTokens=Number(taskInput.maxOutputTokens);
+      const maxOutputTokens=Number.isInteger(requestedOutputTokens)?Math.max(256,Math.min(4096,requestedOutputTokens)):4096;
+      let url,body;
+      if(provider==='gemini') {
+        url=credential.baseUrl+'/models/'+encodeURIComponent(model)+':generateContent';
+        body={contents:[{role:'user',parts:[{text:userPrompt}]}],systemInstruction:{parts:[{text:systemPrompt}]},generationConfig:{maxOutputTokens}};
+      } else if(provider==='anthropic') {
+        url=credential.baseUrl+'/messages';
+        body={model,max_tokens:maxOutputTokens,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
+      } else {
+        url=credential.baseUrl+(provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions');
+        body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
       }
-      data=await readJson(response);
-    } catch(error) {
-      if(error?.code) throw error;
-      if(error?.name==='TimeoutError'||error?.name==='AbortError') throw providerError('PROVIDER_TIMEOUT');
-      throw providerError('PROVIDER_UPSTREAM_ERROR');
+      try {
+        const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+        if(response.status===429) throw providerError('PROVIDER_RATE_LIMITED');
+        if(response.status>=500) throw providerError('PROVIDER_UPSTREAM_ERROR');
+        if(!response.ok) {
+          const error=new Error('Provider rejected the task request. Check the selected model and provider settings.');
+          error.code='PROVIDER_REQUEST_REJECTED';throw error;
+        }
+        const data=await readJson(response);
+        const text=extractText(provider,data);
+        if(typeof text!=='string'||!text.trim()) throw providerError();
+        return {provider,providerConnectionId:credential.connectionId,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt,
+          fallbackUsed: route.providerConnectionId !== task.providerConnectionId};
+      } catch(error) {
+        if(error?.code==='PROVIDER_RATE_LIMITED'||error?.code==='PROVIDER_UPSTREAM_ERROR'||error?.code==='PROVIDER_TIMEOUT') {
+          lastError=error;
+          continue;
+        }
+        if(error?.name==='TimeoutError'||error?.name==='AbortError') { lastError=providerError('PROVIDER_TIMEOUT'); continue; }
+        if(error?.code) throw error;
+        lastError=providerError('PROVIDER_UPSTREAM_ERROR');
+      }
     }
-    const text=extractText(provider,data);
-    if(typeof text!=='string'||!text.trim()) throw providerError();
-    return {provider,providerConnectionId:task.providerConnectionId,model,text:text.slice(0,200000),...tokenUsage(provider,data),latencyMs:Date.now()-startedAt};
+    throw lastError || providerError('PROVIDER_NOT_VALIDATED');
   };
 }

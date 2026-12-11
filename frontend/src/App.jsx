@@ -1,7 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import './orchestrator-polish.css';
+import './my-builds-polish.css';
+import './app-shell-polish.css';
+import './workspace-management-polish.css';
+import './integrations-workspace.css';
+import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
+import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
+import { buildUsageLedgerRows, usageRowsToCsv } from './lib/usage-ledger.js';
+import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
+import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
 import {
   Command,
   Folder,
@@ -51,7 +61,11 @@ import {
   Square,
   Scale,
   CreditCard,
-  Users
+  Users,
+  Mic,
+  Volume2,
+  VolumeX,
+  CircleHelp
 } from 'lucide-react';
 
 // ============================================================================
@@ -94,7 +108,7 @@ class KEYErrorBoundary extends Component {
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3 text-rose-600">
               <AlertCircle className="w-6 h-6 shrink-0" />
-              <h1 className="text-base font-semibold text-slate-900">KEY OS Recovery Mode</h1>
+              <h1 className="text-base font-semibold text-slate-900">K.E.Y. Recovery</h1>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               A workspace component encountered an unexpected exception. Your server-side provider credentials are not affected.
@@ -127,13 +141,16 @@ class KEYErrorBoundary extends Component {
 }
 
 // ============================================================================
-// 2. SERVER-SIDE PROVIDER VAULT HELPERS
+// 2. SERVER-SIDE PROVIDER SESSION HELPERS
 // ============================================================================
 
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error?.message || `Provider vault request failed (HTTP ${response.status}).`);
+    const error = new Error(data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`);
+    error.code = data?.error?.code || 'PROVIDER_REQUEST_FAILED';
+    error.data = data;
+    throw error;
   }
   return data;
 }
@@ -150,7 +167,7 @@ function mapServerProvider(connection, existing = null) {
     baseUrl: connection.baseUrl || template?.defaultBaseUrl || '',
     organizationId: connection.organizationId || null,
     encryptedKey: null,
-    maskedKey: 'Stored securely on server',
+    maskedKey: connection.credentialExpiresAt ? 'Temporary session · 24h sliding expiry' : 'Reconnect required',
     enabled: connection.status === 'connected',
     status: connection.status,
     lastTestedAt: connection.lastValidatedAt || null,
@@ -169,6 +186,69 @@ function upsertServerProvider(previous, connection) {
   );
   return [...retained, mapServerProvider(connection, existing)];
 }
+
+const ProviderAdapter = Object.freeze({
+  async testConnection(provider) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+    }
+    const startedAt = Date.now();
+    const data = await readProviderApiResponse(await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: provider.workspaceId })
+      }
+    ));
+    return { connection: data.connection, latencyMs: data.latencyMs ?? Date.now() - startedAt };
+  },
+
+  async discoverModels(provider) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+    }
+    const data = await readProviderApiResponse(await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
+      { credentials: 'include' }
+    ));
+    const existing = provider.models || [];
+    return (data.models || []).map((model) => ({
+      ...(existing.find((item) => item.id === model.id) || {}),
+      ...model,
+      name: model.name || model.id,
+      tier: existing.find((item) => item.id === model.id)?.tier || 'balanced',
+      capabilities: existing.find((item) => item.id === model.id)?.capabilities || ['reasoning', 'analysis'],
+      enabled: existing.find((item) => item.id === model.id)?.enabled !== false,
+      inputCostPer1M: existing.find((item) => item.id === model.id)?.inputCostPer1M ?? null,
+      outputCostPer1M: existing.find((item) => item.id === model.id)?.outputCostPer1M ?? null
+    }));
+  },
+
+  async generateCompletion({ provider, model, systemPrompt = '', userPrompt, jsonMode = false, signal }) {
+    if (!provider?.serverConnectionId || !provider?.workspaceId) {
+      throw new Error('The selected model does not have an active K.E.Y. provider session.');
+    }
+    const response = await fetch(
+      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspaceId: provider.workspaceId,
+          modelId: model?.id,
+          systemPrompt,
+          userPrompt,
+          jsonMode
+        }),
+        signal
+      }
+    );
+    return readProviderApiResponse(response);
+  }
+});
 
 // ============================================================================
 // 3. PROVIDER & INTEGRATION CATALOG + DEFAULT STATE SEEDS
@@ -417,7 +497,7 @@ const PROVIDER_TEMPLATES = {
   },
   perplexity: {
     id: 'perplexity',
-    name: 'Perplexity Sonar',
+    name: 'Perplexity Gateway',
     type: 'cloud',
     category: 'research_service',
     authType: 'api_key',
@@ -425,19 +505,10 @@ const PROVIDER_TEMPLATES = {
     docsUrl: 'https://docs.perplexity.ai',
     defaultBaseUrl: 'https://api.perplexity.ai',
     supportsZeroKeyRuntime: false,
-    supportsDiscovery: false,
-    description: 'Web-grounded research and real-time citation synthesis API.',
-    models: [
-      {
-        id: 'sonar-pro',
-        name: 'Sonar Pro (Grounded Research)',
-        tier: 'frontier',
-        capabilities: ['analysis', 'summarization', 'verification'],
-        contextWindow: 200000,
-        inputCostPer1M: 3.00,
-        outputCostPer1M: 15.00
-      }
-    ]
+    supportsDiscovery: true,
+    description: 'OpenAI-compatible model gateway with live account-available model discovery.',
+    // Gateway model availability is account-specific; require live discovery.
+    models: []
   },
   openrouter: {
     id: 'openrouter',
@@ -873,225 +944,22 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 }
 
 function ProviderBrandLogo({ typeId, size = 'md' }) {
-  const box = size === 'sm' ? 'w-8 h-8 rounded-lg' : 'w-10 h-10 rounded-xl';
-  const iconDim = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5';
-
-  switch (typeId) {
-    case 'openai':
-    case 'openai-codex':
-      return (
-        <div className={`${box} bg-slate-900 border border-slate-700/80 text-white flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" className={iconDim} stroke="currentColor" strokeWidth="1.75">
-            <path d="M12 3.2c2.3 0 4.3 1.4 5.1 3.5 2.1.5 3.7 2.4 3.7 4.7 0 1.8-.9 3.4-2.4 4.2.1 2.2-1.1 4.3-3.2 5.1-1.7.7-3.6.4-5-.7-2 .9-4.4.4-5.8-1.3-1.2-1.4-1.5-3.4-.8-5.1-1.5-1.5-1.9-3.9-.9-5.8 1-1.7 2.8-2.6 4.7-2.4C8.2 4.1 10 3.2 12 3.2Z" />
-            <circle cx="12" cy="12" r="2.75" />
-          </svg>
-        </div>
-      );
-    case 'anthropic':
-    case 'claude-code':
-      return (
-        <div className={`${box} bg-amber-950/90 border border-amber-700/60 text-amber-200 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <path d="M14.6 4h2.5L22 20h-2.5l-1.1-3.7h-4.7L12.6 20h-2.4L14.6 4Zm.2 10.1h3l-1.5-5.2-1.5 5.2ZM7.4 4h2.5l4.9 16h-2.5L7.4 4ZM2 20l4.9-16h2.4L4.4 20H2Z" />
-          </svg>
-        </div>
-      );
-    case 'gemini':
-    case 'gemini-cli':
-      return (
-        <div className={`${box} bg-blue-950/90 border border-blue-500/40 text-blue-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <path d="M12 2c.6 5.1 4.9 9.4 10 10-5.1.6-9.4 4.9-10 10-.6-5.1-4.9-9.4-10-10 5.1-.6 9.4-4.9 10-10Z" />
-          </svg>
-        </div>
-      );
-    case 'deepseek':
-      return (
-        <div className={`${box} bg-indigo-950/90 border border-indigo-500/40 text-indigo-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={iconDim}>
-            <path d="M3 13c2.5-4.5 7.5-7 13-6 2.2.4 4 1.6 5 3.2-1.6.6-3 .6-4.5.2 1 1.6 1.2 3.5.3 5.2-2.6 2.8-7.4 3.4-11.3 1.4C3.8 16.1 3 14.6 3 13Z" />
-            <circle cx="15.5" cy="10.5" r="1" fill="currentColor" />
-          </svg>
-        </div>
-      );
-    case 'groq':
-      return (
-        <div className={`${box} bg-sky-950/90 border border-sky-500/40 text-sky-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={iconDim}>
-            <path d="M6.5 16.5c-2.2 0-3.5-1.6-3.5-3.8 0-2.8 2.1-5.2 4.5-5.2 1.8 0 3.1 1.1 4.5 3.2 1.4-2.1 2.7-3.2 4.5-3.2 2.4 0 4.5 2.4 4.5 5.2 0 2.2-1.3 3.8-3.5 3.8-1.7 0-2.9-1-4.3-3l-1.2-1.8-1.2 1.8c-1.4 2-2.6 3-4.3 3Z" />
-          </svg>
-        </div>
-      );
-    case 'mistral':
-      return (
-        <div className={`${box} bg-orange-950/90 border border-orange-500/40 text-orange-300 flex items-center justify-center shrink-0`}>
-          <svg viewBox="0 0 24 24" fill="currentColor" className={iconDim}>
-            <rect x="3" y="4" width="3.5" height="3.5" />
-            <rect x="17.5" y="4" width="3.5" height="3.5" />
-            <rect x="3" y="8.5" width="7" height="3.5" />
-            <rect x="14" y="8.5" width="7" height="3.5" />
-            <rect x="3" y="13" width="18" height="3.5" />
-            <rect x="3" y="17.5" width="3.5" height="3.5" />
-            <rect x="10.25" y="17.5" width="3.5" height="3.5" />
-            <rect x="17.5" y="17.5" width="3.5" height="3.5" />
-          </svg>
-        </div>
-      );
-    default:
-      return (
-        <div className={`${box} bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[10px] font-bold flex items-center justify-center shrink-0`}>
-          {(typeId || 'AI').slice(0, 3).toUpperCase()}
-        </div>
-      );
-  }
+  // Local SVG assets from the Simple Icons catalogue (CC0). Brands without a verified mark use a neutral monogram.
+  const brand = {
+    anthropic: ['anthropic.svg', 'Anthropic'], 'claude-code': ['claudecode.svg', 'Claude Code'],
+    gemini: ['googlegemini.svg', 'Google Gemini'], 'gemini-cli': ['googlegemini.svg', 'Gemini CLI'],
+    deepseek: ['deepseek.svg', 'DeepSeek'], xai: ['x.svg', 'xAI'],
+    mistral: ['mistralai.svg', 'Mistral AI'], perplexity: ['perplexity.svg', 'Perplexity'],
+    openrouter: ['openrouter.svg', 'OpenRouter'], ollama: ['ollama.svg', 'Ollama'],
+    lmstudio: ['lmstudio.svg', 'LM Studio'], langgraph: ['langchain.svg', 'LangGraph'],
+    crewai: ['crewai.svg', 'CrewAI']
+  }[typeId];
+  const label = brand?.[1] || ({ openai: 'OpenAI', 'openai-codex': 'Codex', groq: 'Groq' }[typeId] || String(typeId || 'AI'));
+  const dims = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
+  return <div className={`flex ${dims} shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2`} title={label}>
+    {brand ? <img src={`/brands/${brand[0]}`} alt={`${label} logo`} loading="lazy" className="h-full w-full object-contain" /> : <span className="text-[10px] font-bold tracking-tight text-slate-600">{label.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
+  </div>;
 }
-
-// ============================================================================
-// 4. PROVIDER ADAPTER, MODEL ROUTER & SELECTIVE SHARED CONTEXT ENGINE
-// ============================================================================
-
-const ProviderAdapter = {
-  async testConnection(provider) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('Store this provider in the secure workspace vault before validating it.');
-    }
-    const response = await fetch(`/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/validate`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId: provider.workspaceId })
-    });
-    const data = await readProviderApiResponse(response);
-    return { ok: true, latencyMs: data.latencyMs || 0, connection: data.connection };
-  },
-
-  async discoverModels(provider) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('Store this provider in the secure workspace vault before discovering models.');
-    }
-    const response = await fetch(
-      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
-      { credentials: 'include' }
-    );
-    const data = await readProviderApiResponse(response);
-    return (data.models || []).map((model) => ({
-      id: model.id,
-      name: model.name || model.id,
-      tier: 'balanced',
-      capabilities: ['reasoning', 'coding', 'analysis', 'synthesis'],
-      contextWindow: model.contextWindow || 128000,
-      inputCostPer1M: null,
-      outputCostPer1M: null,
-      enabled: true
-    }));
-  },
-
-  async generateCompletion({ provider, model, systemPrompt, userPrompt, jsonMode = false, signal = null }) {
-    if (!provider.serverConnectionId || !provider.workspaceId) {
-      throw new Error('This provider must be saved in the secure workspace vault before it can execute.');
-    }
-    const response = await fetch(
-      `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
-      {
-        method: 'POST',
-        credentials: 'include',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          workspaceId: provider.workspaceId,
-          modelId: model.id,
-          systemPrompt,
-          userPrompt,
-          jsonMode
-        })
-      }
-    );
-    const data = await readProviderApiResponse(response);
-    const inputTokens = typeof data.inputTokens === 'number'
-      ? data.inputTokens
-      : Math.ceil(((systemPrompt || '').length + userPrompt.length) / 4);
-    const outputTokens = typeof data.outputTokens === 'number'
-      ? data.outputTokens
-      : Math.ceil((data.text || '').length / 4);
-    const estimatedCost = model.inputCostPer1M != null && model.outputCostPer1M != null
-      ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-      : 0;
-    return {
-      text: data.text,
-      latencyMs: data.latencyMs || 0,
-      inputTokens,
-      outputTokens,
-      tokensReported: Boolean(data.tokensReported),
-      estimatedCost
-    };
-  }
-};
-
-const ModelRouter = {
-  selectRoute({ providers, agent, task, routingStrategy = 'balanced', excludeProviderIds = [] }) {
-    const eligibleProviders = providers.filter(
-      (p) =>
-        p.enabled &&
-        !excludeProviderIds.includes(p.id) &&
-        (p.status === 'connected' || p.status === 'tested' || p.status === 'configured') &&
-        (p.models || []).some((m) => m.enabled !== false)
-    );
-
-    if (eligibleProviders.length === 0) return null;
-
-    if (agent?.preferredProviderId && agent?.preferredModelId && agent.preferredModelId !== 'auto') {
-      const prefProv = eligibleProviders.find((p) => p.id === agent.preferredProviderId);
-      const prefModel = prefProv?.models?.find((m) => m.id === agent.preferredModelId && m.enabled !== false);
-      if (prefProv && prefModel) {
-        return {
-          provider: prefProv,
-          model: prefModel,
-          reason: `Pinned agent preference (${prefProv.name} · ${prefModel.name})`
-        };
-      }
-    }
-
-    const candidates = [];
-    for (const prov of eligibleProviders) {
-      for (const model of prov.models || []) {
-        if (model.enabled === false) continue;
-        let score = 50;
-
-        const reqCaps = task?.requiredCapabilities || agent?.capabilities || [];
-        const matchedCaps = reqCaps.filter((c) => (model.capabilities || []).includes(c)).length;
-        score += matchedCaps * 12;
-
-        if (prov.status === 'tested') score += 15;
-
-        if (routingStrategy === 'cost') {
-          if (model.tier === 'fast') score += 30;
-          if (model.tier === 'balanced') score += 18;
-          if (model.inputCostPer1M === 0) score += 25;
-        } else if (routingStrategy === 'quality') {
-          if (model.tier === 'frontier') score += 35;
-          if (model.tier === 'balanced') score += 15;
-        } else {
-          if (task?.complexity === 'high' && model.tier === 'frontier') score += 28;
-          else if (task?.complexity === 'low' && model.tier === 'fast') score += 25;
-          else if (model.tier === 'balanced') score += 24;
-        }
-
-        candidates.push({ provider: prov, model, score });
-      }
-    }
-
-    candidates.sort((a, b) => b.score - a.score);
-    const best = candidates[0];
-    if (!best) return null;
-
-    return {
-      provider: best.provider,
-      model: best.model,
-      reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})`
-    };
-  }
-};
-
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
@@ -1289,6 +1157,16 @@ function OrchestratorWorkspace({
   const [attachments, setAttachments] = useState([]);
   const [routingPopoverOpen, setRoutingPopoverOpen] = useState(false);
   const [expandedTimelineIds, setExpandedTimelineIds] = useState({});
+  const [dictating, setDictating] = useState(false);
+  const [localRecording, setLocalRecording] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('');
+  const [speakingRunId, setSpeakingRunId] = useState(null);
+  const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const recordedChunksRef = useRef([]);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -1302,6 +1180,131 @@ function OrchestratorWorkspace({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [orderedRuns.length, isBusy]);
+
+  useEffect(() => () => {
+    try { recognitionRef.current?.stop(); } catch { /* recognition may already have ended */ }
+    try { mediaRecorderRef.current?.stop(); } catch { /* recorder may already have stopped */ }
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    audioRef.current?.pause();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    stopSpeaking();
+  }, []);
+
+  const toggleDictation = () => {
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch { /* ignore an already stopped session */ }
+      recognitionRef.current = null;
+      setDictating(false);
+      setVoiceStatus('');
+      return;
+    }
+    const recognition = createDictationSession({
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onTranscript: ({ finalText }) => {
+        if (finalText) setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${finalText}`);
+      },
+      onError: (error) => setVoiceStatus(error === 'not-allowed' ? 'Microphone permission was denied.' : `Voice input unavailable (${error}).`),
+      onEnd: () => { recognitionRef.current = null; setDictating(false); }
+    });
+    if (!recognition) { setVoiceStatus('Speech recognition is not supported in this browser.'); return; }
+    recognitionRef.current = recognition;
+    setDictating(true);
+    setVoiceStatus('Listening… speak your objective.');
+    try { recognition.start(); } catch { recognitionRef.current = null; setDictating(false); setVoiceStatus('Could not start microphone input.'); }
+  };
+
+  const toggleLocalRecording = async () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+      setLocalRecording(false);
+      setVoiceStatus('Transcribing locally…');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceStatus('Local recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      recordedChunksRef.current = [];
+      const preferredType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data?.size) recordedChunksRef.current.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        recordedChunksRef.current = [];
+        if (!blob.size) { setVoiceStatus('No audio was recorded.'); return; }
+        try {
+          const response = await fetch('/api/v1/voice/transcriptions', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': blob.type || 'audio/webm' },
+            body: blob
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data?.error?.message || 'Local transcription service is unavailable.');
+          const transcript = String(data.transcript || '').trim();
+          if (!transcript) throw new Error('No speech was recognized.');
+          setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${transcript}`);
+          setVoiceStatus(`Added local Whisper transcript${data.language ? ` · ${data.language}` : ''}. Review it before sending.`);
+        } catch (error) {
+          setVoiceStatus(error.message || 'Local transcription failed.');
+        }
+      };
+      recorder.start();
+      setLocalRecording(true);
+      setVoiceStatus('Recording locally for Whisper. Press Local again to stop.');
+    } catch (error) {
+      setVoiceStatus(error?.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'Could not access the microphone.');
+    }
+  };
+
+  const toggleSpeechOutput = async (run) => {
+    if (speakingRunId === run.id) {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+      stopSpeaking();
+      setSpeakingRunId(null);
+      return;
+    }
+    setSpeakingRunId(run.id);
+    setVoiceStatus('Preparing spoken deliverable…');
+    try {
+      const response = await fetch('/api/v1/voice/speech', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: String(run.finalOutput || '').slice(0, 12000) })
+      });
+      if (response.ok) {
+        const blob = await response.blob();
+        audioUrlRef.current = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrlRef.current);
+        audioRef.current = audio;
+        audio.onended = () => {
+          setSpeakingRunId(null);
+          if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+          audioUrlRef.current = null;
+          audioRef.current = null;
+        };
+        await audio.play();
+        setVoiceStatus('Speaking with the configured OmniVoice service.');
+        return;
+      }
+    } catch { /* Use the built-in browser voice if the optional OmniVoice service is unavailable. */ }
+    const started = speakText(run.finalOutput, {
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onEnd: () => setSpeakingRunId(null)
+    });
+    if (started) setVoiceStatus('Using your browser voice. Configure OmniVoice for neural speech output.');
+    else { setSpeakingRunId(null); setVoiceStatus('Speech output is not supported in this browser.'); }
+  };
 
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -1342,9 +1345,9 @@ function OrchestratorWorkspace({
 
   if (orderedRuns.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
+      <div className="key-orchestrator key-orchestrator--empty flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
         <div className="w-full max-w-2xl space-y-6">
-          <div className="text-center space-y-2">
+          <div className="key-orchestrator__intro text-center space-y-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-medium">
               <Sparkles className="w-3.5 h-3.5" />
               <span>{activeProject?.name || 'Core Workspace'} · {eligibleModelCount} Active Models</span>
@@ -1359,7 +1362,7 @@ function OrchestratorWorkspace({
 
           <form
             onSubmit={handleDispatch}
-            className="bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
+            className="key-orchestrator__composer bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
           >
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -1383,6 +1386,7 @@ function OrchestratorWorkspace({
             )}
 
             <textarea
+              aria-label="Describe the objective for KEY"
               rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -1396,6 +1400,7 @@ function OrchestratorWorkspace({
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
+            {voiceStatus && <p className="text-[10px] text-slate-500" role="status">{voiceStatus}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <input
@@ -1405,6 +1410,25 @@ function OrchestratorWorkspace({
                   onChange={handleFileAttach}
                   className="hidden"
                 />
+                <button
+                  type="button"
+                  onClick={toggleLocalRecording}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={localRecording ? 'Stop local Whisper recording' : 'Record for local Whisper transcription'}
+                  aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>Local</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleDictation}
+                  className={`p-2 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={dictating ? 'Stop voice input' : 'Dictate objective'}
+                  aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -1467,7 +1491,7 @@ function OrchestratorWorkspace({
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="key-orchestrator__suggestions flex flex-wrap items-center justify-center gap-2">
             {starterWorkflows.map((sw, i) => (
               <button
                 key={i}
@@ -1485,7 +1509,7 @@ function OrchestratorWorkspace({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0">
+    <div className="key-orchestrator key-orchestrator--active flex-1 flex flex-col min-h-0 min-w-0">
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
         <div className="max-w-3xl mx-auto space-y-6">
           {orderedRuns.map((run) => {
@@ -1595,6 +1619,15 @@ function OrchestratorWorkspace({
                           Synthesized Deliverable · {run.verificationStatus === 'verified' ? 'Independent Review Passed' : run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus?.startsWith('model_review_') ? 'Model Review Needs Attention' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSpeechOutput(run)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-medium transition"
+                            title={speakingRunId === run.id ? 'Stop speaking' : 'Read deliverable aloud'}
+                          >
+                            {speakingRunId === run.id ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                            <span>{speakingRunId === run.id ? 'Stop' : 'Read aloud'}</span>
+                          </button>
                           {linkedBuild && (
                             <button
                               type="button"
@@ -1606,7 +1639,7 @@ function OrchestratorWorkspace({
                             </button>
                           )}
                           <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                            ${(run.totalCost || 0).toFixed(4)}
+                            ${run.totalCost == null ? 'Cost unavailable' : '$' + run.totalCost.toFixed(4)}
                           </span>
                         </div>
                       </div>
@@ -1642,7 +1675,7 @@ function OrchestratorWorkspace({
       <div className="px-4 sm:px-6 pb-3 pt-1.5 shrink-0">
         <form
           onSubmit={handleDispatch}
-          className="max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
+          className="key-orchestrator__composer key-orchestrator__composer--compact max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
         >
           {routingPopoverOpen && (
             <div className="absolute bottom-full left-2 mb-2 w-64 rounded-xl bg-white border border-slate-200 shadow-lg p-3 space-y-2.5 z-30 text-xs">
@@ -1722,7 +1755,27 @@ function OrchestratorWorkspace({
               <Sliders className="w-3.5 h-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={toggleDictation}
+              className={`p-1.5 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={dictating ? 'Stop voice input' : 'Dictate follow-up'}
+              aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleLocalRecording}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={localRecording ? 'Stop local Whisper recording' : 'Record follow-up for local Whisper'}
+              aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Local</span>
+            </button>
             <textarea
+              aria-label="Send a follow-up objective"
               rows={1}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -1895,235 +1948,189 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
+  const [editingAgentId, setEditingAgentId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
 
-  const handleCreateAgent = (e) => {
-    e.preventDefault();
+  const handleCreateAgent = (event) => {
+    event.preventDefault();
     if (!newName.trim()) return;
-    onAgentsChange([
-      ...agents,
-      {
-        id: `agent-${Date.now()}`,
-        name: newName.trim(),
-        role: newRole.trim() || 'specialist',
-        runtimeType: 'native',
-        description: 'Custom user-configured specialist agent.',
-        capabilities: ['reasoning', 'analysis', 'coding'],
-        preferredProviderId: 'auto',
-        preferredModelId: 'auto',
-        enabled: true,
-        systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized KEY OS agent.`
-      }
-    ]);
-    setNewName('');
-    setNewPrompt('');
+    onAgentsChange([...agents, {
+      id: `agent-${Date.now()}`, name: newName.trim(), role: newRole.trim() || 'specialist',
+      runtimeType: 'native', description: 'Custom user-configured specialist agent.',
+      capabilities: ['reasoning', 'analysis', 'coding'], preferredProviderId: 'auto',
+      preferredModelId: 'auto', enabled: true,
+      systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized K.E.Y. agent.`
+    }]);
+    setNewName(''); setNewPrompt('');
     showToast('Added specialist agent to workforce.', 'success');
   };
+  const beginEdit = (agent) => {
+    setEditingAgentId(agent.id);
+    setEditDraft({ name: agent.name || '', role: agent.role || 'specialist', description: agent.description || '', systemPrompt: agent.systemPrompt || '', runtimeType: agent.runtimeType || 'native', capabilitiesText: (agent.capabilities || []).join(', ') });
+  };
+  const updateDraft = (field, value) => setEditDraft((current) => ({ ...current, [field]: value }));
+  const saveAgent = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.name.trim() || !editDraft?.role.trim()) return;
+    const capabilities = [...new Set(editDraft.capabilitiesText.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
+    const updatedAgent = { name: editDraft.name.trim(), role: editDraft.role.trim(), description: editDraft.description.trim().slice(0, 500), systemPrompt: editDraft.systemPrompt.slice(0, 12000), runtimeType: ['native', 'tool', 'mcp'].includes(editDraft.runtimeType) ? editDraft.runtimeType : 'native', capabilities };
+    const saved = await onAgentsChange(agents.map((agent) => agent.id === editingAgentId ? { ...agent, ...updatedAgent } : agent));
+    if (saved === false) return;
+    setEditingAgentId(null); setEditDraft(null);
+  };
+
+  const runtimeLabel = (agent) => agent.runtimeType === 'mcp' ? 'MCP tool' : agent.runtimeType === 'tool' ? 'Tool agent' : 'Native agent';
+  const enabledCount = agents.filter((agent) => agent.enabled).length;
+  const boundCount = agents.filter((agent) => agent.preferredProviderId && agent.preferredProviderId !== 'auto').length;
 
   return (
-    <div className="space-y-5 min-w-0">
-      <SectionHeader
-        title="AI Workforce & Specialist Agents"
-        subtitle="Configure agent roles, system instructions, and optional pinned model bindings."
-      />
+    <section className="key-agents space-y-5 min-w-0">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div><div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / workforce</div><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">AI agents</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Shape your specialist team, define responsibilities and choose which connected models each agent can use.</p></div>
+        <a href="#agent-create" className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"><Plus className="h-4 w-4" /> Create agent</a>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {agents.map((agent) => (
-          <div
-            key={agent.id}
-            className={`rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${
-              agent.enabled ? '' : 'opacity-60'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-slate-900">{agent.name}</h3>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                    {agent.role}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{agent.description}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onAgentsChange(agents.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a)))
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
-                  agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                {agent.enabled ? 'Active' : 'Disabled'}
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500">Model Binding</span>
-              <select
-                value={
-                  agent.preferredModelId === 'auto'
-                    ? 'auto'
-                    : `${agent.preferredProviderId}::${agent.preferredModelId}`
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'auto') {
-                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' } : a));
-                  } else {
-                    const [pId, mId] = val.split('::');
-                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: pId, preferredModelId: mId } : a));
-                  }
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
-              >
-                <option value="auto">Auto Router</option>
-                {providers
-                  .filter((p) => p.enabled)
-                  .flatMap((p) =>
-                    (p.models || [])
-                      .filter((m) => m.enabled !== false)
-                      .map((m) => (
-                        <option key={`${p.id}::${m.id}`} value={`${p.id}::${m.id}`}>
-                          {p.name}: {m.id}
-                        </option>
-                      ))
-                  )}
-              </select>
-            </div>
-          </div>
-        ))}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Specialist agents</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{agents.length}</div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available to orchestrator</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{enabledCount}</div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Pinned model bindings</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{boundCount}</div></div>
       </div>
 
-      <form
-        onSubmit={handleCreateAgent}
-        className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs"
-      >
-        <div className="font-semibold text-slate-900">Register Custom Specialist Agent</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Agent Name (e.g. Security Auditor)"
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <input
-            type="text"
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value)}
-            placeholder="Role tag (e.g. security, docs)"
-            className="px-3 py-2 rounded-lg border border-slate-200 font-mono focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <textarea
-          rows={2}
-          value={newPrompt}
-          onChange={(e) => setNewPrompt(e.target.value)}
-          placeholder="System instructions for this agent role..."
-          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
-        >
-          Add Agent
-        </button>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-slate-950">Your workforce</h2><p className="mt-0.5 text-xs text-slate-500">Each agent has its own role, capabilities and model preference.</p></div><span className="text-[11px] font-medium text-slate-500">{agents.length} configured</span></div>
+        {agents.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center"><Bot className="mx-auto h-7 w-7 text-slate-400" /><h3 className="mt-3 text-sm font-semibold text-slate-900">No specialist agents yet</h3><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">Create your first specialist and define what it should handle.</p><a href="#agent-create" className="mt-4 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create first agent</a></div> :
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            {agents.map((agent) => <article key={agent.id} className={`rounded-2xl border bg-white p-4 shadow-sm transition ${agent.enabled ? 'border-slate-200' : 'border-slate-200 opacity-70'}`}>
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700"><Bot className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-slate-950">{agent.name}</h3><span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{agent.role}</span></div><p className="mt-1 text-xs leading-5 text-slate-500">{agent.description || 'No description added.'}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-md border border-slate-200 px-2 py-1 text-[10px] text-slate-500">{runtimeLabel(agent)}</span>{(agent.capabilities || []).slice(0,5).map((capability) => <span key={capability} className="rounded-md bg-slate-50 px-2 py-1 text-[10px] text-slate-600">{capability}</span>)}</div></div>
+                <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{agent.enabled ? 'Available' : 'Paused'}</span>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <label className="min-w-0 flex-1 text-[10px] font-medium text-slate-500">Preferred model<select aria-label={`Model binding for ${agent.name}`} value={agent.preferredModelId === 'auto' ? 'auto' : `${agent.preferredProviderId}::${agent.preferredModelId}`} onChange={(event) => {const value=event.target.value;if(value==='auto') onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,preferredProviderId:'auto',preferredModelId:'auto'}:item));else{const [providerId,modelId]=value.split('::');onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,preferredProviderId:providerId,preferredModelId:modelId}:item));}}} className="mt-1 block w-full max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-mono text-slate-700"><option value="auto">Automatic routing</option>{providers.filter((provider)=>provider.enabled).flatMap((provider)=>(provider.models||[]).filter((model)=>model.enabled!==false).map((model)=><option key={`${provider.id}::${model.id}`} value={`${provider.id}::${model.id}`}>{provider.name}: {model.id}</option>))}</select></label>
+                <div className="flex shrink-0 items-center gap-1.5"><button type="button" onClick={()=>beginEdit(agent)} aria-label={`Edit ${agent.name}`} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">Configure</button><button type="button" onClick={()=>onAgentsChange(agents.map((item)=>item.id===agent.id?{...item,enabled:!item.enabled}:item))} aria-pressed={agent.enabled} className={`rounded-lg px-3 py-2 text-[11px] font-semibold ${agent.enabled?'bg-slate-100 text-slate-700 hover:bg-slate-200':'bg-emerald-700 text-white hover:bg-emerald-800'}`}>{agent.enabled?'Pause':'Enable'}</button></div>
+              </div>
+              {editingAgentId === agent.id && editDraft && <form onSubmit={saveAgent} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-xs font-semibold text-slate-800">Edit specialist configuration</div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="text-[10px] font-medium text-slate-600">Name<input value={editDraft.name} onChange={(event)=>updateDraft('name',event.target.value)} maxLength={120} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label><label className="text-[10px] font-medium text-slate-600">Role<input value={editDraft.role} onChange={(event)=>updateDraft('role',event.target.value)} maxLength={64} required className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label></div>
+                <label className="block text-[10px] font-medium text-slate-600">Description<input value={editDraft.description} onChange={(event)=>updateDraft('description',event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label>
+                <label className="block text-[10px] font-medium text-slate-600">Capabilities (comma-separated)<input value={editDraft.capabilitiesText} onChange={(event)=>updateDraft('capabilitiesText',event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" /></label>
+                <label className="block text-[10px] font-medium text-slate-600">Runtime<select value={editDraft.runtimeType} onChange={(event)=>updateDraft('runtimeType',event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"><option value="native">Native agent</option><option value="tool">Tool agent</option><option value="mcp">MCP agent</option></select></label>
+                <label className="block text-[10px] font-medium text-slate-600">System instructions<textarea value={editDraft.systemPrompt} onChange={(event)=>updateDraft('systemPrompt',event.target.value)} maxLength={12000} rows={4} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed" /></label>
+                <div className="flex justify-end gap-2"><button type="button" onClick={()=>{setEditingAgentId(null);setEditDraft(null);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600">Cancel</button><button type="submit" className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white">Save changes</button></div>
+              </form>}
+            </article>)}
+          </div>}
+      </div>
+
+      <form id="agent-create" onSubmit={handleCreateAgent} className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><Plus className="h-5 w-5" /></div><div><h2 className="text-sm font-semibold text-slate-950">Create a specialist agent</h2><p className="mt-1 text-xs leading-5 text-slate-500">Give your agent a clear responsibility and instructions. You can bind it to a connected model afterward.</p></div></div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="text-[11px] font-medium text-slate-600">Agent name<input type="text" required value={newName} onChange={(event)=>setNewName(event.target.value)} maxLength={120} placeholder="e.g. Security reviewer" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400" /></label><label className="text-[11px] font-medium text-slate-600">Role<input type="text" value={newRole} onChange={(event)=>setNewRole(event.target.value)} maxLength={64} placeholder="e.g. security, research, coding" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-400" /></label></div>
+        <label className="mt-3 block text-[11px] font-medium text-slate-600">System instructions<textarea rows={4} maxLength={12000} value={newPrompt} onChange={(event)=>setNewPrompt(event.target.value)} placeholder="Describe responsibilities, boundaries, preferred methods and expected output…" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm leading-6 text-slate-900 outline-none focus:border-slate-400" /></label>
+        <div className="mt-3 flex justify-end"><button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700"><Plus className="h-3.5 w-3.5" /> Add to workforce</button></div>
       </form>
-    </div>
+    </section>
   );
 }
 
-function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onDeleteMemory }) {
+
+function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpdateMemory, onDeleteMemory }) {
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [category, setCategory] = useState('decision');
+  const [editingMemoryId, setEditingMemoryId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
 
-  const handleSave = (e) => {
-    e.preventDefault();
+  const handleSave = (event) => {
+    event.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    onAddMemory({
-      id: `mem-${Date.now()}`,
-      projectId: activeProjectId,
-      category,
-      title: title.trim(),
-      summary: summary.trim(),
-      source: 'Manual Project Decision',
-      createdAt: new Date().toISOString()
-    });
+    onAddMemory({ id: `mem-${Date.now()}`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
     setTitle('');
     setSummary('');
   };
 
-  return (
-    <div className="space-y-5 min-w-0">
-      <SectionHeader
-        title="Shared Project Memory & Context"
-        subtitle="Persistent architectural decisions and discoveries selectively retrieved by agents."
-      />
+  const beginEdit = (memory) => {
+    setEditingMemoryId(memory.id);
+    setEditDraft({ title: memory.title || '', summary: memory.summary || '', category: memory.category || 'discovery', source: memory.source || 'Manual Project Decision' });
+  };
 
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.title.trim() || !editDraft?.summary.trim()) return;
+    const saved = await onUpdateMemory(editingMemoryId, { ...editDraft, title: editDraft.title.trim(), summary: editDraft.summary.trim() });
+    if (saved === false) return;
+    setEditingMemoryId(null);
+    setEditDraft(null);
+  };
+
+  return (
+    <div className="workspace-management space-y-5 min-w-0">
+      <SectionHeader title="Shared Project Memory & Context" subtitle="Review and maintain project decisions and discoveries selectively retrieved by downstream agents." />
       <form onSubmit={handleSave} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="font-semibold text-slate-900">Add project context</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Decision or fact title..."
-            className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
-          >
-            <option value="decision">Architectural Decision</option>
-            <option value="discovery">Shared Discovery</option>
-          </select>
+          <label className="sm:col-span-2 space-y-1 text-[10px] font-medium text-slate-600">Entry title
+            <input type="text" required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Decision or fact title..." className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Category
+            <select value={category} onChange={(event) => setCategory(event.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+              <option value="decision">Architectural decision</option><option value="discovery">Shared discovery</option>
+            </select>
+          </label>
         </div>
-        <textarea
-          rows={2}
-          required
-          value={summary}
-          onChange={(e) => setSummary(e.target.value)}
-          placeholder="Concise context summary injected into relevant downstream tasks..."
-          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-        />
-        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-          Store Context Entry
-        </button>
+        <label className="block space-y-1 text-[10px] font-medium text-slate-600">Context summary
+          <textarea rows={3} required maxLength={10000} value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="Concise context summary injected into relevant downstream tasks..." className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+        </label>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white font-medium">Store context entry</button>
       </form>
 
       <div className="space-y-2.5">
         {memories.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
-            No stored project decisions or discoveries yet.
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+            <Database className="mx-auto h-5 w-5 text-slate-400" />
+            <p className="mt-2 text-xs font-medium text-slate-700">No stored project context yet</p>
+            <p className="mt-1 text-[11px] text-slate-500">Add a decision or discovery above to give agents durable project context.</p>
           </div>
-        ) : (
-          memories.map((m) => (
-            <div
-              key={m.id}
-              className="rounded-xl bg-white border border-slate-200/80 p-4 flex items-start justify-between gap-3"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] uppercase">
-                    {m.category}
-                  </span>
-                  <h3 className="text-xs font-semibold text-slate-900 truncate">{m.title}</h3>
+        ) : memories.map((memory) => (
+          <div key={memory.id} className="workspace-management__card rounded-xl bg-white border border-slate-200/80 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] uppercase">{memory.category}</span>
+                  <h3 className="text-xs font-semibold text-slate-900">{memory.title}</h3>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">{m.summary}</p>
+                <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">{memory.summary}</p>
+                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => onDeleteMemory(m.id)}
-                className="p-1.5 text-slate-400 hover:text-rose-600 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex shrink-0 gap-1.5">
+                <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${memory.title}`}>Edit</button>
+                <button type="button" onClick={() => { if (window.confirm(`Delete context entry "${memory.title}"?`)) onDeleteMemory(memory.id); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={`Delete ${memory.title}`}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          ))
-        )}
+            {editingMemoryId === memory.id && editDraft && (
+              <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-[11px] font-semibold text-slate-800">Edit context entry</div>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Title
+                  <input value={editDraft.title} onChange={(event) => setEditDraft((current) => ({ ...current, title: event.target.value }))} maxLength={160} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" />
+                </label>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Category
+                  <select value={editDraft.category} onChange={(event) => setEditDraft((current) => ({ ...current, category: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
+                    <option value="decision">Architectural decision</option><option value="discovery">Shared discovery</option>
+                  </select>
+                </label>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Summary
+                  <textarea value={editDraft.summary} onChange={(event) => setEditDraft((current) => ({ ...current, summary: event.target.value }))} maxLength={10000} rows={4} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed" />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => { setEditingMemoryId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                  <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                </div>
+              </form>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -2232,119 +2239,252 @@ function SessionsAndHistoryWorkspace({
 }
 
 function UsageCostWorkspace({ runs }) {
-  const totals = useMemo(() => {
-    let input = 0;
-    let output = 0;
-    let cost = 0;
-    for (const r of runs) {
-      input += r.inputTokens || 0;
-      output += r.outputTokens || 0;
-      cost += r.totalCost || 0;
-    }
-    return { input, output, total: input + output, cost };
-  }, [runs]);
-
-  return (
-    <div className="space-y-5 min-w-0">
-      <SectionHeader
-        title="Usage & Cost Intelligence"
-        subtitle="Token consumption and estimated BYOK spend across project orchestration runs."
-      />
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 tabular-nums">
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Total Tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.total.toLocaleString()}</div>
-        </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Input / Output Split</div>
-          <div className="text-sm font-mono font-semibold text-slate-900 mt-2">
-            {totals.input.toLocaleString()} in · {totals.output.toLocaleString()} out
-          </div>
-        </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreateProject }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-
-  const handleAdd = (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    onCreateProject({
-      id: `proj-${Date.now().toString(36)}`,
-      name: name.trim(),
-      description: description.trim() || 'Dedicated multi-agent orchestration workspace.',
-      createdAt: new Date().toISOString()
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const rows = useMemo(() => buildUsageLedgerRows(runs), [runs]);
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (statusFilter !== 'all' && row.taskStatus !== statusFilter) return false;
+      if (!needle) return true;
+      return [row.objective, row.taskTitle, row.provider, row.model, row.runStatus, row.taskStatus]
+        .some((value) => String(value || '').toLowerCase().includes(needle));
     });
-    setName('');
-    setDescription('');
+  }, [rows, query, statusFilter]);
+  const totals = useMemo(() => {
+    const reported = rows.filter((row) => row.inputTokens !== null && row.outputTokens !== null);
+    const priced = rows.filter((row) => Number.isFinite(row.estimatedCost));
+    return {
+      input: reported.reduce((sum, row) => sum + row.inputTokens, 0),
+      output: reported.reduce((sum, row) => sum + row.outputTokens, 0),
+      reportedTasks: reported.length,
+      cost: priced.reduce((sum, row) => sum + row.estimatedCost, 0),
+      pricedTasks: priced.length
+    };
+  }, [rows]);
+
+  const exportCsv = () => {
+    if (!filteredRows.length) return;
+    const blob = new Blob([usageRowsToCsv(filteredRows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'key-usage-ledger.csv';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const formatDate = (value) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'short'
+    }).format(date);
   };
 
   return (
     <div className="space-y-5 min-w-0">
       <SectionHeader
-        title="Projects & Isolated Workspaces"
-        subtitle="Each project maintains isolated runs, conversation threads, and shared agent memory."
+        title="Usage & Cost Intelligence"
+        subtitle="Run-level provider usage and estimated BYOK spend. Token counts are shown only when reported by the provider."
+        action={
+          <button type="button" onClick={exportCsv} disabled={!filteredRows.length}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </button>
+        }
       />
 
-      <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="New Project Name..."
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Project scope & context..."
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 tabular-nums">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Reported tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{(totals.input + totals.output).toLocaleString()}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{totals.reportedTasks} tasks with provider usage data</div>
         </div>
-        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-          Create Project
-        </button>
-      </form>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {projects.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onSelectProject(p.id)}
-            className={`text-left p-4 rounded-2xl border transition ${
-              p.id === activeProjectId
-                ? 'bg-blue-50/60 border-blue-300'
-                : 'bg-white border-slate-200/80 hover:border-slate-300'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900">{p.name}</span>
-              {p.id === activeProjectId && (
-                <span className="text-[10.5px] font-medium text-blue-700">Active</span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-1">{p.description}</p>
-          </button>
-        ))}
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Input tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.input.toLocaleString()}</div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Output tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.output.toLocaleString()}</div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Known estimated cost</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{totals.pricedTasks} tasks with known model pricing</div>
+        </div>
       </div>
+
+      <div className="flex flex-col sm:flex-row gap-2.5">
+        <label className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)}
+            aria-label="Search usage ledger" placeholder="Search objectives, tasks, providers or models"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-500">
+          <span>Status</span>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filter usage by task status"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-400">
+            <option value="all">All statuses</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="running">Running</option>
+            <option value="pending">Pending</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+          <div className="text-xs font-semibold text-slate-800">Task usage ledger</div>
+          <div className="text-[10px] text-slate-400 tabular-nums">{filteredRows.length} of {rows.length} tasks</div>
+        </div>
+        {filteredRows.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Run / task</th>
+                  <th className="px-4 py-3 font-semibold">Provider / model</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right">Input / output</th>
+                  <th className="px-4 py-3 font-semibold text-right">Est. cost</th>
+                  <th className="px-4 py-3 font-semibold text-right">Latency</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRows.map((row, index) => (
+                  <tr key={`${row.createdAt}-${row.taskTitle}-${index}`} className="align-top hover:bg-slate-50/70">
+                    <td className="px-4 py-3 max-w-[300px]">
+                      <div className="font-medium text-slate-800 break-words">{row.taskTitle}</div>
+                      <div className="mt-1 text-[10px] text-slate-400">{formatDate(row.createdAt)}</div>
+                      <div className="mt-1 text-[10px] text-slate-500 break-words">{row.objective}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="text-slate-700">{row.provider || 'Provider unavailable'}</div>
+                      <div className="mt-1 text-[10px] text-slate-400 break-all">{row.model || 'Model unavailable'}</div>
+                      {row.fallbackUsed && <div className="mt-1 text-[10px] text-blue-700">Fallback route used</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{row.taskStatus}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                      {row.inputTokens === null ? 'Not reported' : `${row.inputTokens.toLocaleString()} / ${row.outputTokens.toLocaleString()}`}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                      {row.estimatedCost === null ? 'Unavailable' : `${row.estimatedCost.toFixed(4)}`}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
+                      {row.latencyMs === null ? '—' : `${row.latencyMs.toLocaleString()} ms`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="px-5 py-12 text-center">
+            <Activity className="mx-auto h-6 w-6 text-slate-300" />
+            <div className="mt-3 text-sm font-medium text-slate-700">{rows.length ? 'No matching usage records' : 'No usage records yet'}</div>
+            <p className="mt-1 text-xs text-slate-500">{rows.length ? 'Try changing your search or status filter.' : 'Completed orchestration tasks will appear here when usage data is available.'}</p>
+          </div>
+        )}
+      </div>
+      <p className="text-[10px] leading-relaxed text-slate-400">
+        Costs are estimates based on the configured model price catalogue, not provider invoices. Unknown prices and unreported token counts remain unavailable. CSV exports usage metadata only; task outputs, prompts and credentials are excluded.
+      </p>
     </div>
   );
 }
 
-// ============================================================================
+function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreateProject, onUpdateProject }) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
+
+  const handleAdd = (event) => {
+    event.preventDefault();
+    if (!name.trim()) return;
+    onCreateProject({ id: `proj-${Date.now().toString(36)}`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
+    setName('');
+    setDescription('');
+  };
+
+  const beginEdit = (project) => {
+    setEditingProjectId(project.id);
+    setEditDraft({ name: project.name || '', description: project.description || '' });
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.name.trim()) return;
+    const saved = await onUpdateProject(editingProjectId, { name: editDraft.name.trim(), description: editDraft.description.trim() });
+    if (saved === false) return;
+    setEditingProjectId(null);
+    setEditDraft(null);
+  };
+
+  return (
+    <div className="workspace-management space-y-5 min-w-0">
+      <SectionHeader title="Projects & Isolated Workspaces" subtitle="Manage project names and scope while keeping runs, conversations and shared agent memory isolated." />
+      <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="font-semibold text-slate-900">Create a project</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Project name
+            <input type="text" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Customer Portal" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Scope and context
+            <input type="text" maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What belongs in this project?" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
+        </div>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white font-medium">Create project</button>
+      </form>
+
+      {projects.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">No projects yet. Create your first project above.</div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {projects.map((project) => (
+            <div key={project.id} className={`workspace-management__card rounded-2xl border p-4 space-y-3 ${project.id === activeProjectId ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200/80'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <button type="button" onClick={() => onSelectProject(project.id)} aria-pressed={project.id === activeProjectId} className="min-w-0 flex-1 text-left">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-900">{project.name}</span>
+                    {project.id === activeProjectId && <span className="text-[10px] font-medium text-slate-700">Active</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-500">{project.description || 'No project scope added.'}</span>
+                  {project.updatedAt && <span className="mt-2 block text-[10px] text-slate-400">Updated {new Date(project.updatedAt).toLocaleDateString()}</span>}
+                </button>
+                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${project.name}`}>Edit</button>
+              </div>
+              {editingProjectId === project.id && editDraft && (
+                <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="text-[11px] font-semibold text-slate-800">Edit project details</div>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Project name
+                    <input value={editDraft.name} onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} required className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                  </label>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Scope and context
+                    <textarea value={editDraft.description} onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} maxLength={2000} rows={3} className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => { setEditingProjectId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // 8. PUBLIC LEGAL & PRIVACY CENTER (PHASE 3 — ACCESSIBLE WITHOUT LOGIN)
 // ============================================================================
 
@@ -2789,7 +2929,7 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs,
 
       {!authUser && backendOnline && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          Sign in (18+) to view authenticated workspace SRE metrics and sync encrypted BYOK credentials across sessions.
+          Sign in (18+) to view authenticated workspace SRE metrics and keep provider connection metadata synced; credentials stay in volatile sessions.
         </div>
       )}
 
@@ -2993,7 +3133,7 @@ function SettingsWorkspace({
             onClick={onOpenVault}
             className="px-3.5 py-2 rounded-lg bg-slate-900 text-white font-medium"
           >
-            Manage BYOK Vault
+            Manage provider sessions
           </button>
         </div>
       </div>
@@ -3085,28 +3225,72 @@ function MyBuildsWorkspace({
   const [viewport, setViewport] = useState('desktop');
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedFilePath, setSelectedFilePath] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [sortOrder, setSortOrder] = useState('recent');
 
   const activeBuild = useMemo(
     () => builds.find((build) => build.id === selectedBuildId) || builds[0] || null,
     [builds, selectedBuildId]
   );
+  const filteredBuilds = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = builds.filter((build) => {
+      const matchesQuery = !query || [
+        build.title, build.objective, build.language,
+        ...(Array.isArray(build.sourceFiles) ? build.sourceFiles.map((file) => file.path) : [])
+      ].some((value) => String(value || '').toLowerCase().includes(query));
+      const language = String(build.language || 'html').toLowerCase();
+      const matchesType = typeFilter === 'all'
+        || (typeFilter === 'multi-file' ? language === 'multi-file' || (build.sourceFiles || []).length > 1 : language === typeFilter);
+      return matchesQuery && matchesType;
+    });
+    return filtered.sort((a, b) => {
+      if (sortOrder === 'name') return String(a.title || '').localeCompare(String(b.title || ''));
+      if (sortOrder === 'oldest') return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+      return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
+    });
+  }, [builds, searchQuery, typeFilter, sortOrder]);
+
   const sourceFiles = Array.isArray(activeBuild?.sourceFiles) ? activeBuild.sourceFiles : [];
   const activeSourceFile = sourceFiles.find((file) => file.path === selectedFilePath) || sourceFiles[0] || null;
   const sanitizedBuildHtml = useMemo(
     () => (activeBuild ? sanitizeSandboxHtml(activeBuild.htmlDoc) : ''),
     [activeBuild]
   );
+  const totalSourceFiles = builds.reduce((sum, build) => sum + (build.sourceFiles?.length || 0), 0);
+  const totalVersions = builds.reduce((sum, build) => sum + (build.versions?.length || 0), 0);
+  const formatDate = (value) => {
+    if (!value) return 'Date unavailable';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
+  };
+  const formatRelativeDate = (value) => {
+    if (!value) return 'Not updated yet';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Date unavailable';
+    const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
+    if (days === 0) return 'Updated today';
+    if (days === 1) return 'Updated yesterday';
+    if (days < 30) return 'Updated ' + days + ' days ago';
+    return 'Updated ' + formatDate(value);
+  };
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const handleDownloadHtml = () => {
     if (!activeBuild) return;
     const blob = new Blob([sanitizedBuildHtml], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build') + '.html';
-    anchor.click();
-    URL.revokeObjectURL(url);
-    showToast('Downloaded CSP-hardened standalone .html artifact.', 'success');
+    downloadBlob(blob, (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-build') + '.html');
+    showToast('Downloaded CSP-hardened standalone HTML artifact.', 'success');
   };
 
   const handleDownloadSourceZip = () => {
@@ -3117,24 +3301,24 @@ function MyBuildsWorkspace({
         files.unshift({ path: 'index.html', content: sanitizedBuildHtml, language: 'html' });
       }
       const blob = createZipBlob(files);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-project') + '-source.zip';
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, (activeBuild.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'key-project') + '-source.zip');
       showToast('Exported ' + files.length + ' project files as a ZIP archive.', 'success');
     } catch (error) {
       showToast(error.message || 'Unable to export this project.', 'error');
     }
   };
 
-  const handleCopySource = () => {
+  const handleCopySource = async () => {
     if (!activeBuild) return;
     const content = viewMode === 'files' ? activeSourceFile?.content : sanitizedBuildHtml;
     if (typeof content !== 'string') return;
-    navigator.clipboard?.writeText(content);
-    showToast(viewMode === 'files' ? 'Copied project file source.' : 'Copied sanitized HTML source to clipboard.', 'success');
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.');
+      await navigator.clipboard.writeText(content);
+      showToast(viewMode === 'files' ? 'Copied project file source.' : 'Copied sanitized HTML source.', 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not copy source to the clipboard.', 'error');
+    }
   };
 
   const viewportWidthClass = viewport === 'mobile'
@@ -3142,261 +3326,327 @@ function MyBuildsWorkspace({
     : viewport === 'tablet'
       ? 'max-w-[768px]'
       : 'w-full';
-  const tabClass = (mode) => 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition '
-    + (viewMode === mode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600');
+  const tabClass = (mode) => 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition '
+    + (viewMode === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900');
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="key-builds space-y-4 min-w-0">
       <SectionHeader
-        title="My Builds · Project Studio"
-        subtitle="Preview generated apps, inspect their source files, export projects, and keep follow-up updates in the same build."
+        title="My Builds"
+        subtitle="Your generated apps and deliverables, with live previews, editable project source, exports and version history."
         action={
-          <div className="flex items-center gap-2">
-            {activeBuild && (
-              <button
-                type="button"
-                onClick={() => onUpdateBuild(activeBuild.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Update this build</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onGoToOrchestrator}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Build New App</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onGoToOrchestrator}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Build New App</span>
+          </button>
         }
       />
 
-      {builds.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-10 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Box className="w-5 h-5" />
+      <div className="key-builds__overview grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+        {[
+          { label: 'Saved builds', value: builds.length, detail: 'Across this workspace' },
+          { label: 'Project files', value: totalSourceFiles, detail: 'Source files available' },
+          { label: 'Saved versions', value: totalVersions, detail: 'Version snapshots' },
+          { label: 'Current selection', value: activeBuild ? 'v' + (activeBuild.currentVersion || 1) : '—', detail: activeBuild ? activeBuild.title : 'Choose a build to inspect' }
+        ].map((item) => (
+          <div key={item.label} className="key-builds__metric rounded-xl border border-slate-200/80 bg-white px-3.5 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</div>
+            <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900 tabular-nums truncate">{item.value}</div>
+            <div className="mt-0.5 text-[10.5px] text-slate-500 truncate">{item.detail}</div>
           </div>
-          <div className="space-y-1 max-w-md mx-auto">
-            <h2 className="text-sm font-semibold text-slate-900">No builds generated yet</h2>
-            <p className="text-xs text-slate-500">
-              Ask the Orchestrator to build an app. KEY saves its preview and any named project source files here.
+        ))}
+      </div>
+
+      {builds.length === 0 ? (
+        <div className="key-builds__empty rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 sm:py-16 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-700">
+            <Box className="h-5 w-5" />
+          </div>
+          <div className="mx-auto max-w-md space-y-1.5">
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">Your workspace is ready for its first build</h2>
+            <p className="text-sm leading-relaxed text-slate-500">
+              Describe an app, website or deliverable in Orchestrator. Completed builds will appear here with a preview, source files and recoverable versions.
             </p>
           </div>
           <button
             type="button"
             onClick={onGoToOrchestrator}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
           >
-            <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            <span>Open Orchestrator</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            Open Orchestrator
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
-          <div className="lg:col-span-3 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1.5 min-w-0">
-            <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-              Builds ({builds.length})
+        <>
+          <div className="key-builds__toolbar flex flex-col gap-2.5 rounded-xl border border-slate-200/80 bg-white p-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                aria-label="Search builds and source files"
+                placeholder="Search builds, objectives or source files…"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-100"
+              />
             </div>
-            <div className="space-y-1 max-h-[560px] overflow-y-auto">
-              {builds.map((build) => {
-                const isSelected = activeBuild?.id === build.id;
-                return (
-                  <div
-                    key={build.id}
-                    className={'rounded-xl border p-2.5 transition flex items-start justify-between gap-2 '
-                      + (isSelected
-                        ? 'bg-blue-50/70 border-blue-300 text-slate-900'
-                        : 'bg-slate-50/60 border-transparent hover:bg-slate-100/70 text-slate-700')}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSelectBuild(build.id)}
-                      className="text-left min-w-0 flex-1"
-                    >
-                      <div className="text-xs font-semibold truncate">{build.title}</div>
-                      <div className="flex items-center gap-1.5 mt-1 text-[10.5px] text-slate-400 font-mono">
-                        <span className="uppercase px-1.5 py-0.2 bg-white border border-slate-200 rounded text-slate-600">
-                          {build.language}
-                        </span>
-                        {Array.isArray(build.sourceFiles) && build.sourceFiles.length > 0 && (
-                          <span>{build.sourceFiles.length} files</span>
-                        )}
-                        <span>{new Date(build.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteBuild(build.id)}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 shrink-0"
-                      title="Delete build"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: 'All builds' },
+                { id: 'html', label: 'HTML' },
+                { id: 'react', label: 'React' },
+                { id: 'multi-file', label: 'Multi-file' }
+              ].map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  aria-pressed={typeFilter === filter.id}
+                  onClick={() => setTypeFilter(filter.id)}
+                  className={'rounded-lg px-2.5 py-2 text-[11px] font-medium transition '
+                    + (typeFilter === filter.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900')}
+                >
+                  {filter.label}
+                </button>
+              ))}
             </div>
+            <label className="flex shrink-0 items-center gap-2 text-[11px] text-slate-500">
+              <span>Sort</span>
+              <select
+                value={sortOrder}
+                onChange={(event) => setSortOrder(event.target.value)}
+                aria-label="Sort builds"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-medium text-slate-700 outline-none focus:border-slate-400"
+              >
+                <option value="recent">Recently updated</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Name A–Z</option>
+              </select>
+            </label>
           </div>
 
-          {activeBuild && (
-            <div className="lg:col-span-9 rounded-2xl bg-white border border-slate-200/80 overflow-hidden flex flex-col min-w-0">
-              <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                  <div className="inline-flex p-0.5 rounded-lg bg-slate-200/80 text-xs">
-                    <button type="button" onClick={() => setViewMode('preview')} className={tabClass('preview')}>
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Live Preview</span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0">
+            <aside className="key-builds__library lg:col-span-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 px-2 py-2">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">Build library</div>
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono text-slate-500 tabular-nums">{filteredBuilds.length}/{builds.length}</span>
+              </div>
+              <div className="key-builds__list space-y-1.5 lg:max-h-[680px] lg:overflow-y-auto">
+                {filteredBuilds.length === 0 ? (
+                  <div className="px-3 py-8 text-center">
+                    <Search className="mx-auto h-4 w-4 text-slate-400" />
+                    <p className="mt-2 text-xs font-medium text-slate-700">No matching builds</p>
+                    <p className="mt-1 text-[10.5px] text-slate-500">Try another search or file type.</p>
+                    <button type="button" onClick={() => { setSearchQuery(''); setTypeFilter('all'); }} className="mt-3 text-[11px] font-semibold text-slate-700 underline underline-offset-2">Clear filters</button>
+                  </div>
+                ) : filteredBuilds.map((build) => {
+                  const isSelected = activeBuild?.id === build.id;
+                  const updated = build.updatedAt || build.createdAt;
+                  return (
+                    <div
+                      key={build.id}
+                      className={'key-builds__item rounded-xl border p-2.5 transition '
+                        + (isSelected ? 'border-slate-300 bg-slate-50' : 'border-transparent hover:border-slate-200 hover:bg-slate-50/80')}
+                    >
+                      <div className="flex items-start gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectBuild(build.id)}
+                          aria-pressed={isSelected}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="truncate text-xs font-semibold text-slate-900">{build.title}</span>
+                            {isSelected && <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-700" aria-label="Selected" />}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                            <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 uppercase tracking-wide">{build.language || 'html'}</span>
+                            <span>v{build.currentVersion || 1}</span>
+                            {(build.sourceFiles || []).length > 0 && <span>{build.sourceFiles.length} files</span>}
+                          </div>
+                          <div className="mt-1.5 text-[10px] text-slate-400">{formatRelativeDate(updated)}</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('Archive "' + build.title + '" from My Builds? You can no longer open it from this workspace list.')) onDeleteBuild(build.id);
+                          }}
+                          className="shrink-0 rounded-md p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                          title="Archive build"
+                          aria-label={'Archive ' + build.title}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {activeBuild && (
+              <section className="key-builds__detail lg:col-span-9 min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+                <div className="border-b border-slate-200/80 bg-white px-3.5 py-3 sm:px-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="max-w-full truncate text-sm font-semibold tracking-tight text-slate-900">{activeBuild.title}</h2>
+                        <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-mono text-slate-600">v{activeBuild.currentVersion || 1}</span>
+                        {activeBuild.localOnly && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">Local snapshot</span>}
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">{activeBuild.objective || 'No objective description was saved for this build.'}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+                        <span>Created {formatDate(activeBuild.createdAt)}</span>
+                        <span>{formatRelativeDate(activeBuild.updatedAt || activeBuild.createdAt)}</span>
+                        <span>{sourceFiles.length} source files</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateBuild(activeBuild.id)}
+                        title="Update this build"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Update build
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-slate-200/70 p-0.5 text-[11px]">
+                    <button type="button" onClick={() => setViewMode('preview')} aria-pressed={viewMode === 'preview'} className={tabClass('preview')}>
+                      <Eye className="h-3.5 w-3.5" /><span>Live Preview</span>
                     </button>
-                    <button type="button" onClick={() => setViewMode('code')} className={tabClass('code')}>
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>Preview Source</span>
+                    <button type="button" onClick={() => setViewMode('code')} aria-pressed={viewMode === 'code'} className={tabClass('code')}>
+                      <Code2 className="h-3.5 w-3.5" /><span>HTML source</span>
                     </button>
                     {sourceFiles.length > 0 && (
-                      <button type="button" onClick={() => setViewMode('files')} className={tabClass('files')}>
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Project Files ({sourceFiles.length})</span>
+                      <button type="button" onClick={() => setViewMode('files')} aria-pressed={viewMode === 'files'} className={tabClass('files')}>
+                        <FileText className="h-3.5 w-3.5" /><span>Project Files ({sourceFiles.length})</span>
                       </button>
                     )}
                   </div>
-
-                  {viewMode === 'preview' && (
-                    <div className="hidden sm:inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 text-slate-600">
-                      <button type="button" onClick={() => setViewport('desktop')} title="Desktop viewport" className={'p-1.5 rounded-md ' + (viewport === 'desktop' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Monitor className="w-3.5 h-3.5" />
-                      </button>
-                      <button type="button" onClick={() => setViewport('tablet')} title="Tablet viewport" className={'p-1.5 rounded-md ' + (viewport === 'tablet' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Tablet className="w-3.5 h-3.5" />
-                      </button>
-                      <button type="button" onClick={() => setViewport('mobile')} title="Mobile viewport" className={'p-1.5 rounded-md ' + (viewport === 'mobile' ? 'bg-white text-slate-900 shadow-2xs' : '')}>
-                        <Smartphone className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setRefreshKey((value) => value + 1)}
-                    className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 text-xs"
-                    title="Reload sandbox"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopySource}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Copy</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadHtml}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export .html</span>
-                  </button>
-                  {sourceFiles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleDownloadSourceZip}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Export .zip</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {viewMode === 'preview' ? (
-                <div className="bg-slate-100/80 p-3 sm:p-4 flex justify-center min-h-[540px]">
-                  <div className={viewportWidthClass + ' w-full bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200'}>
-                    <iframe
-                      key={activeBuild.id + '-' + refreshKey}
-                      title={activeBuild.title}
-                      srcDoc={sanitizedBuildHtml}
-                      sandbox="allow-scripts allow-forms allow-modals"
-                      className="w-full h-[540px] border-0 bg-white block"
-                    />
-                  </div>
-                </div>
-              ) : viewMode === 'files' && sourceFiles.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] min-h-[540px]">
-                  <div className="border-b md:border-b-0 md:border-r border-slate-200 p-2 space-y-1 max-h-[540px] overflow-y-auto">
-                    {sourceFiles.map((file) => (
-                      <button
-                        key={file.path}
-                        type="button"
-                        onClick={() => setSelectedFilePath(file.path)}
-                        className={'w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-mono break-all '
-                          + (activeSourceFile?.path === file.path ? 'bg-blue-50 text-blue-800' : 'text-slate-600 hover:bg-slate-50')}
-                      >
-                        {file.path}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="px-3 py-2 border-b border-slate-200 text-[11px] font-mono text-slate-500">
-                      {activeSourceFile?.path || 'Select a project file'}
-                    </div>
-                    <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-auto max-h-[500px] leading-relaxed">
-                      <code>{activeSourceFile?.content || ''}</code>
-                    </pre>
-                  </div>
-                </div>
-              ) : (
-                <pre className="p-4 bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto max-h-[560px] leading-relaxed">
-                  <code>{sanitizedBuildHtml}</code>
-                </pre>
-              )}
-
-              {(activeBuild.versions || []).length > 0 && (
-                <div className="border-t border-slate-200 p-3.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-slate-800">Version history</div>
-                    <span className="text-[10px] font-mono text-slate-500">Current · v{activeBuild.currentVersion || 1}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {(activeBuild.versions || []).slice(0, 8).map((version) => (
-                      <div key={version.id || version.version} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-slate-800">Version {version.version}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
-                        </div>
-                        {version.version !== (activeBuild.currentVersion || 1) && (
-                          <button
-                            type="button"
-                            onClick={() => onRestoreVersion(activeBuild.id, version.version)}
-                            className="shrink-0 text-[10px] font-medium text-blue-700 hover:text-blue-900"
-                          >
-                            Restore
-                          </button>
-                        )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {viewMode === 'preview' && (
+                      <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-slate-600">
+                        <button type="button" onClick={() => setViewport('desktop')} aria-pressed={viewport === 'desktop'} aria-label="Desktop preview width" title="Desktop" className={'rounded-md p-1.5 ' + (viewport === 'desktop' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Monitor className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => setViewport('tablet')} aria-pressed={viewport === 'tablet'} aria-label="Tablet preview width" title="Tablet" className={'rounded-md p-1.5 ' + (viewport === 'tablet' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Tablet className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => setViewport('mobile')} aria-pressed={viewport === 'mobile'} aria-label="Mobile preview width" title="Mobile" className={'rounded-md p-1.5 ' + (viewport === 'mobile' ? 'bg-slate-900 text-white' : 'hover:bg-slate-100')}>
+                          <Smartphone className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                    ))}
+                    )}
+                    <button type="button" onClick={() => setRefreshKey((value) => value + 1)} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-100" title="Reload preview" aria-label="Reload preview">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" onClick={handleCopySource} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100">
+                      <Copy className="h-3.5 w-3.5" /><span>Copy source</span>
+                    </button>
+                    <button type="button" onClick={handleDownloadHtml} className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-800">
+                      <Download className="h-3.5 w-3.5" /><span>HTML</span>
+                    </button>
+                    {sourceFiles.length > 0 && (
+                      <button type="button" onClick={handleDownloadSourceZip} className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-slate-600">
+                        <Download className="h-3.5 w-3.5" /><span>Export .zip</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
+
+                {viewMode === 'preview' ? (
+                  <div className="key-builds__preview-stage flex min-h-[420px] justify-center bg-slate-100/80 p-2.5 sm:min-h-[560px] sm:p-4">
+                    <div className={viewportWidthClass + ' w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-[max-width] duration-200'}>
+                      <iframe
+                        key={activeBuild.id + '-' + refreshKey}
+                        title={activeBuild.title + ' preview'}
+                        srcDoc={sanitizedBuildHtml}
+                        sandbox="allow-scripts allow-forms allow-modals"
+                        className="block h-[420px] w-full border-0 bg-white sm:h-[560px]"
+                      />
+                    </div>
+                  </div>
+                ) : viewMode === 'files' && sourceFiles.length > 0 ? (
+                  <div className="grid min-h-[420px] grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)]">
+                    <div className="max-h-[220px] space-y-1 overflow-y-auto border-b border-slate-200 p-2 md:max-h-[560px] md:border-b-0 md:border-r">
+                      {sourceFiles.map((file) => (
+                        <button
+                          key={file.path}
+                          type="button"
+                          onClick={() => setSelectedFilePath(file.path)}
+                          aria-pressed={activeSourceFile?.path === file.path}
+                          className={'w-full break-all rounded-lg px-2.5 py-2 text-left text-[11px] font-mono transition '
+                            + (activeSourceFile?.path === file.path ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100')}
+                        >
+                          {file.path}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="border-b border-slate-200 px-3 py-2 text-[11px] font-mono text-slate-500">{activeSourceFile?.path || 'Select a project file'}</div>
+                      <pre className="max-h-[520px] overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{activeSourceFile?.content || ''}</code></pre>
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="max-h-[620px] min-h-[420px] overflow-auto bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{sanitizedBuildHtml}</code></pre>
+                )}
+
+                {(activeBuild.versions || []).length > 0 && (
+                  <div className="border-t border-slate-200 p-3.5 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-semibold text-slate-900">Version history</h3>
+                        <p className="mt-0.5 text-[10px] text-slate-500">Restore creates a new version; existing history remains intact.</p>
+                      </div>
+                      <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-mono text-slate-600">Current · v{activeBuild.currentVersion || 1}</span>
+                    </div>
+                    <div className="mt-3 space-y-1.5">
+                      {(activeBuild.versions || []).slice(0, 8).map((version) => (
+                        <div key={version.id || version.version} className="flex flex-col gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-slate-800">Version {version.version}{version.version === (activeBuild.currentVersion || 1) ? ' · Current' : ''}</div>
+                            <div className="truncate text-[10px] text-slate-500">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
+                            {version.createdAt && <div className="mt-0.5 text-[10px] text-slate-400">{formatDate(version.createdAt)}</div>}
+                          </div>
+                          {version.version !== (activeBuild.currentVersion || 1) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm('Restore version ' + version.version + '? This will create a new current version and keep the existing history.')) onRestoreVersion(activeBuild.id, version.version);
+                              }}
+                              className="shrink-0 self-start rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-100 sm:self-center"
+                            >
+                              Restore version
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-// ============================================================================
 // 12. PROVIDERS & MODELS STUDIO
 // ============================================================================
 
-function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, workspaceId, authUser }) {
+function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, onOpenGuide, workspaceId, authUser }) {
   useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
@@ -3410,11 +3660,11 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -3436,7 +3686,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         });
       })
       .catch((err) => {
-        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
       });
     return () => { cancelled = true; };
   }, [authUser?.id, workspaceId, setProviders, showToast]);
@@ -3491,7 +3741,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   const handleSaveAndVerify = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      showToast('Sign in to connect a provider session.', 'info');
       return;
     }
     setTesting(true);
@@ -3499,6 +3749,9 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       const apiKey = apiKeyInput.trim();
       if (!apiKey && !connectedProvider?.serverConnectionId) {
         throw new Error('Enter an API key before saving this provider.');
+      }
+      if (!apiKey && connectedProvider?.serverConnectionId && (connectedProvider.status === 'disabled' || (connectedProvider.status === 'needs_reconnect' && !connectedProvider.credentialExpiresAt))) {
+        throw new Error('This provider session is expired or disabled. Enter your API key again to reconnect.');
       }
       let response;
       if (connectedProvider?.serverConnectionId && !apiKey) {
@@ -3534,8 +3787,8 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         });
         showToast(`${selectedTemplate.name} validated and activated.`, 'success');
       } catch (validationError) {
-        setProviders((previous) => upsertServerProvider(previous, saved.connection));
-        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+        setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
+        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to save provider credential.', 'error');
@@ -3681,363 +3934,86 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       }
     }
     setProviders((prev) => prev.filter((p) => p.id !== connectedProvider.id));
-    showToast(`Removed ${selectedTemplate.name} from the workspace vault.`, 'info');
+    showToast(`Removed ${selectedTemplate.name} and deleted its temporary credential session.`, 'info');
   };
 
   const filterTabs = [
-    { id: 'all', label: 'All' },
-    { id: 'connected', label: 'Active' },
-    { id: 'model_provider', label: 'Cloud APIs' },
-    { id: 'local_model', label: 'Local' },
-    { id: 'coding_agent', label: 'CLI Agents' }
+    { id: 'all', label: 'All integrations' },
+    { id: 'connected', label: 'Connected' },
+    { id: 'model_provider', label: 'Model APIs' },
+    { id: 'local_model', label: 'Local runtimes' },
+    { id: 'coding_agent', label: 'Coding agents' },
+    { id: 'agent_platform', label: 'Agent platforms' }
   ];
+  const connectedCount = providers.filter((provider) => provider.enabled && ['connected', 'tested'].includes(provider.status)).length;
+  const modelCount = providers.reduce((total, provider) => total + (provider.models || []).filter((model) => model.enabled !== false).length, 0);
 
   return (
-    <div className="space-y-4 min-w-0">
-      <SectionHeader
-        title="Providers & Model Routing Pool"
-        subtitle="Store BYOK credentials in the encrypted workspace vault. Provider validation and execution are being connected."
-        action={
-          <button
-            type="button"
-            onClick={onOpenVault}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
-          >
-            <Key className="w-3.5 h-3.5 text-blue-400" />
-            <span>BYOK Vault</span>
-          </button>
-        }
-      />
+    <section className="key-integrations space-y-5 min-w-0">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / integrations</div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are held in renewable 24-hour sessions and are not stored in PostgreSQL.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Provider sessions</button></div>
+      </header>
 
-      <div className="rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-slate-800/90 p-3 sm:p-4 text-slate-100 shadow-xl">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start min-w-0">
-          <div className="lg:col-span-4 rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-3 min-w-0">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter providers & runtimes..."
-                className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-              />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Connected integrations</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{connectedCount}</span><span className="text-xs text-slate-500">of {catalogList.length} available</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available models</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{modelCount}</span><span className="text-xs text-slate-500">enabled across connections</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Ephemeral credential sessions</div><p className="mt-1 text-xs text-slate-500">Keys are held only in the volatile broker and are never returned to the browser.</p></div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)]">
+          <aside className="min-w-0 border-b border-slate-200 bg-slate-50/70 lg:border-b-0 lg:border-r">
+            <div className="border-b border-slate-200 p-4">
+              <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search integrations" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /></div>
+              <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 lg:flex-wrap">{filterTabs.map((tab) => <button key={tab.id} type="button" onClick={() => setCategoryFilter(tab.id)} className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${categoryFilter === tab.id ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'}`}>{tab.label}</button>)}</div>
             </div>
-
-            <div className="flex flex-wrap gap-1">
-              {filterTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                    categoryFilter === tab.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5">
+            <div className="max-h-[620px] space-y-1 overflow-y-auto p-2">
               {filteredCatalog.map((tpl) => {
-                const conn = providers.find((p) => p.typeId === tpl.id);
-                const isSelected = tpl.id === selectedTemplate.id;
-                const isHealthy = conn && conn.enabled && (conn.status === 'connected' || conn.status === 'tested');
-                const enabledModelsCount = conn
-                  ? (conn.models || []).filter((m) => m.enabled !== false).length
-                  : tpl.models.length;
-
-                return (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => setSelectedTypeId(tpl.id)}
-                    className={`w-full text-left p-2.5 rounded-lg border transition flex items-center justify-between gap-2.5 ${
-                      isSelected
-                        ? 'bg-blue-600/15 border-blue-500/50 text-white'
-                        : isHealthy
-                          ? 'bg-slate-900/60 border-transparent hover:bg-slate-800/70 text-slate-200'
-                          : 'bg-slate-950/40 border-transparent hover:bg-slate-800/50 text-slate-400 opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ProviderBrandLogo typeId={tpl.id} size="sm" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{tpl.name}</div>
-                        <div className="font-mono text-[10px] text-slate-400 truncate">
-                          {enabledModelsCount} model{enabledModelsCount === 1 ? '' : 's'}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      {isHealthy ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          Live
-                        </span>
-                      ) : conn ? (
-                        <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px]">
-                          Paused
-                        </span>
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                      )}
-                    </div>
-                  </button>
-                );
+                const conn = providers.find((provider) => provider.typeId === tpl.id);
+                const selected = tpl.id === selectedTemplate.id;
+                const healthy = conn && conn.enabled && ['connected', 'tested'].includes(conn.status);
+                const count = conn ? (conn.models || []).filter((model) => model.enabled !== false).length : tpl.models.length;
+                return <button key={tpl.id} type="button" onClick={() => setSelectedTypeId(tpl.id)} aria-current={selected ? 'true' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selected ? 'border-slate-300 bg-white shadow-sm ring-1 ring-slate-200' : 'border-transparent hover:border-slate-200 hover:bg-white'}`}>
+                  <ProviderBrandLogo typeId={tpl.id} size="md" />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{tpl.name}</span><span className="mt-0.5 block text-[11px] text-slate-500">{count} model{count === 1 ? '' : 's'} · {tpl.type === 'agent_runtime' ? 'Agent runtime' : tpl.type === 'local' ? 'Local runtime' : 'Cloud provider'}</span></span>
+                  {healthy ? <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Connected</span> : conn ? <span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Paused</span> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
+                </button>;
               })}
+              {filteredCatalog.length === 0 && <div className="px-3 py-8 text-center text-xs text-slate-500">No integrations match this search.</div>}
             </div>
-          </div>
+          </aside>
 
-          <div className="lg:col-span-8 space-y-4 min-w-0">
-            <form
-              onSubmit={handleSaveAndVerify}
-              className="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4"
-            >
+          <main className="min-w-0 p-4 sm:p-6">
+            <form onSubmit={handleSaveAndVerify} className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <ProviderBrandLogo typeId={selectedTemplate.id} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-sm font-semibold text-white">{selectedTemplate.name}</h2>
-                      <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
-                        {selectedTemplate.protocol}
-                      </span>
-                      {connectedProvider?.lastLatencyMs != null && (
-                        <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 tabular-nums">
-                          {connectedProvider.lastLatencyMs} ms
-                        </span>                      )}
-                    </div>
-                    <p className="text-xs text-slate-400 mt-1">{selectedTemplate.description}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={selectedTemplate.docsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition"
-                  >
-                    <span>Docs</span>
-                    <ArrowUpRight className="w-3 h-3" />
-                  </a>
-                  {connectedProvider && (
-                    <button
-                      type="button"
-                      onClick={handleToggleProvider}
-                      disabled={connectedProvider.status === 'needs_reconnect'}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition disabled:opacity-70 ${
-                        connectedProvider.enabled
-                          ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
-                          : 'bg-slate-800 text-slate-400 border-slate-700'
-                      }`}
-                    >
-                      {connectedProvider.status === 'needs_reconnect' ? 'Needs validation' : connectedProvider.enabled ? 'Active' : 'Disabled'}
-                    </button>
-                  )}
-                </div>
+                <div className="flex min-w-0 items-center gap-3"><ProviderBrandLogo typeId={selectedTemplate.id} size="lg" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold tracking-tight text-slate-950">{selectedTemplate.name}</h2><span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-600">{selectedTemplate.protocol}</span></div><p className="mt-1 max-w-xl text-xs leading-5 text-slate-500">{selectedTemplate.description}</p></div></div>
+                <a href={selectedTemplate.docsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50">Official docs <ArrowUpRight className="h-3.5 w-3.5" /></a>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
-                <div>
-                  <label className="block font-medium text-slate-300 mb-1.5">
-                    BYOK API Key (Required)
-                  </label>
-                  <input
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder={
-                      connectedProvider?.maskedKey
-                        ? `Stored: ${connectedProvider.maskedKey}`
-                        : 'Paste provider API key'
-                    }
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                  />
-                  <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-                    Your key is sent to KEY's backend and encrypted before storage. It is never returned to the browser. Prompts are sent to this provider only when you run a task.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-300 mb-1.5">Provider Endpoint (managed)</label>
-                  <input
-                    type="url"
-                    required
-                    value={baseUrlInput}
-                    readOnly
-                    onChange={(e) => setBaseUrlInput(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-
-                {selectedTemplate.id === 'openai' && (
-                  <div className="sm:col-span-2">
-                    <label className="block font-medium text-slate-300 mb-1.5">Organization ID (Optional)</label>
-                    <input
-                      type="text"
-                      value={orgIdInput}
-                      onChange={(e) => setOrgIdInput(e.target.value)}
-                      placeholder="org-..."
-                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-                <div>
-                  {connectedProvider && (
-                    <button
-                      type="button"
-                      onClick={handleDisconnect}
-                      className="px-3 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-950/60 font-medium transition"
-                    >
-                      Disconnect & Wipe Key
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {selectedTemplate.supportsDiscovery && (
-                    <button
-                      type="button"
-                      disabled={discovering}
-                      onClick={handleDiscoverModels}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition"
-                    >
-                      {discovering ? 'Discovering...' : 'Discover Live Models'}
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={testing}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition disabled:opacity-50"
-                  >
-                    {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                    <span>{testing ? 'Saving securely...' : 'Save to Workspace Vault'}</span>
-                  </button>
-                </div>
+              {connectedProvider && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3"><div className="flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="font-semibold text-emerald-900">{connectedProvider.status === 'needs_reconnect' ? 'Reconnect required' : connectedProvider.enabled ? 'Connection enabled' : 'Connection paused'}</span>{connectedProvider.lastLatencyMs != null && <span className="text-emerald-800/70">{connectedProvider.lastLatencyMs} ms last check</span>}{connectedProvider.credentialExpiresAt && <span className="text-emerald-800/70">Session renews while active · expires {new Date(connectedProvider.credentialExpiresAt).toLocaleString()}</span>}</div><div className="flex items-center gap-2"><button type="button" onClick={handleToggleProvider} disabled={connectedProvider.status === 'needs_reconnect'} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800 disabled:opacity-50">{connectedProvider.enabled ? 'Pause connection' : 'Enable connection'}</button><button type="button" onClick={handleDisconnect} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100">Disconnect</button></div></div>}
+              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2"><div className="text-xs font-semibold text-slate-900">Connection credentials</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Use your own provider account and credentials. K.E.Y. does not pool or share provider quotas.</p></div>
+                <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Session status · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend and placed in a volatile 24-hour credential session. The key is not written to PostgreSQL or browser storage.</span></label>
+                <label className="block min-w-0 text-xs font-medium text-slate-700">Provider endpoint<input type="url" required readOnly value={baseUrlInput} onChange={(event) => setBaseUrlInput(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-[11px] text-slate-600 outline-none" /></label>
+                {selectedTemplate.id === 'openai' && <label className="block min-w-0 text-xs font-medium text-slate-700">Organization ID <span className="font-normal text-slate-400">(optional)</span><input type="text" value={orgIdInput} onChange={(event) => setOrgIdInput(event.target.value)} placeholder="org-..." className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400" /></label>}
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider?.status === 'needs_reconnect' || connectedProvider?.status === 'disabled' ? 'Reconnect provider' : connectedProvider ? 'Update provider session' : 'Connect provider'}</button></div></div>
               </div>
             </form>
-
-            <div className="rounded-xl bg-slate-900/90 border border-slate-800 overflow-hidden">
-              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-xs font-semibold text-white">
-                    Model Routing Pool ({activeModelsList.length})
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Context windows, token rates, and routing switches per model ID.
-                  </p>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-950/70 border-b border-slate-800 text-slate-400 font-medium">
-                    <tr>
-                      <th className="px-4 py-2.5">Model ID</th>
-                      <th className="px-3 py-2.5">Tier</th>
-                      <th className="px-3 py-2.5">Context</th>
-                      <th className="px-3 py-2.5">Price / 1M (In / Out)</th>
-                      <th className="px-4 py-2.5 text-right">Routing</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80 tabular-nums">
-                    {activeModelsList.map((m) => {
-                      const isModelEnabled = m.enabled !== false;
-                      return (
-                        <tr
-                          key={m.id}
-                          className={`transition ${isModelEnabled ? 'hover:bg-slate-800/40' : 'opacity-45'}`}
-                        >
-                          <td className="px-4 py-2.5">
-                            <div className="font-mono font-semibold text-slate-100">{m.id}</div>
-                            <div className="text-[10.5px] text-slate-400">{m.name}</div>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span
-                              className={`px-2 py-0.5 rounded-md font-mono text-[10px] uppercase ${
-                                m.tier === 'frontier'
-                                  ? 'bg-blue-500/20 text-blue-300'
-                                  : m.tier === 'fast'
-                                    ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-slate-800 text-slate-300'
-                              }`}
-                            >
-                              {m.tier}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-300">
-                            {m.contextWindow
-                              ? m.contextWindow >= 1000000
-                                ? `${(m.contextWindow / 1048576).toFixed(0)}M`
-                                : `${Math.round(m.contextWindow / 1024)}k`
-                              : '—'}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-300">
-                            {m.inputCostPer1M != null && m.outputCostPer1M != null
-                              ? `$${m.inputCostPer1M.toFixed(2)} / $${m.outputCostPer1M.toFixed(2)}`
-                              : 'Local / Custom'}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleModel(m.id)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                                isModelEnabled
-                                  ? 'bg-blue-600 text-white hover:bg-blue-500'
-                                  : 'bg-slate-800 text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              {isModelEnabled ? 'Enabled' : 'Disabled'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <form
-                onSubmit={handleAddCustomModel}
-                className="p-3 bg-slate-950/60 border-t border-slate-800 flex flex-wrap items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={customModelId}
-                  onChange={(e) => setCustomModelId(e.target.value)}
-                  placeholder="Register custom model ID (e.g. claude-sonnet-4-20250514, gpt-4.1)..."
-                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
-                />
-                <select
-                  value={customModelTier}
-                  onChange={(e) => setCustomModelTier(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 text-xs"
-                >
-                  <option value="fast">Fast Tier</option>
-                  <option value="balanced">Balanced Tier</option>
-                  <option value="frontier">Frontier Tier</option>
-                </select>
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium"
-                >
-                  Add Model
-                </button>
-              </form>
-            </div>
-          </div>
+            <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model routing</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} catalogue / discovered models · enable only the models you want K.E.Y. to route to.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} enabled</span></div>
+              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">{model.inputCostPer1M != null && model.outputCostPer1M != null ? `$${model.inputCostPer1M.toFixed(2)} / $${model.outputCostPer1M.toFixed(2)}` : 'Provider pricing'}</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
+              <form onSubmit={handleAddCustomModel} className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3"><input type="text" value={customModelId} onChange={(event) => setCustomModelId(event.target.value)} placeholder="Add a custom model ID…" className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-slate-400" /><select value={customModelTier} onChange={(event) => setCustomModelTier(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="frontier">Frontier</option></select><button type="submit" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100">Add model</button></form>
+            </section>
+          </main>
         </div>
       </div>
-    </div>
+    </section>
   );
+
 }
 
 // ============================================================================
@@ -4062,11 +4038,11 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were disabled. Re-enter them to move credentials into the secure workspace vault.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Re-enter API key in server vault' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -4082,7 +4058,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         ));
       })
       .catch((err) => {
-        if (!cancelled) showToast(err.message || 'Unable to load workspace provider vault.', 'error');
+        if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
       });
     return () => { cancelled = true; };
   }, [isOpen, authUser?.id, workspaceId, setProviders, showToast]);
@@ -4096,11 +4072,15 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const handleQuickSave = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to store provider credentials in your workspace vault.', 'info');
+      showToast('Sign in to connect a provider session.', 'info');
       return;
     }
     if (!keyInput.trim() && !existing?.serverConnectionId) {
       showToast('Enter a provider API key first.', 'error');
+      return;
+    }
+    if (!keyInput.trim() && existing?.serverConnectionId && (existing.status === 'disabled' || (existing.status === 'needs_reconnect' && !existing.credentialExpiresAt))) {
+      showToast('This provider session is expired or disabled. Enter your API key again to reconnect.', 'error');
       return;
     }
     setProbing(true);
@@ -4130,8 +4110,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         setProviders((previous) => upsertServerProvider(previous, probe.connection || saved.connection));
         showToast(`${activeTpl.name} validated and activated.`, 'success');
       } catch (validationError) {
-        setProviders((previous) => upsertServerProvider(previous, saved.connection));
-        showToast(`Credential saved securely, but validation failed: ${validationError.message}`, 'error');
+        setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
+        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to store provider credential.', 'error');
@@ -4155,8 +4135,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Server-side Provider Vault</h2>
-              <p className="text-[11px] text-slate-400">Envelope-encrypted credentials · Secrets stay on the server</p>
+              <h2 className="text-sm font-semibold text-white">Provider credential session</h2>
+              <p className="text-[11px] text-slate-400">Volatile broker · 24-hour sliding expiry</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
@@ -4203,7 +4183,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             {existing && sessionMetrics[existing.id] && (
               <div className="text-right font-mono text-[10.5px] text-slate-400 tabular-nums">
                 <div>{sessionMetrics[existing.id].tokens.toLocaleString()} tok</div>
-                <div>${sessionMetrics[existing.id].cost.toFixed(4)}</div>
+                <div>{sessionMetrics[existing.id].costKnown ? '$' + sessionMetrics[existing.id].cost.toFixed(4) : 'Cost unknown'}</div>
               </div>
             )}
           </div>
@@ -4235,7 +4215,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                     }
                   }
                   setProviders((prev) => prev.filter((p) => p.id !== existing.id));
-                  showToast(`Removed ${activeTpl.name} credential from vault.`, 'info');
+                  showToast(`Removed ${activeTpl.name} and deleted its temporary credential session.`, 'info');
                 }}
                 className="text-rose-400 hover:underline text-[11px]"
               >
@@ -4317,7 +4297,7 @@ function CommandPaletteModal({
             className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 text-slate-800 font-medium flex items-center gap-2"
           >
             <Key className="w-3.5 h-3.5 text-slate-500" />
-            <span>Open BYOK Provider Vault</span>
+            <span>Open provider sessions</span>
           </button>
 
           <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Workspaces</div>
@@ -4925,12 +4905,20 @@ function KEYOSApp() {
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileNavTriggerRef = useRef(null);
+  const mobileNavPanelRef = useRef(null);
+  const mobileNavCloseRef = useRef(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
   const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, type = 'info') => {
+    setToast({ id: Date.now(), message, type });
+    setTimeout(() => setToast(null), 3600);
+  }, []);
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
@@ -4940,13 +4928,14 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
-  const projectsRef = useRef(projects);
-  const agentsRef = useRef(agents);
-  const memoriesRef = useRef(memories);
+  // These refs are initialized before state declarations, then synchronized
+  // once the corresponding state values have been created below.
+  const projectsRef = useRef(null);
+  const agentsRef = useRef(null);
+  const memoriesRef = useRef(null);
+  const buildsRef = useRef(null);
   const workspaceSyncRef = useRef(null);
-  projectsRef.current = projects;
-  agentsRef.current = agents;
-  memoriesRef.current = memories;
+  const migratingBuildIdsRef = useRef(new Set());
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -4979,6 +4968,75 @@ function KEYOSApp() {
       return DEFAULT_PROVIDERS;
     }
   });
+
+  const providerSessionExpiryNoticesRef = useRef(new Set());
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
+  useEffect(() => {
+    if (!authUser?.id || !workspaceId) return undefined;
+    let cancelled = false;
+    let inFlight = false;
+    const renewActiveProviderSessions = async () => {
+      if (cancelled || inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
+        const active = providersRef.current.filter((provider) =>
+          provider.serverConnectionId && provider.status === 'connected' && provider.enabled !== false
+        );
+        for (const provider of active) {
+          if (cancelled) break;
+          try {
+            const response = await fetch(
+              `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/session/renew`,
+              {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ workspaceId })
+              }
+            );
+            if (response.status === 409) {
+              setProviders((previous) => previous.map((item) =>
+                item.serverConnectionId === provider.serverConnectionId
+                  ? { ...item, status: 'needs_reconnect', enabled: false, maskedKey: 'Session expired · reconnect required' }
+                  : item
+              ));
+              if (!providerSessionExpiryNoticesRef.current.has(provider.serverConnectionId)) {
+                providerSessionExpiryNoticesRef.current.add(provider.serverConnectionId);
+                showToast(`${provider.name} session expired. Reconnect it to continue using its models.`, 'warning');
+              }
+              continue;
+            }
+            if (!response.ok) continue;
+            const data = await response.json().catch(() => ({}));
+            providerSessionExpiryNoticesRef.current.delete(provider.serverConnectionId);
+            if (data.credentialExpiresAt) {
+              setProviders((previous) => previous.map((item) =>
+                item.serverConnectionId === provider.serverConnectionId
+                  ? { ...item, credentialExpiresAt: data.credentialExpiresAt }
+                  : item
+              ));
+            }
+          } catch {
+            // Temporary network failures do not invalidate a credential session.
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void renewActiveProviderSessions();
+    };
+    const interval = window.setInterval(() => void renewActiveProviderSessions(), 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void renewActiveProviderSessions();
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [authUser?.id, workspaceId, setProviders, showToast]);
 
   const [agents, setAgents] = useState(() => {
     try {
@@ -5039,7 +5097,14 @@ function KEYOSApp() {
   const [executionMode, setExecutionMode] = useState('auto');
   const [maxConcurrency, setMaxConcurrency] = useState(2);
 
+  // Keep async callbacks pointed at the latest workspace state.
+  projectsRef.current = projects;
+  agentsRef.current = agents;
+  memoriesRef.current = memories;
+  buildsRef.current = builds;
+
   useEffect(() => {
+    if (authUser?.id) return;
     try {
       localStorage.setItem('key_projects_v1', JSON.stringify(projects));
       localStorage.setItem('key_providers_v1', JSON.stringify(providers));
@@ -5051,7 +5116,40 @@ function KEYOSApp() {
     } catch {
       // ignore storage quota errors
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const trigger = mobileNavTriggerRef.current;
+    mobileNavCloseRef.current?.focus();
+    const handleNavigationKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileNavOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const nodes = mobileNavPanelRef.current?.querySelectorAll(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      const focusable = Array.from(nodes || []).filter((node) => !node.hasAttribute('hidden'));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', handleNavigationKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleNavigationKeyDown);
+      trigger?.focus();
+    };
+  }, [mobileNavOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -5070,14 +5168,7 @@ function KEYOSApp() {
         setAuthUser(md.user);
         const serverWsId = md.workspaces?.[0]?.id || workspaceId;
         setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
-        if (serverWsId && serverWsId !== workspaceId) {
-          setWorkspaceId(serverWsId);
-          try {
-            localStorage.setItem('key_workspace_id', serverWsId);
-          } catch {
-            // ignore
-          }
-        }
+        if (serverWsId && serverWsId !== workspaceId) setWorkspaceId(serverWsId);
 
         if (typeof EventSource !== 'undefined' && serverWsId) {
           es = new EventSource(
@@ -5111,25 +5202,35 @@ function KEYOSApp() {
     workspaceSyncRef.current = syncKey;
     const syncWorkspaceResources = async () => {
       try {
-        const [projectResponse, agentResponse] = await Promise.all([
+        const [projectResponse, agentResponse, providerResponse, sessionResponse] = await Promise.all([
           fetch(`/api/v1/workspace/projects?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
-          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/chat-sessions?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
         ]);
         const projectData = await readProviderApiResponse(projectResponse);
         const agentData = await readProviderApiResponse(agentResponse);
-        let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
+        const providerData = await readProviderApiResponse(providerResponse);
+        const sessionData = await readProviderApiResponse(sessionResponse);
+        setProviders((previous) => (providerData.connections || []).reduce((next, connection) => upsertServerProvider(next, connection), previous));
+        let serverProjects = Array.isArray(projectData.projects) ? [...projectData.projects] : [];
         const localProjectIdByServerId = new Map();
-        if (!serverProjects.length) {
-          for (const localProject of (projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS)) {
-            const response = await fetch('/api/v1/workspace/projects', {
-              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
-            });
-            const data = await readProviderApiResponse(response);
-            if (data.project) {
-              serverProjects.push(data.project);
-              localProjectIdByServerId.set(data.project.id, localProject.id);
-            }
+        const localProjects = projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS;
+        for (const localProject of localProjects) {
+          const localName = String(localProject.name || 'My Project').trim().toLowerCase();
+          const existingProject = serverProjects.find((project) => String(project.name || '').trim().toLowerCase() === localName);
+          if (existingProject) {
+            localProjectIdByServerId.set(existingProject.id, localProject.id);
+            continue;
+          }
+          const response = await fetch('/api/v1/workspace/projects', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
+          });
+          const data = await readProviderApiResponse(response);
+          if (data.project) {
+            serverProjects.push(data.project);
+            localProjectIdByServerId.set(data.project.id, localProject.id);
           }
         }
         const synchronizedMemories = [];
@@ -5137,24 +5238,31 @@ function KEYOSApp() {
           const memoryResponse = await fetch(`/api/v1/workspace/memory?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(project.id)}`, { credentials: 'include' });
           const memoryData = await readProviderApiResponse(memoryResponse);
           let projectMemories = Array.isArray(memoryData.memories) ? memoryData.memories : [];
-          if (!projectMemories.length) {
-            const legacyProjectId = localProjectIdByServerId.get(project.id);
-            const legacyMemories = legacyProjectId
-              ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId && String(memory.title || '').trim() && String(memory.summary || '').trim())
-              : [];
-            for (const memory of legacyMemories) {
-              const response = await fetch('/api/v1/workspace/memory', {
-                method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  workspaceId, projectId: project.id,
-                  title: String(memory.title || 'Project memory').slice(0, 160),
-                  summary: String(memory.summary || '').slice(0, 10000),
-                  category: memory.category === 'decision' ? 'decision' : 'discovery',
-                  source: String(memory.source || 'Migrated local project memory').slice(0, 120)
-                })
-              });
-              const created = await readProviderApiResponse(response);
-              if (created.memory) projectMemories.push(created.memory);
+          const legacyProjectId = localProjectIdByServerId.get(project.id) ||
+            projectsRef.current.find((item) => String(item.name || '').trim().toLowerCase() === String(project.name || '').trim().toLowerCase())?.id;
+          const legacyMemories = legacyProjectId
+            ? memoriesRef.current.filter((memory) => memory.projectId === legacyProjectId && String(memory.title || '').trim() && String(memory.summary || '').trim())
+            : [];
+          const existingMemoryKeys = new Set(projectMemories.map((memory) =>
+            String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim()
+          ));
+          for (const memory of legacyMemories) {
+            const memoryKey = String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim();
+            if (existingMemoryKeys.has(memoryKey)) continue;
+            const response = await fetch('/api/v1/workspace/memory', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId, projectId: project.id,
+                title: String(memory.title || 'Project memory').slice(0, 160),
+                summary: String(memory.summary || '').slice(0, 10000),
+                category: memory.category === 'decision' ? 'decision' : 'discovery',
+                source: String(memory.source || 'Migrated local project memory').slice(0, 120)
+              })
+            });
+            const created = await readProviderApiResponse(response);
+            if (created.memory) {
+              projectMemories.push(created.memory);
+              existingMemoryKeys.add(memoryKey);
             }
           }
           synchronizedMemories.push(...projectMemories);
@@ -5168,28 +5276,32 @@ function KEYOSApp() {
           setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
           setActiveProjectId((current) => serverProjects.some((project) => project.id === current) ? current : serverProjects[0].id);
         }
-        let serverAgents = Array.isArray(agentData.agents) ? agentData.agents : [];
-        if (!serverAgents.length) {
-          for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
-            const response = await fetch('/api/v1/workspace/agents', {
-              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
-                modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
-                capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
-                status: agent.enabled === false ? 'disabled' : 'idle',
-                configuration: {
-                  description: String(agent.description || '').slice(0, 500),
-                  systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
-                  runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
-                  preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
-                  preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
-                }
-              })
-            });
-            const data = await readProviderApiResponse(response);
-            if (data.agent) serverAgents.push(data.agent);
-          }
+        let serverAgents = Array.isArray(agentData.agents) ? [...agentData.agents] : [];
+        for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+          const agentName = String(agent.name || 'Specialist').trim().toLowerCase();
+          const agentRole = String(agent.role || 'worker').trim().toLowerCase();
+          if (serverAgents.some((existing) =>
+            String(existing.name || '').trim().toLowerCase() === agentName &&
+            String(existing.role || '').trim().toLowerCase() === agentRole
+          )) continue;
+          const response = await fetch('/api/v1/workspace/agents', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, name: String(agent.name || 'Specialist').slice(0, 120), role: String(agent.role || 'worker').slice(0, 64),
+              modelId: agent.preferredModelId && agent.preferredModelId !== 'auto' ? agent.preferredModelId : null,
+              capabilities: Array.isArray(agent.capabilities) ? agent.capabilities.slice(0, 40) : [],
+              status: agent.enabled === false ? 'disabled' : 'idle',
+              configuration: {
+                description: String(agent.description || '').slice(0, 500),
+                systemPrompt: String(agent.systemPrompt || '').slice(0, 12000),
+                runtimeType: ['native', 'tool', 'mcp'].includes(agent.runtimeType) ? agent.runtimeType : 'native',
+                preferredProviderId: String(agent.preferredProviderId || 'auto').slice(0, 200),
+                preferredModelId: String(agent.preferredModelId || 'auto').slice(0, 200)
+              }
+            })
+          });
+          const data = await readProviderApiResponse(response);
+          if (data.agent) serverAgents.push(data.agent);
         }
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
@@ -5201,6 +5313,33 @@ function KEYOSApp() {
           enabled: !['disabled', 'paused'].includes(agent.status),
           systemPrompt: agent.configuration?.systemPrompt || ''
         })));
+
+        const remoteSessions = Array.isArray(sessionData.sessions) ? [...sessionData.sessions] : [];
+        const remoteSessionIds = new Set(remoteSessions.map((session) => session.id));
+        for (const legacy of chatSessions.slice(0, 100)) {
+          if (!legacy?.id || remoteSessionIds.has(legacy.id)) continue;
+          const mappedProject = [...localProjectIdByServerId.entries()].find(([, localId]) => localId === legacy.projectId)?.[0];
+          const projectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '')
+            ? legacy.projectId : (mappedProject || null);
+          const imported = await fetch('/api/v1/chat-sessions', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, id: String(legacy.id).slice(0, 80), projectId,
+              title: String(legacy.title || 'Imported chat').slice(0, 160),
+              createdAt: legacy.createdAt, updatedAt: legacy.updatedAt
+            })
+          }).then(readProviderApiResponse);
+          if (imported.session) {
+            remoteSessions.push(imported.session);
+            remoteSessionIds.add(imported.session.id);
+          }
+        }
+        setChatSessions(remoteSessions);
+        try {
+          ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
+        } catch {
+          // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
+        }
       } catch (error) {
         workspaceSyncRef.current = null;
         showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
@@ -5235,10 +5374,46 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
+        const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
+        const migratedLegacyIds = new Set();
+        for (const legacy of legacyBuilds) {
+          if (!legacy.id || migratingBuildIdsRef.current.has(legacy.id)) continue;
+          if (typeof legacy.htmlDoc !== 'string' || !legacy.htmlDoc.trim()) continue;
+          migratingBuildIdsRef.current.add(legacy.id);
+          try {
+            const saved = await fetch('/api/v1/builds', {
+              method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspaceId,
+                projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '') ? legacy.projectId : null,
+                title: String(legacy.title || 'Imported local build').slice(0, 160),
+                objective: String(legacy.objective || 'Imported local build').slice(0, 10000),
+                language: ['html', 'react', 'multi-file'].includes(legacy.language) ? legacy.language : 'html',
+                htmlDoc: legacy.htmlDoc,
+                sourceFiles: Array.isArray(legacy.sourceFiles) ? legacy.sourceFiles : []
+              })
+            }).then(readProviderApiResponse);
+            hydrated.push({
+              id: saved.build.id, workspaceId, projectId: saved.build.projectId || activeProjectId,
+              title: saved.build.title, objective: saved.build.objective,
+              htmlDoc: saved.version.htmlDoc, language: saved.version.language,
+              sourceFiles: saved.version.sourceFiles || [], currentVersion: saved.build.currentVersion,
+              versions: [saved.version], createdAt: saved.build.createdAt, updatedAt: saved.build.updatedAt
+            });
+            migratedLegacyIds.add(legacy.id);
+          } catch (error) {
+            showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
+          } finally {
+            migratingBuildIdsRef.current.delete(legacy.id);
+          }
+        }
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,
-          ...previous.filter((build) => build.localOnly || !serverIds.has(build.id))
+          ...previous.filter((build) =>
+            (build.localOnly && !migratedLegacyIds.has(build.id)) ||
+            (!build.localOnly && !serverIds.has(build.id))
+          )
         ]);
       } catch (error) {
         if (!cancelled) showToast(error.message || 'Unable to restore workspace builds.', 'error');
@@ -5264,11 +5439,12 @@ function KEYOSApp() {
       );
       const modelId = result.model || row.input?.modelId || '';
       const model = provider?.models?.find((item) => item.id === modelId);
-      const inputTokens = Number(result.inputTokens) || 0;
-      const outputTokens = Number(result.outputTokens) || 0;
-      const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-        ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-        : 0;
+      const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
+      const inputTokens = usageReported ? result.inputTokens : 0;
+      const outputTokens = usageReported ? result.outputTokens : 0;
+      const estimatedCost = usageReported
+        ? calculateEstimatedCost(model, inputTokens, outputTokens)
+        : null;
       const prior = existingTasks.find((task) => task.id === row.task_key);
       return {
         ...(prior || {}),
@@ -5278,11 +5454,13 @@ function KEYOSApp() {
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
         output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
         providerId: provider?.id || result.provider || prior?.providerId || null,
         providerConnectionId,
         modelId,
         inputTokens,
         outputTokens,
+        usageReported,
         latencyMs: Number(result.latencyMs) || null,
         estimatedCost,
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
@@ -5304,13 +5482,13 @@ function KEYOSApp() {
       const synthesis = tasks.find((task) => task.id === 'final_synthesis');
       const inputTokens = tasks.reduce((sum, task) => sum + task.inputTokens, 0);
       const outputTokens = tasks.reduce((sum, task) => sum + task.outputTokens, 0);
-      const totalCost = tasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+      const totalCost = sumEstimatedCosts(tasks);
       return {
         ...(existing || {}),
         id: existing?.id || `run-${summary.id}`,
         backendRunId: summary.id,
         workspaceId,
-        sessionId: existing?.sessionId || null,
+        sessionId: summary.sessionId || existing?.sessionId || null,
         projectId: summary.projectId || existing?.projectId || null,
         objective: summary.objective,
         status: summary.status,
@@ -5449,10 +5627,6 @@ function KEYOSApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const showToast = useCallback((message, type = 'info') => {
-    setToast({ id: Date.now(), message, type });
-    setTimeout(() => setToast(null), 3600);
-  }, []);
 
   const emitEvent = useCallback((evt) => {
     const entry = {
@@ -5546,9 +5720,10 @@ function KEYOSApp() {
     for (const r of runs) {
       for (const t of r.tasks || []) {
         if (!t.providerId) continue;
-        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0 };
+        if (!map[t.providerId]) map[t.providerId] = { tokens: 0, cost: 0, costKnown: true };
         map[t.providerId].tokens += (t.inputTokens || 0) + (t.outputTokens || 0);
-        map[t.providerId].cost += t.estimatedCost || 0;
+        if (Number.isFinite(t.estimatedCost)) map[t.providerId].cost += t.estimatedCost;
+        else map[t.providerId].costKnown = false;
       }
     }
     return map;
@@ -5576,7 +5751,17 @@ function KEYOSApp() {
   }, []);
 
   const handleDeleteSession = useCallback(
-    (sessId) => {
+    async (sessId) => {
+      if (backendOnline && authUser?.id) {
+        try {
+          await fetch(`/api/v1/chat-sessions/${encodeURIComponent(sessId)}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+            method: 'DELETE', credentials: 'include'
+          }).then(readProviderApiResponse);
+        } catch (error) {
+          showToast(error.message || 'Could not delete this chat thread from the workspace.', 'error');
+          return;
+        }
+      }
       setChatSessions((prev) => prev.filter((s) => s.id !== sessId));
       setRuns((prev) => prev.filter((r) => (r.sessionId || 'default-session') !== sessId));
       if (activeSessionId === sessId) {
@@ -5585,7 +5770,7 @@ function KEYOSApp() {
       }
       showToast('Chat thread deleted.', 'info');
     },
-    [activeSessionId, showToast]
+    [activeSessionId, backendOnline, authUser?.id, workspaceId, showToast]
   );
 
   const handleSubmitObjective = async ({ objective, attachments, buildId = null }) => {
@@ -5595,6 +5780,23 @@ function KEYOSApp() {
 
     if (!targetSessionId) {
       targetSessionId = `chat-${Date.now().toString(36)}`;
+      if (backendOnline && authUser?.id) {
+        try {
+          const createdSession = await fetch('/api/v1/chat-sessions', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, id: targetSessionId,
+              projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '') ? activeProjectId : null,
+              title: objective.length > 56 ? `${objective.slice(0, 56)}...` : objective,
+              createdAt: nowIso, updatedAt: nowIso
+            })
+          }).then(readProviderApiResponse);
+          targetSessionId = createdSession.session.id;
+        } catch (error) {
+          showToast(error.message || 'Could not create a persistent chat session.', 'error');
+          return;
+        }
+      }
       setActiveSessionId(targetSessionId);
       setChatSessions((prev) => [
         {
@@ -5607,6 +5809,17 @@ function KEYOSApp() {
         ...prev
       ]);
     } else {
+      if (backendOnline && authUser?.id) {
+        try {
+          await fetch(`/api/v1/chat-sessions/${encodeURIComponent(targetSessionId)}`, {
+            method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId })
+          }).then(readProviderApiResponse);
+        } catch (error) {
+          showToast(error.message || 'Could not update this chat session.', 'error');
+          return;
+        }
+      }
       setChatSessions((prev) =>
         prev.map((s) => (s.id === targetSessionId ? { ...s, updatedAt: nowIso } : s))
       );
@@ -5664,11 +5877,12 @@ function KEYOSApp() {
       const serverProviders = providers.filter((provider) =>
         provider.enabled && provider.serverConnectionId && provider.workspaceId === workspaceId && provider.status === 'connected'
       );
+      const providerTelemetry = buildProviderTelemetry(runs);
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
       const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
       updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
-      const plannerRoute = directResponse ? null : ModelRouter.selectRoute({
+      const plannerRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: plannerAgent,
         task: { requiredCapabilities: ['planning', 'reasoning'], complexity: 'medium' },
@@ -5685,7 +5899,7 @@ function KEYOSApp() {
         ...provider,
         models: (provider.models || []).filter((model) => model.tier === 'fast' && model.enabled !== false)
       })).filter((provider) => provider.models.length > 0);
-      const directRoute = directResponse ? ModelRouter.selectRoute({
+      const directRoute = directResponse ? selectProviderRoute({ providerTelemetry,
         providers: fastProviders.length ? fastProviders : serverProviders,
         agent: null,
         task: { requiredCapabilities: ['reasoning'], complexity: 'low' },
@@ -5839,14 +6053,14 @@ Return ONLY valid JSON matching this schema:
 
       const routedTasks = hydratedTasks.map((task) => {
         const agent = agents.find((item) => item.id === task.assignedAgentId) || agents[0];
-        const route = directResponse ? directRoute : ModelRouter.selectRoute({
+        const route = directResponse ? directRoute : selectProviderRoute({ providerTelemetry,
           providers: serverProviders,
           agent,
           task,
           routingStrategy
         });
         if (!route?.provider?.serverConnectionId) {
-          throw new Error('Every task needs a connected provider stored in the server-side workspace vault.');
+          throw new Error('Every task needs an active provider credential session. Sessions renew while K.E.Y. is active and expire after 24 hours without renewal.');
         }
         task.providerId = route.provider.id;
         task.modelId = route.model.id;
@@ -5854,7 +6068,7 @@ Return ONLY valid JSON matching this schema:
       });
 
       const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = directResponse ? null : ModelRouter.selectRoute({
+      const synthRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
@@ -5875,7 +6089,7 @@ Return ONLY valid JSON matching this schema:
           !(provider.id === synthRoute.provider.id && model.id === synthRoute.model.id)
         )
       })).filter((provider) => provider.models.length > 0);
-      const verifierRoute = directResponse ? null : ModelRouter.selectRoute({
+      const verifierRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
         providers: verifierProviders,
         agent: verifierAgent,
         task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' },
@@ -5936,7 +6150,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: directAgent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
@@ -5952,7 +6167,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           }
         };
       });
@@ -5984,7 +6200,8 @@ Return ONLY valid JSON matching this schema:
           },
           objective,
           buildRequested,
-          outputFormat: 'markdown'
+          outputFormat: 'markdown',
+          fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: synthAgent, task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' }, routingStrategy, providerTelemetry, primaryProviderId: synthRoute.provider.id })
         }
       });
 
@@ -6012,7 +6229,8 @@ Return ONLY valid JSON matching this schema:
             agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
             maxOutputTokens: 1400,
             objective,
-            outputFormat: 'strict_json'
+            outputFormat: 'strict_json',
+            fallbackRoutes: buildFallbackRoutes({ providers: verifierProviders, agent: verifierAgent, task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' }, routingStrategy: 'quality', providerTelemetry, primaryProviderId: verifierRoute.provider.id })
           }
         });
       }
@@ -6027,6 +6245,7 @@ Return ONLY valid JSON matching this schema:
         body: JSON.stringify({
           workspaceId,
           projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+          chatSessionId: targetSessionId,
           objective,
           idempotencyKey: `key-${runId}`,
           concurrency: maxConcurrency,
@@ -6073,22 +6292,31 @@ Return ONLY valid JSON matching this schema:
       const mapBackendTask = (row) => {
         const template = taskTemplates.get(row.task_key) || {};
         const result = row.result && typeof row.result === 'object' ? row.result : {};
-        const provider = serverProviders.find((item) => item.serverConnectionId === row.assigned_provider_connection_id);
-        const model = provider?.models?.find((item) => item.id === template.modelId);
-        const inputTokens = Number(result.inputTokens) || 0;
-        const outputTokens = Number(result.outputTokens) || 0;
-        const estimatedCost = model?.inputCostPer1M != null && model?.outputCostPer1M != null
-          ? (inputTokens / 1000000) * model.inputCostPer1M + (outputTokens / 1000000) * model.outputCostPer1M
-          : 0;
+        const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
+        const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
+        const actualModelId = result.model || template.modelId;
+        const model = provider?.models?.find((item) => item.id === actualModelId);
+        const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
+        const inputTokens = usageReported ? result.inputTokens : 0;
+        const outputTokens = usageReported ? result.outputTokens : 0;
+        const estimatedCost = usageReported
+          ? calculateEstimatedCost(model, inputTokens, outputTokens)
+          : null;
         return {
           ...template,
           id: row.task_key,
           backendTaskId: row.id,
           title: row.title,
+          providerId: provider?.id || result.provider || template.providerId || null,
+          providerConnectionId: actualConnectionId || null,
+          modelId: actualModelId || null,
+          fallbackUsed: Boolean(result.fallbackUsed),
           status: row.status === 'ready' ? 'pending' : row.status,
           output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
+        errorCode: result.error?.code || result.verificationError?.code || null,
           inputTokens,
           outputTokens,
+          usageReported,
           latencyMs: Number(result.latencyMs) || null,
           estimatedCost,
           retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
@@ -6110,7 +6338,7 @@ Return ONLY valid JSON matching this schema:
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const inputTokens = mappedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = mappedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
-        const totalCost = mappedTasks.reduce((sum, task) => sum + task.estimatedCost, 0);
+        const totalCost = sumEstimatedCosts(mappedTasks);
         updateRun({
           backendRunId,
           status: snapshot.run.status,
@@ -6350,6 +6578,7 @@ Return ONLY valid JSON matching this schema:
       icon: Server,
       count: providers.filter((p) => p.enabled && (p.status === 'connected' || p.status === 'tested')).length
     },
+    { id: 'help', label: 'Help Center', icon: CircleHelp },
     { id: 'memory', label: 'Shared Memory', icon: Database, count: projectMemories.length },
     { id: 'history', label: 'Chat History', icon: History, count: chatSessions.length },
     { id: 'usage', label: 'Usage & Cost', icon: TrendingUp },
@@ -6370,25 +6599,27 @@ Return ONLY valid JSON matching this schema:
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
-            className="w-64 max-w-[82vw] h-full bg-white border-r border-slate-200 p-3 flex flex-col justify-between overflow-y-auto"
+            ref={mobileNavPanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Main navigation"
+            className="key-mobile-nav w-64 max-w-[82vw] h-full bg-white border-r border-slate-200 p-3 flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between px-2 py-1.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center">
-                    RX
-                  </div>
-                  <span className="text-sm font-semibold text-slate-900">KEY OS</span>
+                  <div className="w-8 h-8 rounded-lg bg-slate-950 flex items-center justify-center overflow-hidden"><img src="/key-logo.svg" alt="K.E.Y." className="w-7 h-7 object-contain" /></div>
+                  <span className="text-sm font-semibold text-slate-900">K.E.Y.</span>
                 </div>
-                <button type="button" onClick={() => setMobileNavOpen(false)} className="p-1 text-slate-500">
+                <button ref={mobileNavCloseRef} type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" className="p-1 text-slate-500">
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <button
                 type="button"
-                onClick={handleNewChat}
+                onClick={() => { handleNewChat(); setMobileNavOpen(false); }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -6407,6 +6638,7 @@ Return ONLY valid JSON matching this schema:
                         setActiveTab(item.id);
                         setMobileNavOpen(false);
                       }}
+                      aria-current={active ? 'page' : undefined}
                       className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition ${
                         active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'
                       }`}
@@ -6435,12 +6667,12 @@ Return ONLY valid JSON matching this schema:
         <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
           <div className="flex items-center justify-between px-1.5 py-1">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
-                RX
+              <div className="w-8 h-8 rounded-xl bg-black flex items-center justify-center shrink-0 overflow-hidden">
+                <img src="/key-mark.svg" alt="K.E.Y." className="w-full h-full object-contain" />
               </div>
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">KEY OS</div>
+                  <div className="text-xs font-semibold text-slate-900 truncate">K.E.Y.</div>
                   <div className="text-[10px] text-slate-400 truncate">AI Orchestration</div>
                 </div>
               )}
@@ -6448,6 +6680,8 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!sidebarCollapsed}
               className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
@@ -6475,6 +6709,7 @@ Return ONLY valid JSON matching this schema:
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   title={sidebarCollapsed ? item.label : undefined}
+                  aria-current={active ? 'page' : undefined}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
                     active
                       ? 'bg-blue-50 text-blue-700'
@@ -6559,7 +6794,9 @@ Return ONLY valid JSON matching this schema:
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
+              ref={mobileNavTriggerRef}
               onClick={() => setMobileNavOpen(true)}
+              aria-expanded={mobileNavOpen}
               className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 shrink-0"
               aria-label="Open navigation"
             >
@@ -6567,6 +6804,7 @@ Return ONLY valid JSON matching this schema:
             </button>
 
             <select
+              aria-label="Select active project"
               value={activeProjectId}
               onChange={(e) => setActiveProjectId(e.target.value)}
               className="px-2.5 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[130px] sm:max-w-[200px] truncate focus:outline-none"
@@ -6580,6 +6818,15 @@ Return ONLY valid JSON matching this schema:
 
             <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
             <span className="text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
+            <div
+              className={`key-shell-status hidden md:inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-medium ${backendOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
+              role="status"
+              aria-live="polite"
+              title={backendOnline ? (authUser ? 'Backend is online and this account is signed in.' : 'Backend is online. Sign in to sync workspace data.') : 'Backend is unavailable; browser standalone mode is active.'}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${backendOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+              <span>{backendOnline ? (authUser ? 'Workspace connected' : 'API online') : 'Standalone mode'}</span>
+            </div>
             {activeRun && activeTab === 'orchestrator' && (
               <div className="hidden md:block">
                 <RunStatusBadge status={activeRun.status} />
@@ -6780,7 +7027,7 @@ Return ONLY valid JSON matching this schema:
                   onAgentsChange={async (nextAgents) => {
                     const previousAgents = agents;
                     setAgents(nextAgents);
-                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return;
+                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return true;
                     try {
                       const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]));
                       const persisted = [];
@@ -6820,9 +7067,11 @@ Return ONLY valid JSON matching this schema:
                       }
                       if (persisted.length === nextAgents.length) setAgents(persisted);
                       showToast('Specialist configuration saved to your workspace.', 'success');
+                      return true;
                     } catch (error) {
                       setAgents(previousAgents);
                       showToast(error.message || 'Could not save specialist configuration.', 'error');
+                      return false;
                     }
                   }}
                   providers={providers}
@@ -6839,7 +7088,12 @@ Return ONLY valid JSON matching this schema:
                   showToast={showToast}
                   emitEvent={(evt) => emitEvent({ projectId: activeProjectId, ...evt })}
                   onOpenVault={() => setVaultOpen(true)}
+                  onOpenGuide={() => setActiveTab('help')}
                 />
+              )}
+
+              {activeTab === 'help' && (
+                <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
               )}
 
               {activeTab === 'memory' && (
@@ -6864,6 +7118,25 @@ Return ONLY valid JSON matching this schema:
                       showToast('Saved context entry to project memory.', 'success');
                     } catch (error) {
                       showToast(error.message || 'Could not save project memory.', 'error');
+                    }
+                  }}
+                  onUpdateMemory={async (id, entry) => {
+                    try {
+                      let savedMemory = { ...entry, id, projectId: activeProjectId, updatedAt: new Date().toISOString() };
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId) && /^[0-9a-f-]{36}$/i.test(id)) {
+                        const response = await fetch(`/api/v1/workspace/memory/${encodeURIComponent(id)}`, {
+                          method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, projectId: activeProjectId, title: entry.title, summary: entry.summary, category: entry.category, source: entry.source })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedMemory = data.memory;
+                      }
+                      setMemories((previous) => previous.map((memory) => memory.id === id ? { ...memory, ...savedMemory } : memory));
+                      showToast('Updated project context entry.', 'success');
+                      return true;
+                    } catch (error) {
+                      showToast(error.message || 'Could not update project memory.', 'error');
+                      return false;
                     }
                   }}
                   onDeleteMemory={async (id) => {
@@ -6950,6 +7223,27 @@ Return ONLY valid JSON matching this schema:
                       showToast(error.message || 'Could not create project.', 'error');
                     }
                   }}
+                  onUpdateProject={async (id, changes) => {
+                    try {
+                      const current = projects.find((project) => project.id === id);
+                      if (!current) return;
+                      let savedProject = { ...current, ...changes, updatedAt: new Date().toISOString() };
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(id)) {
+                        const response = await fetch(`/api/v1/workspace/projects/${encodeURIComponent(id)}`, {
+                          method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, ...changes })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedProject = data.project;
+                      }
+                      setProjects((previous) => previous.map((project) => project.id === id ? { ...project, ...savedProject } : project));
+                      showToast('Project details updated.', 'success');
+                      return true;
+                    } catch (error) {
+                      showToast(error.message || 'Could not update project details.', 'error');
+                      return false;
+                    }
+                  }}
                 />
               )}
 
@@ -6996,6 +7290,7 @@ Return ONLY valid JSON matching this schema:
               <TaskStatusBadge status={inspectedTask.status} />
               <span className="text-slate-500">Agent: {inspectedTask.assignedAgentName}</span>
               {inspectedTask.modelId && <span className="font-mono text-slate-500">· {inspectedTask.modelId}</span>}
+              {inspectedTask.fallbackUsed && <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-medium">Provider fallback used</span>}
             </div>
 
             {inspectedTask.verificationNote && (
@@ -7059,7 +7354,7 @@ Return ONLY valid JSON matching this schema:
         <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 text-slate-200 shadow-xl text-xs space-y-2.5">
           <div className="font-semibold text-white">Privacy, Cookies & Local Storage Notice</div>
           <p className="text-[11px] text-slate-300 leading-relaxed">
-            KEY OS uses strictly necessary session cookies and local AES-GCM-256 storage for encrypted BYOK keys. Optional telemetry is disabled unless you opt in.
+            KEY OS uses strictly necessary session cookies and temporary server-side credential sessions with 24-hour sliding expiry; API keys are not stored in browser storage or PostgreSQL. Optional telemetry is disabled unless you opt in.
           </p>
           <div className="flex items-center justify-end gap-2">
             <button

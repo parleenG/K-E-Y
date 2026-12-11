@@ -5,29 +5,40 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import { createAuthRouter } from './routes/auth.js';
+import { createChatSessionRouter } from './routes/chat-sessions.js';
 import { createAccountRouter } from './routes/account.js';
 import { createProviderRouter } from './routes/providers.js';
 import { createRunRouter } from './routes/runs.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
+import { createVoiceRouter } from './routes/voice.js';
 import { DatabaseConfigurationError } from './db/pool.js';
+import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
+const credentialBroker=getEnvironmentCredentialBroker();
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
 app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
-app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be stored in the server-side workspace vault.'},requestId:req.requestId});}next();});
+app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
-app.get('/api/v1/health',(_req,res)=>res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok'},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured'}}));
+app.get('/api/v1/health',async(_req,res)=>{
+ let broker='ok';
+ try { await credentialBroker.health(); } catch { broker='unavailable'; }
+ const healthy=broker==='ok';
+ return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',credentialBroker:broker},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialBroker:process.env.KEY_CREDENTIAL_REDIS_URL?'configured':'not_configured'}});
+});
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction}));
+app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
-app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin,credentialBroker}));
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;
@@ -36,4 +47,15 @@ app.use((error,req,res,_next)=>{
  if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
  res.status(status).json({error:{code,message},requestId:req.requestId});
 });
-app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
+const httpServer=app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
+let shuttingDown=false;
+async function shutdown(signal) {
+ if(shuttingDown) return;
+ shuttingDown=true;
+ console.log('KEY API shutting down ('+signal+').');
+ httpServer.close(()=>{});
+ await closeEnvironmentCredentialBroker().catch(()=>{});
+ process.exit(0);
+}
+process.on('SIGTERM',()=>void shutdown('SIGTERM'));
+process.on('SIGINT',()=>void shutdown('SIGINT'));

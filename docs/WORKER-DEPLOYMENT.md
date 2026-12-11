@@ -13,7 +13,7 @@ CREATE ROLE key_worker_login LOGIN PASSWORD 'use-a-generated-secret';
 GRANT key_worker TO key_worker_login;
 ```
 
-The worker sets `ROLE key_worker` on each connection. Store the login URL as `KEY_WORKER_DATABASE_URL`. Do not reuse the API database login. The worker role can read queue metadata across workspaces, but task, run, membership, and provider-credential reads are still constrained by the transaction's user/workspace context and row-level security.
+The worker sets `ROLE key_worker` on each connection. Store the login URL as `KEY_WORKER_DATABASE_URL`. Do not reuse the API database login. The worker role can read queue metadata across workspaces, but task, run, membership and provider-connection metadata reads are still constrained by the transaction's user/workspace context and row-level security. Provider API keys are retrieved only from the shared volatile credential broker, never from PostgreSQL.
 
 The API runtime role needs permission to enqueue a run. If it is not the table owner and is not named `key_app_runtime`, grant it explicitly:
 
@@ -33,9 +33,10 @@ npm run worker
 
 Required environment:
 - `KEY_WORKER_DATABASE_URL`: dedicated login that is a member of `key_worker`.
-- `KEY_VAULT_MASTER_KEY`: same active vault master key used by the API.
-- `KEY_VAULT_KEY_VERSION`: same key version as the API.
+- `KEY_CREDENTIAL_REDIS_URL`: same private volatile Redis-compatible broker used by the API. Production must use rediss:// with TLS and authentication.
 - `DATABASE_SSL=true` in production.
+
+Redis must be configured with RDB snapshots disabled (save empty), AOF disabled, and maxmemory-policy noeviction. The application checks these settings before credential access. The broker stores credentials only in volatile memory; a broker restart clears sessions and users reconnect. Never configure snapshots, AOF or persistent backups for this Redis instance.
 
 Optional:
 - `KEY_WORKER_POOL_MAX` (default 5)
@@ -48,7 +49,7 @@ Scale by running multiple worker instances. Each run stores its requested concur
 
 - Do not start the worker inside the HTTP API process.
 - Keep the worker login, API runtime login, and migration identity separate.
-- Keep the vault master key in a secret manager; never commit it or print it in logs.
+- Keep the Redis broker private and never log command arguments, credentials or authorization headers.
 - The worker records actual provider output and usage when the provider reports it. A downstream task receives the completed outputs of its declared DAG dependencies as structured context; unrelated tasks are not injected. Dependency context is capped at roughly 10k tokens, and oversized context fails explicitly rather than silently truncating evidence.
 - A completed run is explicitly marked `verified: false` / `verificationStatus: not_run`. A later verification stage must perform real checks before changing that state.
 - Monitor queue age, expired leases, provider errors, worker restarts, and task retry counts.

@@ -59,7 +59,7 @@ function normalizeTasks(raw) {
   });
 }
 function runSummary(row) {
-  return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,objective:row.objective,status:row.status,
+  return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,sessionId:row.chat_session_id||null,objective:row.objective,status:row.status,
     result:row.result,createdAt:row.created_at,updatedAt:row.updated_at,startedAt:row.started_at,completedAt:row.completed_at};
 }
 
@@ -76,7 +76,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     const runs=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
-        'SELECT id,workspace_id,project_id,objective,status,NULL::jsonb AS result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 20',
+        'SELECT id,workspace_id,project_id,chat_session_id,objective,status,NULL::jsonb AS result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 20',
         [workspaceId]
       );
       return result.rows;
@@ -88,12 +88,13 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
   router.post('/',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
-    const {workspaceId,projectId=null,objective,idempotencyKey=null}=req.body||{};
+    const {workspaceId,projectId=null,chatSessionId=null,objective,idempotencyKey=null}=req.body||{};
     const concurrency=Number(req.body?.concurrency??2);
     if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8) throw apiError(400,'INVALID_CONCURRENCY','Concurrency must be an integer between 1 and 8.');
     validateWorkspace(workspaceId);
     if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
     if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
+    if(chatSessionId!==null&&(typeof chatSessionId!=='string'||! /^[A-Za-z0-9_-]{1,80}$/.test(chatSessionId))) throw apiError(400,'INVALID_SESSION_ID','Chat session ID is invalid.');
     const tasks=normalizeTasks(req.body?.tasks);
     validateDag(tasks);
     const headerKey=req.get('idempotency-key');
@@ -103,7 +104,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       if(idem) {
         const prior=await db.query(
-          'SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
+          'SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
           [workspaceId,idem]
         );
         if(prior.rowCount) {
@@ -114,6 +115,10 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       if(projectId) {
         const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
         if(!project.rowCount) throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
+      }
+      if(chatSessionId) {
+        const session=await db.query('SELECT id FROM chat_sessions WHERE workspace_id=$1 AND owner_user_id=$2 AND id=$3',[workspaceId,req.auth.userId,chatSessionId]);
+        if(!session.rowCount) throw apiError(404,'SESSION_NOT_FOUND','Chat session not found in this workspace.');
       }
       const agentIds=[...new Set(tasks.map((task)=>task.assignedAgentId).filter(Boolean))];
       const agents=new Map();
@@ -130,8 +135,8 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       }
       const runId=randomUUID();
       const runInsert=await db.query(
-        'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at',
-        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api',concurrency}]
+        'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input,chat_session_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at',
+        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:tasks.length,source:'api',concurrency},chatSessionId]
       );
       await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
       const taskIds=new Map();
@@ -172,7 +177,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const run=await db.query('SELECT id,workspace_id,project_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+      const run=await db.query('SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
       if(!run.rowCount) return null;
       const tasks=await db.query(
         "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",

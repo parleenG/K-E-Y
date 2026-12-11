@@ -136,7 +136,10 @@ async function provisionLoginRole({ name, group, envKey }) {
 
 function buildConnectionUrl(baseUrl, username, password) {
   const url = new URL(baseUrl);
-  url.username = username;
+  // Supavisor requires <database-role>.<project-ref> usernames. Preserve
+  // the project suffix when the migration URL came from the session pooler.
+  const poolerSuffix = url.username.includes('.') ? url.username.slice(url.username.indexOf('.')) : '';
+  url.username = username + poolerSuffix;
   url.password = password;
   return url.toString();
 }

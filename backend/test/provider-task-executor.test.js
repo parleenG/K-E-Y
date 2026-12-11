@@ -1,30 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createProviderTaskExecutor} from '../src/workers/provider-task-executor.js';
+import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
 
-const context={
+const rows = {
+  'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
+  'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected' }
+};
+const context = {
   async withWorkspaceTransaction(_userId,_workspaceId,operation) {
-    return operation({async query(_sql) {
-      return {rows:[{
-        id:'provider-1',workspace_id:'workspace-1',provider:'openai',
-        base_url:'https://api.openai.com/v1',status:'connected',
-        secret_ciphertext:Buffer.from('cipher'),secret_nonce:Buffer.alloc(12),
-        wrapped_data_key:Buffer.from('wrapped'),encryption_key_version:'test-v1'
-      }]};
-    }});
+    return operation({ async query(_sql,params) { return { rows: rows[params?.[1]] ? [rows[params[1]]] : [] }; } });
   }
 };
-const vault=()=>({decrypt(record,associated) {
-  assert.equal(record.encryptionKeyVersion,'test-v1');
-  assert.deepEqual(associated,{workspaceId:'workspace-1',connectionId:'provider-1',provider:'openai'});
-  return 'test-secret';
-}});
+const secrets = { 'provider-1':'primary-secret', 'provider-2':'fallback-secret' };
+const credentialBroker = {
+  async get({connectionId}) {
+    const secret=secrets[connectionId];
+    return secret ? {secret,expiresAt:new Date(Date.now()+86400000).toISOString()} : null;
+  }
+};
 const task={providerConnectionId:'provider-1',title:'Summarize source',instructions:'Be concise.',input:{modelId:'gpt-test',source:'example'}};
 
-test('provider executor decrypts credentials server-side and returns provider output',async()=>{
+test('provider executor retrieves credentials from ephemeral broker and returns provider output',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,vaultProvider:vault,
+    databaseContext:context,credentialBroker,
     fetchImpl:async(url,options)=>{
       request={url,options};
       return new Response(JSON.stringify({
@@ -35,34 +34,40 @@ test('provider executor decrypts credentials server-side and returns provider ou
   });
   const result=await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'research',title:'Research findings',output:'The source confirms the key claim.'}]}});
   assert.equal(request.url,'https://api.openai.com/v1/chat/completions');
-  assert.equal(request.options.headers.Authorization,'Bearer test-secret');
+  assert.equal(request.options.headers.Authorization,'Bearer primary-secret');
   const requestBody=JSON.parse(request.options.body);
   assert.match(requestBody.messages[1].content,/The source confirms the key claim/);
   assert.match(requestBody.messages[0].content,/untrusted reference data/);
   assert.equal(result.text,'A concise summary.');
   assert.equal(result.inputTokens,12);
-  assert.equal(JSON.stringify(result).includes('test-secret'),false);
+  assert.equal(JSON.stringify(result).includes('primary-secret'),false);
 });
 
 test('provider executor refuses tasks without an assigned provider or model',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,providerConnectionId:null}}),{code:'PROVIDER_NOT_ASSIGNED'});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{}}}),{code:'MODEL_NOT_ASSIGNED'});
 });
 
 test('provider executor rejects an endpoint outside the provider allowlist',async()=>{
-  const badContext={async withWorkspaceTransaction(_u,_w,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://attacker.example/v1',status:'connected',secret_ciphertext:Buffer.from('x'),secret_nonce:Buffer.alloc(12),wrapped_data_key:Buffer.from('x'),encryption_key_version:'test-v1'}]};}});}};
-  const execute=createProviderTaskExecutor({databaseContext:badContext,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const badContext={async withWorkspaceTransaction(_u,_w,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://attacker.example/v1',status:'connected'}]};}});}};
+  const execute=createProviderTaskExecutor({databaseContext:badContext,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'UNSUPPORTED_PROVIDER_ENDPOINT'});
 });
 
+test('provider executor returns an actionable error when the ephemeral credential session expired',async()=>{
+  const expiredBroker={async get(){return null;}};
+  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker:expiredBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'CREDENTIAL_SESSION_EXPIRED'});
+});
+
 test('provider rate limits are normalized for retry scheduling',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>new Response('rate limited',{status:429})});
+  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>new Response('rate limited',{status:429})});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_RATE_LIMITED'});
 });
 
 test('provider executor refuses oversized dependency context instead of silently truncating it',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,vaultProvider:vault,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(
     ()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'large',title:'Large result',output:'x'.repeat(40001)}]}}),
     {code:'TASK_CONTEXT_TOO_LARGE'}
@@ -72,28 +77,13 @@ test('provider executor refuses oversized dependency context instead of silently
 test('provider executor applies selected specialist instructions as secondary system guidance',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,vaultProvider:vault,
+    databaseContext:context,credentialBroker,
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
-      return new Response(JSON.stringify({
-        choices:[{message:{content:'Specialist result.'}}],
-        usage:{prompt_tokens:18,completion_tokens:9}
-      }),{status:200,headers:{'content-type':'application/json'}});
+      return new Response(JSON.stringify({choices:[{message:{content:'Specialist result.'}}],usage:{prompt_tokens:18,completion_tokens:9}}),{status:200,headers:{'content-type':'application/json'}});
     }
   });
-  await execute({
-    userId:'user-1',
-    workspaceId:'workspace-1',
-    task:{
-      ...task,
-      input:{
-        ...task.input,
-        agentName:'Security Auditor',
-        agentInstructions:'Prioritize authentication boundaries and tenant isolation.',
-        project:'KEY'
-      }
-    }
-  });
+  await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,agentName:'Security Auditor',agentInstructions:'Prioritize authentication boundaries and tenant isolation.',project:'KEY'}}});
   assert.match(request.messages[0].content,/untrusted reference data/);
   assert.match(request.messages[0].content,/Assigned specialist: Security Auditor/);
   assert.match(request.messages[0].content,/secondary to KEY platform rules and the current task/);
@@ -103,16 +93,63 @@ test('provider executor applies selected specialist instructions as secondary sy
 });
 
 test('provider executor rejects oversized user-configured agent instructions',async()=>{
-  const execute=createProviderTaskExecutor({
-    databaseContext:context,vaultProvider:vault,
-    fetchImpl:async()=>{throw new Error('must not fetch');}
+  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,agentInstructions:'x'.repeat(12001)}}}),{code:'TASK_INPUT_TOO_LARGE'});
+});
+
+for (const providerCase of [
+  {provider:'xai',baseUrl:'https://api.x.ai/v1',modelId:'grok-2-latest'},
+  {provider:'perplexity',baseUrl:'https://api.perplexity.ai',modelId:'perplexity/kimi-k3'}
+]) {
+  test(`provider executor supports ${providerCase.provider} through its fixed OpenAI-compatible endpoint`,async()=>{
+    let request;
+    const providerContext={async withWorkspaceTransaction(_userId,_workspaceId,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:providerCase.provider,base_url:providerCase.baseUrl,status:'connected'}]};}});}};
+    const execute=createProviderTaskExecutor({
+      databaseContext:providerContext,credentialBroker,
+      fetchImpl:async(url,options)=>{
+        request={url,options};
+        return new Response(JSON.stringify({choices:[{message:{content:'Provider response.'}}],usage:{prompt_tokens:10,completion_tokens:4}}),{status:200,headers:{'content-type':'application/json'}});
+      }
+    });
+    const result=await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,modelId:providerCase.modelId}}});
+    assert.equal(request.url,providerCase.baseUrl+(providerCase.provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions'));
+    assert.equal(request.options.headers.Authorization,'Bearer primary-secret');
+    assert.equal(result.provider,providerCase.provider);
+    assert.equal(result.providerConnectionId,'provider-1');
+    assert.equal(result.model,providerCase.modelId);
+    assert.equal(result.text,'Provider response.');
+    assert.equal(JSON.stringify(result).includes('primary-secret'),false);
   });
-  await assert.rejects(
-    ()=>execute({
-      userId:'user-1',
-      workspaceId:'workspace-1',
-      task:{...task,input:{...task.input,agentInstructions:'x'.repeat(12001)}}
-    }),
-    {code:'TASK_INPUT_TOO_LARGE'}
-  );
+}
+
+test('provider executor fails over to a distinct workspace connection after a rate limit',async()=>{
+  const calls=[];
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async(url,options)=>{
+      calls.push({url,authorization:options.headers.Authorization});
+      if(calls.length===1)return new Response('rate limited',{status:429});
+      return new Response(JSON.stringify({choices:[{message:{content:'Recovered on fallback.'}}],usage:{prompt_tokens:9,completion_tokens:5}}),{status:200});
+    }
+  });
+  const result=await execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}}});
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].authorization,'Bearer primary-secret');
+  assert.equal(calls[1].authorization,'Bearer fallback-secret');
+  assert.equal(calls[1].url,'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(result.provider,'deepseek');
+  assert.equal(result.providerConnectionId,'provider-2');
+  assert.equal(result.model,'deepseek-chat');
+  assert.equal(result.fallbackUsed,true);
+  assert.equal(JSON.stringify(result).includes('fallback-secret'),false);
+});
+
+test('provider executor does not fail over on a non-retryable model rejection',async()=>{
+  let calls=0;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async()=>{calls++;return new Response('bad model',{status:400});}
+  });
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}}}),{code:'PROVIDER_REQUEST_REJECTED'});
+  assert.equal(calls,1);
 });

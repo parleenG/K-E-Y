@@ -13,7 +13,7 @@ test('provider router initializes with rate limiters attached to sensitive route
     layer.route?.path === path && layer.route.methods.post
   );
 
-  for (const path of ['/', '/:id/reconnect', '/:id/validate', '/:id/chat']) {
+  for (const path of ['/', '/:id/reconnect', '/:id/validate', '/:id/session/renew', '/:id/chat']) {
     const registered = route(path);
     assert.ok(registered, `expected POST ${path} to be registered`);
     // Authentication, route-specific rate limiter, and async error wrapper.

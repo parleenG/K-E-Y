@@ -1,0 +1,36 @@
+/* Workspace management forms and configuration cards. */
+.workspace-management {
+  min-width: 0;
+}
+.workspace-management__card {
+  min-width: 0;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
+}
+.workspace-management__editor {
+  min-width: 0;
+}
+.workspace-management input:focus-visible,
+.workspace-management textarea:focus-visible,
+.workspace-management select:focus-visible,
+.workspace-management button:focus-visible {
+  outline: 2px solid #64748b;
+  outline-offset: 2px;
+}
+.workspace-management__editor textarea {
+  max-width: 100%;
+}
+@media (max-width: 639px) {
+  .workspace-management__editor {
+    padding: 0.75rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-management *,
+  .workspace-management *::before,
+  .workspace-management *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

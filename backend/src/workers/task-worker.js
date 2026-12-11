@@ -5,7 +5,10 @@ const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDE
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
 function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
-  return {code,message:'Task execution failed. Check provider availability and task input.'};
+  const message=code==='CREDENTIAL_SESSION_EXPIRED'
+    ? 'The provider credential session expired. Reconnect that provider, then retry this task.'
+    : 'Task execution failed. Check provider availability and task input.';
+  return {code,message};
 }
 export function createTaskWorker({
   databaseContext={withWorkspaceTransaction},

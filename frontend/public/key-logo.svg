@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 112" role="img" aria-labelledby="title">
+<title id="title">K.E.Y. logo</title><defs>
+<linearGradient id="keyBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#12c9ef"/><stop offset=".52" stop-color="#0875f8"/><stop offset="1" stop-color="#2638e8"/></linearGradient>
+<linearGradient id="keyUpper" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#08a9ef"/><stop offset=".55" stop-color="#2868f4"/><stop offset="1" stop-color="#a14cf0"/></linearGradient>
+<linearGradient id="keyLower" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#075be9"/><stop offset=".58" stop-color="#4d36ee"/><stop offset="1" stop-color="#a34cf1"/></linearGradient></defs>
+<path fill="url(#keyBlue)" d="M28 28c0-8 7-13 14-18 7-5 12-2 12 7v76c0 8-5 11-12 7-7-4-14-9-14-18z"/>
+<path fill="url(#keyUpper)" d="M54 53c12-9 22-23 36-36 7-7 15-10 25-10h21c5 0 7 4 3 8l-26 27c-13 13-25 17-59 22z"/>
+<path fill="url(#keyLower)" d="M54 57c32 0 48 4 61 17l26 27c4 4 2 8-3 8h-22c-10 0-17-3-25-11z"/></svg>
