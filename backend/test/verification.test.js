@@ -121,6 +121,7 @@ test('truncated dependency evidence prevents a passing model review from claimin
   assert.equal(result.verified,false);
   assert.equal(result.verificationStatus,'model_review_needs_review');
   assert.equal(result.modelReview.evidenceTruncated,true);
+  assert.match(result.modelReview.summary,/evidence was truncated/i);
 });
 
 test('a passing model review cannot override failed deterministic structural checks',()=>{
