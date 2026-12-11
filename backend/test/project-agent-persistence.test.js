@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const schema=await readFile(new URL('../src/db/migrations/001_initial_schema.sql',import.meta.url),'utf8');
 const projects=await readFile(new URL('../src/routes/projects.js',import.meta.url),'utf8');
 const agents=await readFile(new URL('../src/routes/agents.js',import.meta.url),'utf8');
+const memory=await readFile(new URL('../src/routes/memory.js',import.meta.url),'utf8');
 const server=await readFile(new URL('../src/server.js',import.meta.url),'utf8');
 
 test('project persistence reuses the existing tenant-scoped schema',()=>{
@@ -19,7 +20,13 @@ test('agent profiles persist configuration and capabilities without storing prov
  assert.doesNotMatch(agents,/apiKey|secret_ciphertext|secret_nonce/i,'agent profile API must never accept or return provider credentials');
 });
 
-test('persistent project and agent APIs are mounted under the authenticated v1 API',()=>{
+test('memory persistence reuses the existing project-scoped memory table',()=>{
+ for(const fragment of ['CREATE TABLE memory_items (','scope text NOT NULL','content text NOT NULL','metadata jsonb NOT NULL','ENABLE ROW LEVEL SECURITY','FORCE ROW LEVEL SECURITY'])assert.ok(schema.includes(fragment),'missing existing memory schema contract: '+fragment);
+ for(const fragment of ['createAuthMiddleware','withWorkspaceTransaction',"router.get('/')","router.post('/')","router.patch('/:id')","router.delete('/:id')",'owner_user_id=$3','PROJECT_NOT_FOUND','MEMORY_EDIT_FORBIDDEN'])assert.ok(memory.includes(fragment),'missing memory API contract: '+fragment);
+});
+
+test('persistent project, agent and memory APIs are mounted under the authenticated v1 API',()=>{
  assert.match(server,/app\.use\('\/api\/v1\/projects',createProjectRouter/);
  assert.match(server,/app\.use\('\/api\/v1\/agents',createAgentRouter/);
+ assert.match(server,/app\.use\('\/api\/v1\/memory',createMemoryRouter/);
 });
