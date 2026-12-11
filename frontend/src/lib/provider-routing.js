@@ -73,7 +73,8 @@ export function selectProviderRoute({
     if (!provider?.enabled || excludeProviderIds.includes(provider.id)) return false;
     if (!['connected', 'tested', 'configured'].includes(provider.status)) return false;
     if (!(provider.models || []).some((model) => model.enabled !== false)) return false;
-    return !providerTelemetry[provider.id]?.rateLimited;
+    const telemetry = providerTelemetry[provider.id];
+    return !telemetry?.rateLimited && !(Number(telemetry?.cooldownUntil) > now);
   });
 
   if (eligibleProviders.length === 0) return null;
@@ -161,4 +162,36 @@ export function selectProviderRoute({
     model: best.model,
     reason: `${routingStrategy.toUpperCase()} route → ${best.provider.name} (${best.model.name})${signals.length ? ' · ' + signals.join(' · ') : ''}`
   };
+}
+
+export function buildFallbackRoutes({
+  providers = [],
+  agent = null,
+  task = {},
+  routingStrategy = 'balanced',
+  providerTelemetry = {},
+  primaryProviderId = null,
+  maxFallbacks = 2
+} = {}) {
+  const routes = [];
+  const excluded = primaryProviderId ? [primaryProviderId] : [];
+  const limit = Math.max(0, Math.min(3, Number(maxFallbacks) || 0));
+  for (let index = 0; index < limit; index += 1) {
+    const route = selectProviderRoute({
+      providers,
+      agent: { ...agent, preferredProviderId: null, preferredModelId: 'auto' },
+      task,
+      routingStrategy,
+      providerTelemetry,
+      excludeProviderIds: excluded
+    });
+    if (!route?.provider?.serverConnectionId || !route?.model?.id) break;
+    routes.push({
+      providerConnectionId: route.provider.serverConnectionId,
+      providerType: route.provider.typeId,
+      modelId: route.model.id
+    });
+    excluded.push(route.provider.id);
+  }
+  return routes;
 }

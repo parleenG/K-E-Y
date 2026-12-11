@@ -3,7 +3,8 @@ import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-arti
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
-import { buildProviderTelemetry, selectProviderRoute } from './lib/provider-routing.js';
+import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
+import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
 import {
   Command,
   Folder,
@@ -53,7 +54,10 @@ import {
   Square,
   Scale,
   CreditCard,
-  Users
+  Users,
+  Mic,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 
 // ============================================================================
@@ -1217,6 +1221,16 @@ function OrchestratorWorkspace({
   const [attachments, setAttachments] = useState([]);
   const [routingPopoverOpen, setRoutingPopoverOpen] = useState(false);
   const [expandedTimelineIds, setExpandedTimelineIds] = useState({});
+  const [dictating, setDictating] = useState(false);
+  const [localRecording, setLocalRecording] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('');
+  const [speakingRunId, setSpeakingRunId] = useState(null);
+  const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const recordedChunksRef = useRef([]);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -1230,6 +1244,131 @@ function OrchestratorWorkspace({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [orderedRuns.length, isBusy]);
+
+  useEffect(() => () => {
+    try { recognitionRef.current?.stop(); } catch { /* recognition may already have ended */ }
+    try { mediaRecorderRef.current?.stop(); } catch { /* recorder may already have stopped */ }
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    audioRef.current?.pause();
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    stopSpeaking();
+  }, []);
+
+  const toggleDictation = () => {
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch { /* ignore an already stopped session */ }
+      recognitionRef.current = null;
+      setDictating(false);
+      setVoiceStatus('');
+      return;
+    }
+    const recognition = createDictationSession({
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onTranscript: ({ finalText }) => {
+        if (finalText) setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${finalText}`);
+      },
+      onError: (error) => setVoiceStatus(error === 'not-allowed' ? 'Microphone permission was denied.' : `Voice input unavailable (${error}).`),
+      onEnd: () => { recognitionRef.current = null; setDictating(false); }
+    });
+    if (!recognition) { setVoiceStatus('Speech recognition is not supported in this browser.'); return; }
+    recognitionRef.current = recognition;
+    setDictating(true);
+    setVoiceStatus('Listening… speak your objective.');
+    try { recognition.start(); } catch { recognitionRef.current = null; setDictating(false); setVoiceStatus('Could not start microphone input.'); }
+  };
+
+  const toggleLocalRecording = async () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop();
+      setLocalRecording(false);
+      setVoiceStatus('Transcribing locally…');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceStatus('Local recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      recordedChunksRef.current = [];
+      const preferredType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => { if (event.data?.size) recordedChunksRef.current.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        mediaRecorderRef.current = null;
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        recordedChunksRef.current = [];
+        if (!blob.size) { setVoiceStatus('No audio was recorded.'); return; }
+        try {
+          const response = await fetch('/api/v1/voice/transcriptions', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': blob.type || 'audio/webm' },
+            body: blob
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data?.error?.message || 'Local transcription service is unavailable.');
+          const transcript = String(data.transcript || '').trim();
+          if (!transcript) throw new Error('No speech was recognized.');
+          setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${transcript}`);
+          setVoiceStatus(`Added local Whisper transcript${data.language ? ` · ${data.language}` : ''}. Review it before sending.`);
+        } catch (error) {
+          setVoiceStatus(error.message || 'Local transcription failed.');
+        }
+      };
+      recorder.start();
+      setLocalRecording(true);
+      setVoiceStatus('Recording locally for Whisper. Press Local again to stop.');
+    } catch (error) {
+      setVoiceStatus(error?.name === 'NotAllowedError' ? 'Microphone permission was denied.' : 'Could not access the microphone.');
+    }
+  };
+
+  const toggleSpeechOutput = async (run) => {
+    if (speakingRunId === run.id) {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+      stopSpeaking();
+      setSpeakingRunId(null);
+      return;
+    }
+    setSpeakingRunId(run.id);
+    setVoiceStatus('Preparing spoken deliverable…');
+    try {
+      const response = await fetch('/api/v1/voice/speech', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: String(run.finalOutput || '').slice(0, 12000) })
+      });
+      if (response.ok) {
+        const blob = await response.blob();
+        audioUrlRef.current = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrlRef.current);
+        audioRef.current = audio;
+        audio.onended = () => {
+          setSpeakingRunId(null);
+          if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+          audioUrlRef.current = null;
+          audioRef.current = null;
+        };
+        await audio.play();
+        setVoiceStatus('Speaking with the configured OmniVoice service.');
+        return;
+      }
+    } catch { /* Use the built-in browser voice if the optional OmniVoice service is unavailable. */ }
+    const started = speakText(run.finalOutput, {
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onEnd: () => setSpeakingRunId(null)
+    });
+    if (started) setVoiceStatus('Using your browser voice. Configure OmniVoice for neural speech output.');
+    else { setSpeakingRunId(null); setVoiceStatus('Speech output is not supported in this browser.'); }
+  };
 
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -1324,6 +1463,7 @@ function OrchestratorWorkspace({
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
+            {voiceStatus && <p className="text-[10px] text-slate-500" role="status">{voiceStatus}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <input
@@ -1333,6 +1473,25 @@ function OrchestratorWorkspace({
                   onChange={handleFileAttach}
                   className="hidden"
                 />
+                <button
+                  type="button"
+                  onClick={toggleLocalRecording}
+                  className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={localRecording ? 'Stop local Whisper recording' : 'Record for local Whisper transcription'}
+                  aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+                >
+                  <Mic className="w-4 h-4" />
+                  <span>Local</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleDictation}
+                  className={`p-2 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={dictating ? 'Stop voice input' : 'Dictate objective'}
+                  aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -1523,6 +1682,15 @@ function OrchestratorWorkspace({
                           Synthesized Deliverable · {run.verificationStatus === 'verified' ? 'Independent Review Passed' : run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus?.startsWith('model_review_') ? 'Model Review Needs Attention' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSpeechOutput(run)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-medium transition"
+                            title={speakingRunId === run.id ? 'Stop speaking' : 'Read deliverable aloud'}
+                          >
+                            {speakingRunId === run.id ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                            <span>{speakingRunId === run.id ? 'Stop' : 'Read aloud'}</span>
+                          </button>
                           {linkedBuild && (
                             <button
                               type="button"
@@ -1650,6 +1818,25 @@ function OrchestratorWorkspace({
               <Sliders className="w-3.5 h-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={toggleDictation}
+              className={`p-1.5 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={dictating ? 'Stop voice input' : 'Dictate follow-up'}
+              aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleLocalRecording}
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[10px] transition ${localRecording ? 'bg-rose-50 text-rose-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={localRecording ? 'Stop local Whisper recording' : 'Record follow-up for local Whisper'}
+              aria-label={localRecording ? 'Stop local recording' : 'Start local recording'}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Local</span>
+            </button>
             <textarea
               rows={1}
               value={prompt}
@@ -5869,7 +6056,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: directAgent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           } : {
             modelId: task.modelId,
             requiredCapabilities: task.requiredCapabilities || [],
@@ -5885,7 +6073,8 @@ Return ONLY valid JSON matching this schema:
               estimatedTokens: memoryPackage.estimatedTokens,
               characterCount: memoryPackage.characterCount
             },
-            attachments: attachmentContext
+            attachments: attachmentContext,
+            fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent, task, routingStrategy, providerTelemetry, primaryProviderId: task.providerId })
           }
         };
       });
@@ -5917,7 +6106,8 @@ Return ONLY valid JSON matching this schema:
           },
           objective,
           buildRequested,
-          outputFormat: 'markdown'
+          outputFormat: 'markdown',
+          fallbackRoutes: buildFallbackRoutes({ providers: serverProviders, agent: synthAgent, task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' }, routingStrategy, providerTelemetry, primaryProviderId: synthRoute.provider.id })
         }
       });
 
@@ -5945,7 +6135,8 @@ Return ONLY valid JSON matching this schema:
             agentInstructions: String(verifierAgent?.systemPrompt || '').slice(0, 8000),
             maxOutputTokens: 1400,
             objective,
-            outputFormat: 'strict_json'
+            outputFormat: 'strict_json',
+            fallbackRoutes: buildFallbackRoutes({ providers: verifierProviders, agent: verifierAgent, task: { requiredCapabilities: ['verification', 'reasoning', 'analysis'], complexity: 'high' }, routingStrategy: 'quality', providerTelemetry, primaryProviderId: verifierRoute.provider.id })
           }
         });
       }
@@ -6006,8 +6197,10 @@ Return ONLY valid JSON matching this schema:
       const mapBackendTask = (row) => {
         const template = taskTemplates.get(row.task_key) || {};
         const result = row.result && typeof row.result === 'object' ? row.result : {};
-        const provider = serverProviders.find((item) => item.serverConnectionId === row.assigned_provider_connection_id);
-        const model = provider?.models?.find((item) => item.id === template.modelId);
+        const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
+        const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
+        const actualModelId = result.model || template.modelId;
+        const model = provider?.models?.find((item) => item.id === actualModelId);
         const inputTokens = Number(result.inputTokens) || 0;
         const outputTokens = Number(result.outputTokens) || 0;
         const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
@@ -6016,6 +6209,10 @@ Return ONLY valid JSON matching this schema:
           id: row.task_key,
           backendTaskId: row.id,
           title: row.title,
+          providerId: provider?.id || result.provider || template.providerId || null,
+          providerConnectionId: actualConnectionId || null,
+          modelId: actualModelId || null,
+          fallbackUsed: Boolean(result.fallbackUsed),
           status: row.status === 'ready' ? 'pending' : row.status,
           output: result.text || result.output || result.error?.message || result.verificationError?.message || '',
         errorCode: result.error?.code || result.verificationError?.code || null,
@@ -6928,6 +7125,7 @@ Return ONLY valid JSON matching this schema:
               <TaskStatusBadge status={inspectedTask.status} />
               <span className="text-slate-500">Agent: {inspectedTask.assignedAgentName}</span>
               {inspectedTask.modelId && <span className="font-mono text-slate-500">· {inspectedTask.modelId}</span>}
+              {inspectedTask.fallbackUsed && <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-medium">Provider fallback used</span>}
             </div>
 
             {inspectedTask.verificationNote && (

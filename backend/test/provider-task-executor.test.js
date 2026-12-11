@@ -165,3 +165,57 @@ for (const providerCase of [
     assert.equal(JSON.stringify(result).includes('provider-secret'),false);
   });
 }
+
+
+test('provider executor fails over to a distinct workspace connection after a rate limit', async () => {
+  const rows = {
+    'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected',secret_ciphertext:Buffer.from('cipher'),secret_nonce:Buffer.alloc(12),wrapped_data_key:Buffer.from('wrapped'),encryption_key_version:'test-v1' },
+    'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected',secret_ciphertext:Buffer.from('cipher2'),secret_nonce:Buffer.alloc(12),wrapped_data_key:Buffer.from('wrapped2'),encryption_key_version:'test-v1' }
+  };
+  const calls = [];
+  const fallbackContext = { async withWorkspaceTransaction(_u,_w,operation) {
+    return operation({ async query(_sql,params) { return { rows: rows[params[1]] ? [rows[params[1]]] : [] }; } });
+  }};
+  const fallbackVault = () => ({ decrypt(_record, associated) { return associated.connectionId === 'provider-1' ? 'primary-secret' : 'fallback-secret'; } });
+  const execute = createProviderTaskExecutor({
+    databaseContext: fallbackContext,
+    vaultProvider: fallbackVault,
+    fetchImpl: async (url, options) => {
+      calls.push({url,authorization:options.headers.Authorization});
+      if (calls.length === 1) return new Response('rate limited', {status:429});
+      return new Response(JSON.stringify({choices:[{message:{content:'Recovered on fallback.'}}],usage:{prompt_tokens:9,completion_tokens:5}}), {status:200});
+    }
+  });
+  const result = await execute({userId:'user-1',workspaceId:'workspace-1',task:{
+    ...task,
+    input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}
+  }});
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].authorization,'Bearer primary-secret');
+  assert.equal(calls[1].authorization,'Bearer fallback-secret');
+  assert.equal(calls[1].url,'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(result.provider,'deepseek');
+  assert.equal(result.providerConnectionId,'provider-2');
+  assert.equal(result.model,'deepseek-chat');
+  assert.equal(result.fallbackUsed,true);
+  assert.equal(JSON.stringify(result).includes('fallback-secret'),false);
+});
+
+test('provider executor does not fail over on a non-retryable model rejection', async () => {
+  let calls=0;
+  const fallbackContext = { async withWorkspaceTransaction(_u,_w,operation) {
+    return operation({ async query(_sql,params) {
+      const id=params[1];
+      return {rows:[{id,workspace_id:'workspace-1',provider:id==='provider-1'?'openai':'deepseek',base_url:id==='provider-1'?'https://api.openai.com/v1':'https://api.deepseek.com/v1',status:'connected',secret_ciphertext:Buffer.from('x'),secret_nonce:Buffer.alloc(12),wrapped_data_key:Buffer.from('x'),encryption_key_version:'test-v1'}]};
+    }});
+  }};
+  const execute=createProviderTaskExecutor({
+    databaseContext:fallbackContext,
+    vaultProvider:()=>({decrypt:()=> 'secret'}),
+    fetchImpl:async()=>{calls++;return new Response('bad model',{status:400});}
+  });
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{
+    ...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}
+  }}),{code:'PROVIDER_REQUEST_REJECTED'});
+  assert.equal(calls,1);
+});

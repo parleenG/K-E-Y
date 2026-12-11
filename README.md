@@ -12,6 +12,8 @@ KEY is an independent, globally oriented AI multi-agent orchestration workspace.
 - Separate PostgreSQL-backed worker process with bounded parallel DAG execution, per-run concurrency limits, retry scheduling, and task lease recovery.
 - Dependency-result handoff between tasks, with bounded context and explicit unverified completion state.
 - The Orchestrator UI submits runs to the backend worker instead of executing specialist tasks in the browser.
+- Bounded BYOK cross-provider fallback for transient provider failures, with actual provider/model attribution and no cross-user credential pooling.
+- Optional browser dictation, local Whisper transcription, and OmniVoice spoken deliverables through authenticated, bounded service proxies.
 
 This is a working development foundation, not a production-ready global service. Hosting, production database provisioning, managed key storage/rotation, billing, email, object storage, monitoring, abuse controls, backups, load testing, and legal/security readiness still need work.
 
@@ -55,6 +57,10 @@ The worker needs a separate database login that is a member of the non-login `ke
 Frontend: http://localhost:5173
 
 API health: http://127.0.0.1:4000/api/v1/health
+
+## Optional voice services
+
+See [Provider intelligence and voice services](docs/PROVIDER-INTELLIGENCE-AND-VOICE.md) for local Whisper and OmniVoice sidecar setup, privacy boundaries, and fallback behavior.
 
 ## Validation
 
