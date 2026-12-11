@@ -270,7 +270,18 @@ export function createProviderRouter({
     const response=await fetchImpl(modelsUrl,{
       method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
     });
-    if(!response.ok) throw new Error('Provider model endpoint rejected validation.');
+    if(!response.ok) {
+      const error=new Error('Provider model endpoint rejected validation.');
+      error.code=response.status===401||response.status===403
+        ? 'PROVIDER_AUTHENTICATION_FAILED'
+        : response.status===429
+          ? 'PROVIDER_RATE_LIMITED'
+          : response.status>=500
+            ? 'PROVIDER_UPSTREAM_ERROR'
+            : 'PROVIDER_MODEL_DISCOVERY_FAILED';
+      error.status=response.status>=500||response.status===429?503:422;
+      throw error;
+    }
     const data=await response.json();
     if(provider==='gemini') {
       return (data.models||[])
@@ -360,12 +371,21 @@ export function createProviderRouter({
     try {
       models=await fetchProviderModels(credential.row.provider,credential.baseUrl,credential.secret);
       if(models.length===0) throw new Error('Provider returned no models.');
-    } catch {
-      await credentialBroker.remove({workspaceId,connectionId:req.params.id});
+    } catch(error) {
+      const invalidCredential=error.code==='PROVIDER_AUTHENTICATION_FAILED';
+      if(invalidCredential) await credentialBroker.remove({workspaceId,connectionId:req.params.id});
       await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
         await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
       });
-      return res.status(422).json({error:{code:'PROVIDER_VALIDATION_FAILED',message:'The provider did not accept this credential. Check the key and try again.'}});
+      const session=invalidCredential?null:{expiresAt:credential.expiresAt};
+      const code=invalidCredential?'PROVIDER_VALIDATION_FAILED':error.code||'PROVIDER_UPSTREAM_ERROR';
+      const message=invalidCredential
+        ? 'The provider rejected this API key. Check it or create a replacement key.'
+        : 'The provider could not be reached for validation. Your temporary credential session is still active; retry validation.';
+      return res.status(invalidCredential?422:503).json({
+        error:{code,message},
+        connection:safeConnection(credential.row,session)
+      });
     }
     const updated=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
