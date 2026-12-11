@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, Component } f
 import './orchestrator-polish.css';
 import './my-builds-polish.css';
 import './app-shell-polish.css';
+import './workspace-management-polish.css';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -2016,9 +2017,11 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
   const [newPrompt, setNewPrompt] = useState('');
+  const [editingAgentId, setEditingAgentId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
 
-  const handleCreateAgent = (e) => {
-    e.preventDefault();
+  const handleCreateAgent = (event) => {
+    event.preventDefault();
     if (!newName.trim()) return;
     onAgentsChange([
       ...agents,
@@ -2040,211 +2043,244 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
     showToast('Added specialist agent to workforce.', 'success');
   };
 
+  const beginEdit = (agent) => {
+    setEditingAgentId(agent.id);
+    setEditDraft({
+      name: agent.name || '',
+      role: agent.role || 'specialist',
+      description: agent.description || '',
+      systemPrompt: agent.systemPrompt || '',
+      runtimeType: agent.runtimeType || 'native',
+      capabilitiesText: (agent.capabilities || []).join(', ')
+    });
+  };
+
+  const updateDraft = (field, value) => setEditDraft((current) => ({ ...current, [field]: value }));
+
+  const saveAgent = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.name.trim() || !editDraft?.role.trim()) return;
+    const capabilities = [...new Set(editDraft.capabilitiesText.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
+    const updatedAgent = {
+      name: editDraft.name.trim(),
+      role: editDraft.role.trim(),
+      description: editDraft.description.trim().slice(0, 500),
+      systemPrompt: editDraft.systemPrompt.slice(0, 12000),
+      runtimeType: ['native', 'tool', 'mcp'].includes(editDraft.runtimeType) ? editDraft.runtimeType : 'native',
+      capabilities
+    };
+    const saved = await onAgentsChange(agents.map((agent) => agent.id === editingAgentId ? { ...agent, ...updatedAgent } : agent));
+    if (saved === false) return;
+    setEditingAgentId(null);
+    setEditDraft(null);
+  };
+
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="workspace-management space-y-5 min-w-0">
       <SectionHeader
         title="AI Workforce & Specialist Agents"
-        subtitle="Configure agent roles, system instructions, and optional pinned model bindings."
+        subtitle="Manage specialist instructions, capabilities, availability and model routing for your workforce."
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {agents.map((agent) => (
-          <div
-            key={agent.id}
-            className={`rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${
-              agent.enabled ? '' : 'opacity-60'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-slate-900">{agent.name}</h3>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                    {agent.role}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{agent.description}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onAgentsChange(agents.map((a) => (a.id === agent.id ? { ...a, enabled: !a.enabled } : a)))
-                }
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${
-                  agent.enabled ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                {agent.enabled ? 'Active' : 'Disabled'}
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-500">Model Binding</span>
-              <select
-                value={
-                  agent.preferredModelId === 'auto'
-                    ? 'auto'
-                    : `${agent.preferredProviderId}::${agent.preferredModelId}`
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'auto') {
-                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: 'auto', preferredModelId: 'auto' } : a));
-                  } else {
-                    const [pId, mId] = val.split('::');
-                    onAgentsChange(agents.map((a) => a.id === agent.id ? { ...a, preferredProviderId: pId, preferredModelId: mId } : a));
-                  }
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 max-w-[200px]"
-              >
-                <option value="auto">Auto Router</option>
-                {providers
-                  .filter((p) => p.enabled)
-                  .flatMap((p) =>
-                    (p.models || [])
-                      .filter((m) => m.enabled !== false)
-                      .map((m) => (
-                        <option key={`${p.id}::${m.id}`} value={`${p.id}::${m.id}`}>
-                          {p.name}: {m.id}
-                        </option>
-                      ))
-                  )}
-              </select>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <form
-        onSubmit={handleCreateAgent}
-        className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs"
-      >
-        <div className="font-semibold text-slate-900">Register Custom Specialist Agent</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Agent Name (e.g. Security Auditor)"
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <input
-            type="text"
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value)}
-            placeholder="Role tag (e.g. security, docs)"
-            className="px-3 py-2 rounded-lg border border-slate-200 font-mono focus:border-blue-500 focus:outline-none"
-          />
+      {agents.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <Bot className="mx-auto h-6 w-6 text-slate-400" />
+          <h3 className="mt-2 text-sm font-semibold text-slate-900">No specialist agents yet</h3>
+          <p className="mt-1 text-xs text-slate-500">Create a specialist below to start configuring your workforce.</p>
         </div>
-        <textarea
-          rows={2}
-          value={newPrompt}
-          onChange={(e) => setNewPrompt(e.target.value)}
-          placeholder="System instructions for this agent role..."
-          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium"
-        >
-          Add Agent
-        </button>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {agents.map((agent) => (
+            <div key={agent.id} className={`workspace-management__card rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 transition ${agent.enabled ? '' : 'opacity-70'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-semibold text-slate-900">{agent.name}</h3>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">{agent.role}</span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">{agent.description || 'No description added.'}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button type="button" onClick={() => beginEdit(agent)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-medium text-slate-600 transition hover:bg-slate-50" aria-label={`Edit ${agent.name}`}>Edit</button>
+                  <button type="button" onClick={() => onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, enabled: !item.enabled } : item))} aria-pressed={agent.enabled} className={`px-2.5 py-1 rounded-lg text-[11px] font-medium ${agent.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                    {agent.enabled ? 'Active' : 'Disabled'}
+                  </button>
+                </div>
+              </div>
+
+              {(agent.capabilities || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {agent.capabilities.slice(0, 8).map((capability) => <span key={capability} className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">{capability}</span>)}
+                </div>
+              )}
+
+              {editingAgentId === agent.id && editDraft && (
+                <form onSubmit={saveAgent} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="text-[11px] font-semibold text-slate-800">Edit specialist configuration</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="space-y-1 text-[10px] font-medium text-slate-600">Agent name
+                      <input value={editDraft.name} onChange={(event) => updateDraft('name', event.target.value)} maxLength={120} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
+                    </label>
+                    <label className="space-y-1 text-[10px] font-medium text-slate-600">Role
+                      <input value={editDraft.role} onChange={(event) => updateDraft('role', event.target.value)} maxLength={64} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
+                    </label>
+                  </div>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Description
+                    <input value={editDraft.description} onChange={(event) => updateDraft('description', event.target.value)} maxLength={500} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
+                  </label>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Capabilities (comma-separated)
+                    <input value={editDraft.capabilitiesText} onChange={(event) => updateDraft('capabilitiesText', event.target.value)} placeholder="reasoning, coding, verification" className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800" />
+                  </label>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Runtime
+                    <select value={editDraft.runtimeType} onChange={(event) => updateDraft('runtimeType', event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800">
+                      <option value="native">Native agent</option><option value="tool">Tool agent</option><option value="mcp">MCP agent</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">System instructions
+                    <textarea value={editDraft.systemPrompt} onChange={(event) => updateDraft('systemPrompt', event.target.value)} maxLength={12000} rows={4} className="w-full resize-y rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed text-slate-800" />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => { setEditingAgentId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                  </div>
+                </form>
+              )}
+
+              <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <label className="text-slate-500" htmlFor={`agent-model-${agent.id}`}>Model binding</label>
+                <select id={`agent-model-${agent.id}`} aria-label={`Model binding for ${agent.name}`} value={agent.preferredModelId === 'auto' ? 'auto' : `${agent.preferredProviderId}::${agent.preferredModelId}`} onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === 'auto') onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, preferredProviderId: 'auto', preferredModelId: 'auto' } : item));
+                  else {
+                    const [providerId, modelId] = value.split('::');
+                    onAgentsChange(agents.map((item) => item.id === agent.id ? { ...item, preferredProviderId: providerId, preferredModelId: modelId } : item));
+                  }
+                }} className="max-w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-mono text-slate-700">
+                  <option value="auto">Auto Router</option>
+                  {providers.filter((provider) => provider.enabled).flatMap((provider) => (provider.models || []).filter((model) => model.enabled !== false).map((model) => <option key={`${provider.id}::${model.id}`} value={`${provider.id}::${model.id}`}>{provider.name}: {model.id}</option>))}
+                </select>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={handleCreateAgent} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="font-semibold text-slate-900">Register custom specialist agent</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Agent name
+            <input type="text" required value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={120} placeholder="e.g. Security Auditor" className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-slate-400 focus:outline-none" />
+          </label>
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Role tag
+            <input type="text" value={newRole} onChange={(event) => setNewRole(event.target.value)} maxLength={64} placeholder="e.g. security, docs" className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono focus:border-slate-400 focus:outline-none" />
+          </label>
+        </div>
+        <label className="block space-y-1 text-[10px] font-medium text-slate-600">System instructions
+          <textarea rows={3} maxLength={12000} value={newPrompt} onChange={(event) => setNewPrompt(event.target.value)} placeholder="Define the agent's responsibilities, boundaries and expected output..." className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-slate-400 focus:outline-none" />
+        </label>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium">Add agent</button>
       </form>
     </div>
   );
 }
 
-function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onDeleteMemory }) {
+function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpdateMemory, onDeleteMemory }) {
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [category, setCategory] = useState('decision');
+  const [editingMemoryId, setEditingMemoryId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
 
-  const handleSave = (e) => {
-    e.preventDefault();
+  const handleSave = (event) => {
+    event.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    onAddMemory({
-      id: `mem-${Date.now()}`,
-      projectId: activeProjectId,
-      category,
-      title: title.trim(),
-      summary: summary.trim(),
-      source: 'Manual Project Decision',
-      createdAt: new Date().toISOString()
-    });
+    onAddMemory({ id: `mem-${Date.now()}`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
     setTitle('');
     setSummary('');
   };
 
-  return (
-    <div className="space-y-5 min-w-0">
-      <SectionHeader
-        title="Shared Project Memory & Context"
-        subtitle="Persistent architectural decisions and discoveries selectively retrieved by agents."
-      />
+  const beginEdit = (memory) => {
+    setEditingMemoryId(memory.id);
+    setEditDraft({ title: memory.title || '', summary: memory.summary || '', category: memory.category || 'discovery', source: memory.source || 'Manual Project Decision' });
+  };
 
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.title.trim() || !editDraft?.summary.trim()) return;
+    const saved = await onUpdateMemory(editingMemoryId, { ...editDraft, title: editDraft.title.trim(), summary: editDraft.summary.trim() });
+    if (saved === false) return;
+    setEditingMemoryId(null);
+    setEditDraft(null);
+  };
+
+  return (
+    <div className="workspace-management space-y-5 min-w-0">
+      <SectionHeader title="Shared Project Memory & Context" subtitle="Review and maintain project decisions and discoveries selectively retrieved by downstream agents." />
       <form onSubmit={handleSave} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="font-semibold text-slate-900">Add project context</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Decision or fact title..."
-            className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
-          >
-            <option value="decision">Architectural Decision</option>
-            <option value="discovery">Shared Discovery</option>
-          </select>
+          <label className="sm:col-span-2 space-y-1 text-[10px] font-medium text-slate-600">Entry title
+            <input type="text" required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Decision or fact title..." className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Category
+            <select value={category} onChange={(event) => setCategory(event.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+              <option value="decision">Architectural decision</option><option value="discovery">Shared discovery</option>
+            </select>
+          </label>
         </div>
-        <textarea
-          rows={2}
-          required
-          value={summary}
-          onChange={(e) => setSummary(e.target.value)}
-          placeholder="Concise context summary injected into relevant downstream tasks..."
-          className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-        />
-        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-          Store Context Entry
-        </button>
+        <label className="block space-y-1 text-[10px] font-medium text-slate-600">Context summary
+          <textarea rows={3} required maxLength={10000} value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="Concise context summary injected into relevant downstream tasks..." className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+        </label>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white font-medium">Store context entry</button>
       </form>
 
       <div className="space-y-2.5">
         {memories.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
-            No stored project decisions or discoveries yet.
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+            <Database className="mx-auto h-5 w-5 text-slate-400" />
+            <p className="mt-2 text-xs font-medium text-slate-700">No stored project context yet</p>
+            <p className="mt-1 text-[11px] text-slate-500">Add a decision or discovery above to give agents durable project context.</p>
           </div>
-        ) : (
-          memories.map((m) => (
-            <div
-              key={m.id}
-              className="rounded-xl bg-white border border-slate-200/80 p-4 flex items-start justify-between gap-3"
-            >
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono text-[10px] uppercase">
-                    {m.category}
-                  </span>
-                  <h3 className="text-xs font-semibold text-slate-900 truncate">{m.title}</h3>
+        ) : memories.map((memory) => (
+          <div key={memory.id} className="workspace-management__card rounded-xl bg-white border border-slate-200/80 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] uppercase">{memory.category}</span>
+                  <h3 className="text-xs font-semibold text-slate-900">{memory.title}</h3>
                 </div>
-                <p className="text-xs text-slate-600 leading-relaxed">{m.summary}</p>
+                <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">{memory.summary}</p>
+                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => onDeleteMemory(m.id)}
-                className="p-1.5 text-slate-400 hover:text-rose-600 shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex shrink-0 gap-1.5">
+                <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${memory.title}`}>Edit</button>
+                <button type="button" onClick={() => { if (window.confirm(`Delete context entry "${memory.title}"?`)) onDeleteMemory(memory.id); }} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={`Delete ${memory.title}`}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          ))
-        )}
+            {editingMemoryId === memory.id && editDraft && (
+              <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <div className="text-[11px] font-semibold text-slate-800">Edit context entry</div>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Title
+                  <input value={editDraft.title} onChange={(event) => setEditDraft((current) => ({ ...current, title: event.target.value }))} maxLength={160} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs" />
+                </label>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Category
+                  <select value={editDraft.category} onChange={(event) => setEditDraft((current) => ({ ...current, category: event.target.value }))} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
+                    <option value="decision">Architectural decision</option><option value="discovery">Shared discovery</option>
+                  </select>
+                </label>
+                <label className="block space-y-1 text-[10px] font-medium text-slate-600">Summary
+                  <textarea value={editDraft.summary} onChange={(event) => setEditDraft((current) => ({ ...current, summary: event.target.value }))} maxLength={10000} rows={4} required className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-relaxed" />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => { setEditingMemoryId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                  <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                </div>
+              </form>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -2515,80 +2551,90 @@ function UsageCostWorkspace({ runs }) {
   );
 }
 
-function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreateProject }) {
+function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreateProject, onUpdateProject }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
 
-  const handleAdd = (e) => {
-    e.preventDefault();
+  const handleAdd = (event) => {
+    event.preventDefault();
     if (!name.trim()) return;
-    onCreateProject({
-      id: `proj-${Date.now().toString(36)}`,
-      name: name.trim(),
-      description: description.trim() || 'Dedicated multi-agent orchestration workspace.',
-      createdAt: new Date().toISOString()
-    });
+    onCreateProject({ id: `proj-${Date.now().toString(36)}`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
     setName('');
     setDescription('');
   };
 
-  return (
-    <div className="space-y-5 min-w-0">
-      <SectionHeader
-        title="Projects & Isolated Workspaces"
-        subtitle="Each project maintains isolated runs, conversation threads, and shared agent memory."
-      />
+  const beginEdit = (project) => {
+    setEditingProjectId(project.id);
+    setEditDraft({ name: project.name || '', description: project.description || '' });
+  };
 
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!editDraft?.name.trim()) return;
+    const saved = await onUpdateProject(editingProjectId, { name: editDraft.name.trim(), description: editDraft.description.trim() });
+    if (saved === false) return;
+    setEditingProjectId(null);
+    setEditDraft(null);
+  };
+
+  return (
+    <div className="workspace-management space-y-5 min-w-0">
+      <SectionHeader title="Projects & Isolated Workspaces" subtitle="Manage project names and scope while keeping runs, conversations and shared agent memory isolated." />
       <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+        <div className="font-semibold text-slate-900">Create a project</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="New Project Name..."
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
-          <input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Project scope & context..."
-            className="px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
-          />
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Project name
+            <input type="text" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Customer Portal" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
+          <label className="space-y-1 text-[10px] font-medium text-slate-600">Scope and context
+            <input type="text" maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What belongs in this project?" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
+          </label>
         </div>
-        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-          Create Project
-        </button>
+        <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white font-medium">Create project</button>
       </form>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {projects.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onSelectProject(p.id)}
-            className={`text-left p-4 rounded-2xl border transition ${
-              p.id === activeProjectId
-                ? 'bg-blue-50/60 border-blue-300'
-                : 'bg-white border-slate-200/80 hover:border-slate-300'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900">{p.name}</span>
-              {p.id === activeProjectId && (
-                <span className="text-[10.5px] font-medium text-blue-700">Active</span>
+      {projects.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">No projects yet. Create your first project above.</div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {projects.map((project) => (
+            <div key={project.id} className={`workspace-management__card rounded-2xl border p-4 space-y-3 ${project.id === activeProjectId ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200/80'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <button type="button" onClick={() => onSelectProject(project.id)} aria-pressed={project.id === activeProjectId} className="min-w-0 flex-1 text-left">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-900">{project.name}</span>
+                    {project.id === activeProjectId && <span className="text-[10px] font-medium text-slate-700">Active</span>}
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-500">{project.description || 'No project scope added.'}</span>
+                  {project.updatedAt && <span className="mt-2 block text-[10px] text-slate-400">Updated {new Date(project.updatedAt).toLocaleDateString()}</span>}
+                </button>
+                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${project.name}`}>Edit</button>
+              </div>
+              {editingProjectId === project.id && editDraft && (
+                <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="text-[11px] font-semibold text-slate-800">Edit project details</div>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Project name
+                    <input value={editDraft.name} onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} required className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                  </label>
+                  <label className="block space-y-1 text-[10px] font-medium text-slate-600">Scope and context
+                    <textarea value={editDraft.description} onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} maxLength={2000} rows={3} className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => { setEditingProjectId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                  </div>
+                </form>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-1">{p.description}</p>
-          </button>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// ============================================================================
 // 8. PUBLIC LEGAL & PRIVACY CENTER (PHASE 3 — ACCESSIBLE WITHOUT LOGIN)
 // ============================================================================
 
@@ -7208,7 +7254,7 @@ Return ONLY valid JSON matching this schema:
                   onAgentsChange={async (nextAgents) => {
                     const previousAgents = agents;
                     setAgents(nextAgents);
-                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return;
+                    if (!backendOnline || !authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId)) return true;
                     try {
                       const previousById = new Map(previousAgents.map((agent) => [agent.id, agent]));
                       const persisted = [];
@@ -7248,9 +7294,11 @@ Return ONLY valid JSON matching this schema:
                       }
                       if (persisted.length === nextAgents.length) setAgents(persisted);
                       showToast('Specialist configuration saved to your workspace.', 'success');
+                      return true;
                     } catch (error) {
                       setAgents(previousAgents);
                       showToast(error.message || 'Could not save specialist configuration.', 'error');
+                      return false;
                     }
                   }}
                   providers={providers}
@@ -7292,6 +7340,25 @@ Return ONLY valid JSON matching this schema:
                       showToast('Saved context entry to project memory.', 'success');
                     } catch (error) {
                       showToast(error.message || 'Could not save project memory.', 'error');
+                    }
+                  }}
+                  onUpdateMemory={async (id, entry) => {
+                    try {
+                      let savedMemory = { ...entry, id, projectId: activeProjectId, updatedAt: new Date().toISOString() };
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(activeProjectId) && /^[0-9a-f-]{36}$/i.test(id)) {
+                        const response = await fetch(`/api/v1/workspace/memory/${encodeURIComponent(id)}`, {
+                          method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, projectId: activeProjectId, title: entry.title, summary: entry.summary, category: entry.category, source: entry.source })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedMemory = data.memory;
+                      }
+                      setMemories((previous) => previous.map((memory) => memory.id === id ? { ...memory, ...savedMemory } : memory));
+                      showToast('Updated project context entry.', 'success');
+                      return true;
+                    } catch (error) {
+                      showToast(error.message || 'Could not update project memory.', 'error');
+                      return false;
                     }
                   }}
                   onDeleteMemory={async (id) => {
@@ -7376,6 +7443,27 @@ Return ONLY valid JSON matching this schema:
                       showToast(`Created project "${savedProject.name}".`, 'success');
                     } catch (error) {
                       showToast(error.message || 'Could not create project.', 'error');
+                    }
+                  }}
+                  onUpdateProject={async (id, changes) => {
+                    try {
+                      const current = projects.find((project) => project.id === id);
+                      if (!current) return;
+                      let savedProject = { ...current, ...changes, updatedAt: new Date().toISOString() };
+                      if (backendOnline && authUser && /^[0-9a-f-]{36}$/i.test(workspaceId) && /^[0-9a-f-]{36}$/i.test(id)) {
+                        const response = await fetch(`/api/v1/workspace/projects/${encodeURIComponent(id)}`, {
+                          method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ workspaceId, ...changes })
+                        });
+                        const data = await readProviderApiResponse(response);
+                        savedProject = data.project;
+                      }
+                      setProjects((previous) => previous.map((project) => project.id === id ? { ...project, ...savedProject } : project));
+                      showToast('Project details updated.', 'success');
+                      return true;
+                    } catch (error) {
+                      showToast(error.message || 'Could not update project details.', 'error');
+                      return false;
                     }
                   }}
                 />
