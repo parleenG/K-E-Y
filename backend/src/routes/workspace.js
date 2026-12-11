@@ -162,7 +162,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
     const memories=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
       if(!project.rowCount)throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
-      const result=await db.query("SELECT id,workspace_id,project_id,owner_user_id,source_type,content,metadata,created_at,updated_at FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND scope='project' AND (retention_expires_at IS NULL OR retention_expires_at>now()) ORDER BY updated_at DESC,id",[workspaceId,projectId]);
+      const result=await db.query("SELECT id,workspace_id,project_id,owner_user_id,source_type,content,metadata,created_at,updated_at FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND scope='project' AND (retention_expires_at IS NULL OR retention_expires_at>now()) ORDER BY updated_at DESC,id LIMIT 250",[workspaceId,projectId]);
       return result.rows.map((row)=>({
         id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata?.category||'discovery',
         title:row.metadata?.title||'Project memory',summary:row.content,source:row.metadata?.source||row.source_type,
@@ -179,7 +179,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
     const category=req.body?.category||'discovery';
     const source=typeof req.body?.source==='string'?req.body.source.trim().slice(0,120):'Manual Project Decision';
     if(!title||title.length>160||!summary||summary.length>10000||!['decision','discovery'].includes(category))throw apiError(400,'INVALID_MEMORY','Memory title, summary or category is invalid.');
-    if(/(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/.test(summary))throw apiError(400,'SECRET_LIKE_MEMORY','Provider credentials and private keys must not be stored in project memory.');
+    if(/(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|Bearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/.test(title+' '+summary+' '+source))throw apiError(400,'SECRET_LIKE_MEMORY','Provider credentials and private keys must not be stored in project memory.');
     const memory=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
       if(!project.rowCount)throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
