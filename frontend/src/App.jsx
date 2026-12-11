@@ -5346,10 +5346,13 @@ function KEYOSApp() {
   const projectsRef = useRef(projects);
   const agentsRef = useRef(agents);
   const memoriesRef = useRef(memories);
+  const buildsRef = useRef(builds);
   const workspaceSyncRef = useRef(null);
+  const migratingBuildIdsRef = useRef(new Set());
   projectsRef.current = projects;
   agentsRef.current = agents;
   memoriesRef.current = memories;
+  buildsRef.current = builds;
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5443,6 +5446,7 @@ function KEYOSApp() {
   const [maxConcurrency, setMaxConcurrency] = useState(2);
 
   useEffect(() => {
+    if (authUser?.id) return;
     try {
       localStorage.setItem('key_projects_v1', JSON.stringify(projects));
       localStorage.setItem('key_providers_v1', JSON.stringify(providers));
@@ -5454,7 +5458,7 @@ function KEYOSApp() {
     } catch {
       // ignore storage quota errors
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -5506,14 +5510,7 @@ function KEYOSApp() {
         setAuthUser(md.user);
         const serverWsId = md.workspaces?.[0]?.id || workspaceId;
         setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
-        if (serverWsId && serverWsId !== workspaceId) {
-          setWorkspaceId(serverWsId);
-          try {
-            localStorage.setItem('key_workspace_id', serverWsId);
-          } catch {
-            // ignore
-          }
-        }
+        if (serverWsId && serverWsId !== workspaceId) setWorkspaceId(serverWsId);
 
         if (typeof EventSource !== 'undefined' && serverWsId) {
           es = new EventSource(
@@ -5547,12 +5544,17 @@ function KEYOSApp() {
     workspaceSyncRef.current = syncKey;
     const syncWorkspaceResources = async () => {
       try {
-        const [projectResponse, agentResponse] = await Promise.all([
+        const [projectResponse, agentResponse, providerResponse, sessionResponse] = await Promise.all([
           fetch(`/api/v1/workspace/projects?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
-          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
+          fetch(`/api/v1/workspace/agents?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }),
+          fetch(`/api/v1/chat-sessions?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
         ]);
         const projectData = await readProviderApiResponse(projectResponse);
         const agentData = await readProviderApiResponse(agentResponse);
+        const providerData = await readProviderApiResponse(providerResponse);
+        const sessionData = await readProviderApiResponse(sessionResponse);
+        setProviders((previous) => (providerData.connections || []).reduce((next, connection) => upsertServerProvider(next, connection), previous));
         let serverProjects = Array.isArray(projectData.projects) ? projectData.projects : [];
         const localProjectIdByServerId = new Map();
         if (!serverProjects.length) {
@@ -5637,6 +5639,33 @@ function KEYOSApp() {
           enabled: !['disabled', 'paused'].includes(agent.status),
           systemPrompt: agent.configuration?.systemPrompt || ''
         })));
+
+        const remoteSessions = Array.isArray(sessionData.sessions) ? [...sessionData.sessions] : [];
+        const remoteSessionIds = new Set(remoteSessions.map((session) => session.id));
+        for (const legacy of chatSessions.slice(0, 100)) {
+          if (!legacy?.id || remoteSessionIds.has(legacy.id)) continue;
+          const mappedProject = [...localProjectIdByServerId.entries()].find(([, localId]) => localId === legacy.projectId)?.[0];
+          const projectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '')
+            ? legacy.projectId : (mappedProject || null);
+          const imported = await fetch('/api/v1/chat-sessions', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, id: String(legacy.id).slice(0, 80), projectId,
+              title: String(legacy.title || 'Imported chat').slice(0, 160),
+              createdAt: legacy.createdAt, updatedAt: legacy.updatedAt
+            })
+          }).then(readProviderApiResponse);
+          if (imported.session) {
+            remoteSessions.push(imported.session);
+            remoteSessionIds.add(imported.session.id);
+          }
+        }
+        setChatSessions(remoteSessions);
+        try {
+          ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
+        } catch {
+          // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
+        }
       } catch (error) {
         workspaceSyncRef.current = null;
         showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
@@ -5749,7 +5778,7 @@ function KEYOSApp() {
         id: existing?.id || `run-${summary.id}`,
         backendRunId: summary.id,
         workspaceId,
-        sessionId: existing?.sessionId || null,
+        sessionId: summary.sessionId || existing?.sessionId || null,
         projectId: summary.projectId || existing?.projectId || null,
         objective: summary.objective,
         status: summary.status,
@@ -6016,7 +6045,17 @@ function KEYOSApp() {
   }, []);
 
   const handleDeleteSession = useCallback(
-    (sessId) => {
+    async (sessId) => {
+      if (backendOnline && authUser?.id) {
+        try {
+          await fetch(`/api/v1/chat-sessions/${encodeURIComponent(sessId)}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+            method: 'DELETE', credentials: 'include'
+          }).then(readProviderApiResponse);
+        } catch (error) {
+          showToast(error.message || 'Could not delete this chat thread from the workspace.', 'error');
+          return;
+        }
+      }
       setChatSessions((prev) => prev.filter((s) => s.id !== sessId));
       setRuns((prev) => prev.filter((r) => (r.sessionId || 'default-session') !== sessId));
       if (activeSessionId === sessId) {
@@ -6025,7 +6064,7 @@ function KEYOSApp() {
       }
       showToast('Chat thread deleted.', 'info');
     },
-    [activeSessionId, showToast]
+    [activeSessionId, backendOnline, authUser?.id, workspaceId, showToast]
   );
 
   const handleSubmitObjective = async ({ objective, attachments, buildId = null }) => {
@@ -6035,6 +6074,23 @@ function KEYOSApp() {
 
     if (!targetSessionId) {
       targetSessionId = `chat-${Date.now().toString(36)}`;
+      if (backendOnline && authUser?.id) {
+        try {
+          const createdSession = await fetch('/api/v1/chat-sessions', {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              workspaceId, id: targetSessionId,
+              projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(activeProjectId || '') ? activeProjectId : null,
+              title: objective.length > 56 ? `${objective.slice(0, 56)}...` : objective,
+              createdAt: nowIso, updatedAt: nowIso
+            })
+          }).then(readProviderApiResponse);
+          targetSessionId = createdSession.session.id;
+        } catch (error) {
+          showToast(error.message || 'Could not create a persistent chat session.', 'error');
+          return;
+        }
+      }
       setActiveSessionId(targetSessionId);
       setChatSessions((prev) => [
         {
@@ -6047,6 +6103,17 @@ function KEYOSApp() {
         ...prev
       ]);
     } else {
+      if (backendOnline && authUser?.id) {
+        try {
+          await fetch(`/api/v1/chat-sessions/${encodeURIComponent(targetSessionId)}`, {
+            method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId })
+          }).then(readProviderApiResponse);
+        } catch (error) {
+          showToast(error.message || 'Could not update this chat session.', 'error');
+          return;
+        }
+      }
       setChatSessions((prev) =>
         prev.map((s) => (s.id === targetSessionId ? { ...s, updatedAt: nowIso } : s))
       );
@@ -6472,6 +6539,7 @@ Return ONLY valid JSON matching this schema:
         body: JSON.stringify({
           workspaceId,
           projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+          chatSessionId: targetSessionId,
           objective,
           idempotencyKey: `key-${runId}`,
           concurrency: maxConcurrency,
