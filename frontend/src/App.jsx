@@ -1246,8 +1246,8 @@ function OrchestratorWorkspace({
   }, [orderedRuns.length, isBusy]);
 
   useEffect(() => () => {
-    try { recognitionRef.current?.stop(); } catch {}
-    try { mediaRecorderRef.current?.stop(); } catch {}
+    try { recognitionRef.current?.stop(); } catch { /* recognition may already have ended */ }
+    try { mediaRecorderRef.current?.stop(); } catch { /* recorder may already have stopped */ }
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     audioRef.current?.pause();
     if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
@@ -1256,7 +1256,7 @@ function OrchestratorWorkspace({
 
   const toggleDictation = () => {
     if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
+      try { recognitionRef.current.stop(); } catch { /* ignore an already stopped session */ }
       recognitionRef.current = null;
       setDictating(false);
       setVoiceStatus('');
