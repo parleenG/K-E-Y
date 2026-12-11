@@ -18,7 +18,10 @@ test('provider UI uses ephemeral server sessions instead of a persistent vault',
 });
 
 test('provider UI validates credentials before marking them connected',()=>{
+  assert.match(source,/const ProviderAdapter = Object\.freeze/);
   assert.match(source,/ProviderAdapter\.testConnection/);
+  assert.match(source,/ProviderAdapter\.discoverModels/);
+  assert.match(source,/ProviderAdapter\.generateCompletion/);
   assert.match(source,/validated and activated/);
   assert.match(source,/Provider session created, but validation failed/);
 });
