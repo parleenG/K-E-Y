@@ -52,9 +52,11 @@ export function createAgentRouter({production=false,webOrigin='http://localhost:
    const capabilities=normalizeCapabilities(body.capabilities)??current.capability_tags;
    const configuration=normalizeConfiguration(body.configuration,current.configuration||{});
    const modelId=body.modelId===undefined?current.model_id:(body.modelId===null?null:text(body.modelId,200,'modelId'));
-   const providerConnectionId=body.providerConnectionId===undefined?current.provider_connection_id:await validateProvider(db,workspaceId,body.providerConnectionId);
+   const providerConnectionId=body.providerConnectionId===undefined||body.providerConnectionId===current.provider_connection_id
+    ?current.provider_connection_id:await validateProvider(db,workspaceId,body.providerConnectionId);
    const enabled=configuration.enabled===undefined?current.status!=='disabled':configuration.enabled;
-   const result=await db.query('UPDATE agents SET name=$3,role=$4,provider_connection_id=$5,model_id=$6,capability_tags=$7,configuration=$8::jsonb,status=$9,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,project_id,provider_connection_id,name,role,model_id,capability_tags,configuration,status,created_at,updated_at',[workspaceId,req.params.id,name,role,providerConnectionId,modelId,capabilities,JSON.stringify(configuration),enabled?(current.status==='busy'?'busy':'idle'):'disabled']);return result.rows[0];
+   const nextStatus=configuration.enabled===undefined?current.status:(enabled?(current.status==='busy'?'busy':'idle'):'disabled');
+   const result=await db.query('UPDATE agents SET name=$3,role=$4,provider_connection_id=$5,model_id=$6,capability_tags=$7,configuration=$8::jsonb,status=$9,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,project_id,provider_connection_id,name,role,model_id,capability_tags,configuration,status,created_at,updated_at',[workspaceId,req.params.id,name,role,providerConnectionId,modelId,capabilities,JSON.stringify(configuration),nextStatus]);return result.rows[0];
   });
   return res.json({agent:publicAgent(agent)});
  }));
