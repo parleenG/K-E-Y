@@ -34,14 +34,18 @@ export function createProviderRouter({
   webOrigin='http://localhost:5173',
   databaseContext={withUserTransaction,withWorkspaceTransaction},
   credentialBroker=getEnvironmentCredentialBroker(),
-  fetchImpl=fetch
+  fetchImpl=fetch,
+  rateLimitFactory
 }={}) {
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
   // Define route middleware before registering routes that reference it.
-  const credentialLimiter=rateLimit({windowMs:60000,limit:8,standardHeaders:'draft-7',legacyHeaders:false});
-  const validateLimiter=rateLimit({windowMs:60000,limit:10,standardHeaders:'draft-7',legacyHeaders:false});
-  const chatLimiter=rateLimit({windowMs:60000,limit:30,standardHeaders:'draft-7',legacyHeaders:false});
+  const limiter=(scope,limit)=>rateLimitFactory
+    ? rateLimitFactory({scope,windowMs:60000,limit,keyGenerator:(req)=>req.auth?.userId||req.ip||'unknown'})
+    : rateLimit({windowMs:60000,limit,standardHeaders:'draft-7',legacyHeaders:false});
+  const credentialLimiter=limiter('provider-credentials',8);
+  const validateLimiter=limiter('provider-validation',10);
+  const chatLimiter=limiter('provider-chat',30);
   function checkOrigin(req) {
     const origin=req.get('origin');
     if((production&&!origin)||(origin&&origin!==webOrigin)) {
