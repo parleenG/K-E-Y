@@ -129,7 +129,7 @@ export function createProviderTaskExecutor({
       url=credential.baseUrl+'/messages';
       body={model,max_tokens:maxOutputTokens,messages:[{role:'user',content:userPrompt}],system:systemPrompt};
     } else {
-      url=credential.baseUrl+'/chat/completions';
+      url=credential.baseUrl+(provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions');
       body={model,max_tokens:maxOutputTokens,messages:[{role:'system',content:systemPrompt},{role:'user',content:userPrompt}]};
     }
     const startedAt=Date.now();
