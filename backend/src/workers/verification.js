@@ -80,7 +80,14 @@ export function verifyRunEvidence({ objective, tasks = [], dependencies = [] } =
           ? 'The reviewer did not use a demonstrably separate provider connection.'
           : 'The independent reviewer found issues or returned an invalid review.'
     });
+    checks.push(...semanticReview.checks.map((check, index) => ({
+      id: 'independent_review_' + index,
+      label: check.name || 'Independent review check',
+      passed: check.status === 'pass',
+      details: check.evidence || 'No supporting evidence was provided.'
+    })));
   }
+  const structuralPassed = checks.filter((check) => !check.id.startsWith('independent_')).every((check) => check.passed);
   const verified = structuralPassed && semanticReview?.passed === true;
   const verificationStatus = !structuralPassed
     ? 'issues_found'
