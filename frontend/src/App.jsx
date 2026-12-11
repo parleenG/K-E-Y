@@ -7,6 +7,7 @@ import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-arti
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
+import { buildUsageLedgerRows, usageRowsToCsv } from './lib/usage-ledger.js';
 import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
 import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
 import {
@@ -2388,43 +2389,164 @@ function SessionsAndHistoryWorkspace({
 }
 
 function UsageCostWorkspace({ runs }) {
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const rows = useMemo(() => buildUsageLedgerRows(runs), [runs]);
+  const filteredRows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (statusFilter !== 'all' && row.taskStatus !== statusFilter) return false;
+      if (!needle) return true;
+      return [row.objective, row.taskTitle, row.provider, row.model, row.runStatus, row.taskStatus]
+        .some((value) => String(value || '').toLowerCase().includes(needle));
+    });
+  }, [rows, query, statusFilter]);
   const totals = useMemo(() => {
-    let input = 0;
-    let output = 0;
-    let cost = 0;
-    let costKnown = true;
-    for (const r of runs) {
-      input += r.inputTokens || 0;
-      output += r.outputTokens || 0;
-      if ((r.tasks || []).length > 0 && r.totalCost == null) costKnown = false;
-      else cost += r.totalCost || 0;
-    }
-    return { input, output, total: input + output, cost: costKnown ? cost : null };
-  }, [runs]);
+    const reported = rows.filter((row) => row.inputTokens !== null && row.outputTokens !== null);
+    const priced = rows.filter((row) => Number.isFinite(row.estimatedCost));
+    return {
+      input: reported.reduce((sum, row) => sum + row.inputTokens, 0),
+      output: reported.reduce((sum, row) => sum + row.outputTokens, 0),
+      reportedTasks: reported.length,
+      cost: priced.reduce((sum, row) => sum + row.estimatedCost, 0),
+      pricedTasks: priced.length
+    };
+  }, [rows]);
+
+  const exportCsv = () => {
+    if (!filteredRows.length) return;
+    const blob = new Blob([usageRowsToCsv(filteredRows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'key-usage-ledger.csv';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const formatDate = (value) => {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium', timeStyle: 'short'
+    }).format(date);
+  };
 
   return (
     <div className="space-y-5 min-w-0">
       <SectionHeader
         title="Usage & Cost Intelligence"
-        subtitle="Token consumption and estimated BYOK spend across project orchestration runs."
+        subtitle="Run-level provider usage and estimated BYOK spend. Token counts are shown only when reported by the provider."
+        action={
+          <button type="button" onClick={exportCsv} disabled={!filteredRows.length}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+            <Download className="h-3.5 w-3.5" /> Export CSV
+          </button>
+        }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 tabular-nums">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 tabular-nums">
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Total Tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.total.toLocaleString()}</div>
+          <div className="text-[11px] text-slate-500">Reported tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{(totals.input + totals.output).toLocaleString()}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{totals.reportedTasks} tasks with provider usage data</div>
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Input / Output Split</div>
-          <div className="text-sm font-mono font-semibold text-slate-900 mt-2">
-            {totals.input.toLocaleString()} in · {totals.output.toLocaleString()} out
-          </div>
+          <div className="text-[11px] text-slate-500">Input tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.input.toLocaleString()}</div>
         </div>
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Estimated Session Cost</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.cost == null ? 'Incomplete pricing data' : '$' + totals.cost.toFixed(4)}</div>
+          <div className="text-[11px] text-slate-500">Output tokens</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.output.toLocaleString()}</div>
+        </div>
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
+          <div className="text-[11px] text-slate-500">Known estimated cost</div>
+          <div className="text-xl font-semibold text-slate-900 mt-1">${totals.cost.toFixed(4)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{totals.pricedTasks} tasks with known model pricing</div>
         </div>
       </div>
+
+      <div className="flex flex-col sm:flex-row gap-2.5">
+        <label className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)}
+            aria-label="Search usage ledger" placeholder="Search objectives, tasks, providers or models"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" />
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-500">
+          <span>Status</span>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}
+            aria-label="Filter usage by task status"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-blue-400">
+            <option value="all">All statuses</option>
+            <option value="completed">Completed</option>
+            <option value="failed">Failed</option>
+            <option value="running">Running</option>
+            <option value="pending">Pending</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+          <div className="text-xs font-semibold text-slate-800">Task usage ledger</div>
+          <div className="text-[10px] text-slate-400 tabular-nums">{filteredRows.length} of {rows.length} tasks</div>
+        </div>
+        {filteredRows.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Run / task</th>
+                  <th className="px-4 py-3 font-semibold">Provider / model</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right">Input / output</th>
+                  <th className="px-4 py-3 font-semibold text-right">Est. cost</th>
+                  <th className="px-4 py-3 font-semibold text-right">Latency</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredRows.map((row, index) => (
+                  <tr key={`${row.createdAt}-${row.taskTitle}-${index}`} className="align-top hover:bg-slate-50/70">
+                    <td className="px-4 py-3 max-w-[300px]">
+                      <div className="font-medium text-slate-800 break-words">{row.taskTitle}</div>
+                      <div className="mt-1 text-[10px] text-slate-400">{formatDate(row.createdAt)}</div>
+                      <div className="mt-1 text-[10px] text-slate-500 break-words">{row.objective}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="text-slate-700">{row.provider || 'Provider unavailable'}</div>
+                      <div className="mt-1 text-[10px] text-slate-400 break-all">{row.model || 'Model unavailable'}</div>
+                      {row.fallbackUsed && <div className="mt-1 text-[10px] text-blue-700">Fallback route used</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{row.taskStatus}</span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                      {row.inputTokens === null ? 'Not reported' : `${row.inputTokens.toLocaleString()} / ${row.outputTokens.toLocaleString()}`}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
+                      {row.estimatedCost === null ? 'Unavailable' : `${row.estimatedCost.toFixed(4)}`}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600">
+                      {row.latencyMs === null ? '—' : `${row.latencyMs.toLocaleString()} ms`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="px-5 py-12 text-center">
+            <Activity className="mx-auto h-6 w-6 text-slate-300" />
+            <div className="mt-3 text-sm font-medium text-slate-700">{rows.length ? 'No matching usage records' : 'No usage records yet'}</div>
+            <p className="mt-1 text-xs text-slate-500">{rows.length ? 'Try changing your search or status filter.' : 'Completed orchestration tasks will appear here when usage data is available.'}</p>
+          </div>
+        )}
+      </div>
+      <p className="text-[10px] leading-relaxed text-slate-400">
+        Costs are estimates based on the configured model price catalogue, not provider invoices. Unknown prices and unreported token counts remain unavailable. CSV exports usage metadata only; task outputs, prompts and credentials are excluded.
+      </p>
     </div>
   );
 }
@@ -5578,9 +5700,10 @@ function KEYOSApp() {
       );
       const modelId = result.model || row.input?.modelId || '';
       const model = provider?.models?.find((item) => item.id === modelId);
-      const inputTokens = Number(result.inputTokens) || 0;
-      const outputTokens = Number(result.outputTokens) || 0;
-      const estimatedCost = inputTokens + outputTokens > 0
+      const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
+      const inputTokens = usageReported ? result.inputTokens : 0;
+      const outputTokens = usageReported ? result.outputTokens : 0;
+      const estimatedCost = usageReported
         ? calculateEstimatedCost(model, inputTokens, outputTokens)
         : null;
       const prior = existingTasks.find((task) => task.id === row.task_key);
@@ -5598,6 +5721,7 @@ function KEYOSApp() {
         modelId,
         inputTokens,
         outputTokens,
+        usageReported,
         latencyMs: Number(result.latencyMs) || null,
         estimatedCost,
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
@@ -6398,9 +6522,12 @@ Return ONLY valid JSON matching this schema:
         const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
         const actualModelId = result.model || template.modelId;
         const model = provider?.models?.find((item) => item.id === actualModelId);
-        const inputTokens = Number(result.inputTokens) || 0;
-        const outputTokens = Number(result.outputTokens) || 0;
-        const estimatedCost = calculateEstimatedCost(model, inputTokens, outputTokens);
+        const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
+        const inputTokens = usageReported ? result.inputTokens : 0;
+        const outputTokens = usageReported ? result.outputTokens : 0;
+        const estimatedCost = usageReported
+          ? calculateEstimatedCost(model, inputTokens, outputTokens)
+          : null;
         return {
           ...template,
           id: row.task_key,
@@ -6415,6 +6542,7 @@ Return ONLY valid JSON matching this schema:
         errorCode: result.error?.code || result.verificationError?.code || null,
           inputTokens,
           outputTokens,
+          usageReported,
           latencyMs: Number(result.latencyMs) || null,
           estimatedCost,
           retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
