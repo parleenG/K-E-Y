@@ -5343,16 +5343,14 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
-  const projectsRef = useRef(projects);
-  const agentsRef = useRef(agents);
-  const memoriesRef = useRef(memories);
-  const buildsRef = useRef(builds);
+  // These refs are initialized before state declarations, then synchronized
+  // once the corresponding state values have been created below.
+  const projectsRef = useRef(null);
+  const agentsRef = useRef(null);
+  const memoriesRef = useRef(null);
+  const buildsRef = useRef(null);
   const workspaceSyncRef = useRef(null);
   const migratingBuildIdsRef = useRef(new Set());
-  projectsRef.current = projects;
-  agentsRef.current = agents;
-  memoriesRef.current = memories;
-  buildsRef.current = builds;
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5444,6 +5442,12 @@ function KEYOSApp() {
   const [routingStrategy, setRoutingStrategy] = useState('balanced');
   const [executionMode, setExecutionMode] = useState('auto');
   const [maxConcurrency, setMaxConcurrency] = useState(2);
+
+  // Keep async callbacks pointed at the latest workspace state.
+  projectsRef.current = projects;
+  agentsRef.current = agents;
+  memoriesRef.current = memories;
+  buildsRef.current = builds;
 
   useEffect(() => {
     if (authUser?.id) return;
