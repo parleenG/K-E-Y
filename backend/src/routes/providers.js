@@ -240,7 +240,8 @@ export function createProviderRouter({
 
   async function fetchProviderModels(provider,baseUrl,secret) {
     const headers=providerRequestHeaders(provider,secret);
-    const response=await fetchImpl(baseUrl+'/models',{
+    const modelsUrl=provider==='perplexity'?baseUrl+'/router/v1/models':baseUrl+'/models';
+    const response=await fetchImpl(modelsUrl,{
       method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)
     });
     if(!response.ok) throw new Error('Provider model endpoint rejected validation.');
@@ -300,7 +301,8 @@ export function createProviderRouter({
           messages:[...(systemPrompt?[{role:'system',content:systemPrompt}]:[]),{role:'user',content:userPrompt}],
           ...(jsonMode?{response_format:{type:'json_object'}}:{})
         };
-        response=await fetchImpl(baseUrl+'/chat/completions',{
+        const chatPath=provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions';
+        response=await fetchImpl(baseUrl+chatPath,{
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
         });
         if(!response.ok) throw upstreamError();
