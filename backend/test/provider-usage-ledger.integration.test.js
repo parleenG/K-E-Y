@@ -97,6 +97,7 @@ test('provider usage events are tenant-scoped and writable only by the worker ro
       (error) => error.code === '42501'
     );
   } finally {
+    await admin.query('DELETE FROM runs WHERE workspace_id=ANY($1::uuid[])', [[workspaceId,otherWorkspaceId]]).catch(() => {});
     if (client) client.release();
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])', [[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[userId,otherUserId]]);
