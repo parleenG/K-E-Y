@@ -13,7 +13,9 @@ const PROVIDERS={
   deepseek:{name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1'},
   groq:{name:'Groq',baseUrl:'https://api.groq.com/openai/v1'},
   mistral:{name:'Mistral',baseUrl:'https://api.mistral.ai/v1'},
-  openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'}
+  openrouter:{name:'OpenRouter',baseUrl:'https://openrouter.ai/api/v1'},
+  xai:{name:'xAI (Grok)',baseUrl:'https://api.x.ai/v1'},
+  perplexity:{name:'Perplexity Sonar',baseUrl:'https://api.perplexity.ai'}
 };
 function safeConnection(row) {
   return {
