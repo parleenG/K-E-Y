@@ -23,12 +23,12 @@ test('provider credentials are represented by envelope-encryption fields', async
   assert.match(sql, /secret_ciphertext bytea NOT NULL/);
   assert.match(sql, /secret_nonce bytea NOT NULL/);
   assert.match(sql, /wrapped_data_key bytea NOT NULL/);
-  assert.doesNotMatch(sql, /api_key\\s+text/i);
+  assert.doesNotMatch(sql, /api_key\s+text/i);
 });
 
 test('restricted runtime role has only the My Builds permissions required by the API', async () => {
   const sql = await readFile(buildPermissionsUrl, 'utf8');
-  assert.match(sql, /GRANT SELECT, INSERT, UPDATE ON public\\.build_artifacts TO key_app_runtime;/);
-  assert.match(sql, /GRANT SELECT, INSERT ON public\\.build_artifact_versions TO key_app_runtime;/);
+  assert.ok(sql.includes('GRANT SELECT, INSERT, UPDATE ON public.build_artifacts TO key_app_runtime;'));
+  assert.ok(sql.includes('GRANT SELECT, INSERT ON public.build_artifact_versions TO key_app_runtime;'));
   assert.doesNotMatch(sql, /GRANT ALL|GRANT .* ON ALL TABLES/i);
 });
