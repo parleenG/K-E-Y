@@ -73,6 +73,6 @@ test('tiered pricing catalogue enforces token bands and records verified Gemini 
   assert.match(sql, /provider_model_pricing_version_tier_unique/);
   assert.match(sql, /'gemini','gemini-2\.5-pro',1\.25,10\.00/);
   assert.match(sql, /'gemini','gemini-2\.5-pro',2\.50,15\.00/);
-  assert.match(sql, /'gemini','gemini-2\.5-flash-lite',0\.10,0\.40/);
+  assert.doesNotMatch(sql, /'gemini','gemini-2\.5-flash-lite'/);
   assert.match(sql, /ON CONFLICT \(provider,model_id,effective_from,input_tokens_min\) DO NOTHING/);
 });
