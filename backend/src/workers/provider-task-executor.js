@@ -82,7 +82,11 @@ export function createProviderTaskExecutor({
         [workspaceId,route.providerConnectionId]
       );
       const row=result.rows[0];
-      if(!row||row.status!=='connected'||PROVIDER_ENDPOINTS[row.provider]!==row.base_url) return null;
+      if(!row||row.status!=='connected') return null;
+      if(PROVIDER_ENDPOINTS[row.provider]!==row.base_url) {
+        const error=new Error('Provider endpoint is not on the supported allowlist.');
+        error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
+      }
       if(route.providerType && route.providerType !== row.provider) return null;
       const secret=vaultProvider().decrypt({
         secretCiphertext:row.secret_ciphertext,
