@@ -876,26 +876,22 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 }
 
 function ProviderBrandLogo({ typeId, size = 'md' }) {
-  // Brand marks are sourced from the Simple Icons SVG catalogue (CC0); unsupported marks fall back to a neutral wordmark tile.
+  // Local SVG assets from the Simple Icons catalogue (CC0). Brands without a verified mark use a neutral monogram.
   const brand = {
-    openai: ['openai', 'OpenAI'], 'openai-codex': ['openai', 'Codex'],
-    anthropic: ['anthropic', 'Anthropic'], 'claude-code': ['claudecode', 'Claude Code'],
-    gemini: ['googlegemini', 'Google Gemini'], 'gemini-cli': ['googlegemini', 'Gemini CLI'],
-    deepseek: ['deepseek', 'DeepSeek'], groq: ['groq', 'Groq'],
-    xai: ['x', 'xAI'], mistral: ['mistralai', 'Mistral AI'],
-    perplexity: ['perplexity', 'Perplexity'], openrouter: ['openrouter', 'OpenRouter'],
-    ollama: ['ollama', 'Ollama'], lmstudio: ['lmstudio', 'LM Studio'],
-    langgraph: ['langchain', 'LangGraph'], crewai: ['crewai', 'CrewAI']
+    anthropic: ['anthropic.svg', 'Anthropic'], 'claude-code': ['claudecode.svg', 'Claude Code'],
+    gemini: ['googlegemini.svg', 'Google Gemini'], 'gemini-cli': ['googlegemini.svg', 'Gemini CLI'],
+    deepseek: ['deepseek.svg', 'DeepSeek'], xai: ['x.svg', 'xAI'],
+    mistral: ['mistralai.svg', 'Mistral AI'], perplexity: ['perplexity.svg', 'Perplexity'],
+    openrouter: ['openrouter.svg', 'OpenRouter'], ollama: ['ollama.svg', 'Ollama'],
+    lmstudio: ['lmstudio.svg', 'LM Studio'], langgraph: ['langchain.svg', 'LangGraph'],
+    crewai: ['crewai.svg', 'CrewAI']
   }[typeId];
+  const label = brand?.[1] || ({ openai: 'OpenAI', 'openai-codex': 'Codex', groq: 'Groq' }[typeId] || String(typeId || 'AI'));
   const dims = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
-  const icon = brand?.[0];
-  const label = brand?.[1] || String(typeId || 'AI').toUpperCase();
-  return <div className={`relative flex ${dims} shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 text-[10px] font-semibold text-slate-600`} title={label}>
-    {icon && <img src={`https://cdn.simpleicons.org/${icon}`} alt={`${label} logo`} loading="lazy" className="h-full w-full object-contain" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-    <span className="absolute inset-0 -z-0 flex items-center justify-center">{label.split(/\s+/).map((part)=>part[0]).join('').slice(0,2).toUpperCase()}</span>
+  return <div className={`flex ${dims} shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2`} title={label}>
+    {brand ? <img src={`/brands/${brand[0]}`} alt={`${label} logo`} loading="lazy" className="h-full w-full object-contain" /> : <span className="text-[10px] font-bold tracking-tight text-slate-600">{label.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
   </div>;
 }
-
 // ============================================================================
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
