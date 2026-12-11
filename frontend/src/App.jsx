@@ -2238,7 +2238,38 @@ function SessionsAndHistoryWorkspace({
   );
 }
 
-function UsageCostWorkspace({ runs }) {
+function UsageCostWorkspace({ runs, workspaceId }) {
+  const [serverUsage, setServerUsage] = useState({ summary: null, events: [], nextCursor: null });
+  const [serverUsageLoading, setServerUsageLoading] = useState(false);
+  const [serverUsageError, setServerUsageError] = useState('');
+  const loadServerUsage = useCallback(async (cursor = null, append = false) => {
+    if (!workspaceId) return;
+    setServerUsageLoading(true);
+    try {
+      const params = new URLSearchParams({ workspaceId, limit: '40' });
+      if (cursor) params.set('before', cursor);
+      const payload = await readProviderApiResponse(await fetch(`/api/v1/usage-events?${params.toString()}`, {
+        credentials: 'include',
+        headers: { Accept: 'application/json' }
+      }));
+      setServerUsage((previous) => ({
+        summary: payload.summary || null,
+        events: append
+          ? [...previous.events, ...(payload.events || []).filter((event) => !previous.events.some((item) => item.id === event.id))]
+          : (payload.events || []),
+        nextCursor: payload.page?.nextCursor || null
+      }));
+      setServerUsageError('');
+    } catch (error) {
+      setServerUsageError(error.message || 'Provider usage events could not be loaded.');
+    } finally {
+      setServerUsageLoading(false);
+    }
+  }, [workspaceId]);
+  useEffect(() => {
+    setServerUsage({ summary: null, events: [], nextCursor: null });
+    if (workspaceId) void loadServerUsage();
+  }, [workspaceId, loadServerUsage]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const rows = useMemo(() => buildUsageLedgerRows(runs), [runs]);
@@ -2294,6 +2325,58 @@ function UsageCostWorkspace({ runs }) {
           </button>
         }
       />
+
+      <section className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-slate-800">Server-recorded provider calls</div>
+            <p className="mt-1 text-[10px] text-slate-500">Persisted per-attempt telemetry, including fallback, failed and unresolved calls. No prompt or response content is exposed.</p>
+          </div>
+          <button type="button" onClick={() => loadServerUsage()} disabled={serverUsageLoading}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+            {serverUsageLoading ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+        {serverUsageError && <div role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-[11px] text-rose-700">{serverUsageError}</div>}
+        {serverUsage.summary && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 border-b border-slate-100 px-4 py-3 text-[11px] tabular-nums">
+            <div><div className="text-slate-400">Provider calls</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.totalEvents}</div></div>
+            <div><div className="text-slate-400">Reported</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.reportedEvents}</div></div>
+            <div><div className="text-slate-400">Partial</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.partialEvents}</div></div>
+            <div><div className="text-slate-400">Missing</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.missingEvents}</div></div>
+            <div><div className="text-slate-400">Unresolved</div><div className="mt-1 font-semibold text-amber-700">{serverUsage.summary.unresolvedEvents}</div></div>
+          </div>
+        )}
+        {serverUsage.events.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-[11px]">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr><th className="px-3 py-2">Provider / model</th><th className="px-3 py-2">Outcome</th><th className="px-3 py-2">Usage</th><th className="px-3 py-2 text-right">Input</th><th className="px-3 py-2 text-right">Output</th><th className="px-3 py-2 text-right">Cached input</th><th className="px-3 py-2 text-right">Cache creation</th><th className="px-3 py-2 text-right">Reasoning</th><th className="px-3 py-2">Started</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {serverUsage.events.map((event) => {
+                  const token = (value) => value === null || value === undefined ? '—' : Number(value).toLocaleString();
+                  return <tr key={event.id} className="text-slate-600">
+                    <td className="px-3 py-2"><div className="font-medium text-slate-800">{event.provider}</div><div className="text-[10px] text-slate-400">{event.modelId}</div><div className="text-[10px] text-slate-400">Attempt {event.attemptNumber} · route {event.routeIndex + 1}</div></td>
+                    <td className="px-3 py-2"><span className="capitalize">{event.outcome}</span>{event.errorCode && <div className="text-[10px] text-amber-700">{event.errorCode}</div>}</td>
+                    <td className="px-3 py-2 capitalize">{event.usageStatus}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{token(event.inputTokens)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{token(event.outputTokens)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{token(event.cachedInputTokens)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{token(event.cacheCreationInputTokens)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{token(event.reasoningOutputTokens)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{event.startedAt ? new Date(event.startedAt).toLocaleString() : '—'}</td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : <div className="px-4 py-5 text-xs text-slate-400">{serverUsageLoading ? 'Loading provider-call telemetry…' : 'No server-recorded provider calls are available for this workspace yet.'}</div>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5">
+          <span className="text-[10px] text-slate-400">Token values are null when unreported; they are never converted to zero. Cost is not calculated from this event feed yet.</span>
+          {serverUsage.nextCursor && <button type="button" onClick={() => loadServerUsage(serverUsage.nextCursor, true)} disabled={serverUsageLoading} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">Load older events</button>}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 tabular-nums">
         <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
@@ -7175,7 +7258,7 @@ Return ONLY valid JSON matching this schema:
                 />
               )}
 
-              {activeTab === 'usage' && <UsageCostWorkspace runs={projectRuns} />}
+              {activeTab === 'usage' && <UsageCostWorkspace runs={projectRuns} workspaceId={workspaceId} />}
 
               {activeTab === 'billing' && (
                 <BillingAndPlansWorkspace
