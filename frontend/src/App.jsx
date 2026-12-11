@@ -4,6 +4,7 @@ import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
 import { calculateEstimatedCost, sumEstimatedCosts } from './lib/cost-estimates.js';
 import { buildProviderTelemetry, selectProviderRoute } from './lib/provider-routing.js';
+import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
 import {
   Command,
   Folder,
@@ -53,7 +54,10 @@ import {
   Square,
   Scale,
   CreditCard,
-  Users
+  Users,
+  Mic,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 
 // ============================================================================
@@ -1217,6 +1221,10 @@ function OrchestratorWorkspace({
   const [attachments, setAttachments] = useState([]);
   const [routingPopoverOpen, setRoutingPopoverOpen] = useState(false);
   const [expandedTimelineIds, setExpandedTimelineIds] = useState({});
+  const [dictating, setDictating] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('');
+  const [speakingRunId, setSpeakingRunId] = useState(null);
+  const recognitionRef = useRef(null);
   const fileInputRef = useRef(null);
   const bottomRef = useRef(null);
 
@@ -1230,6 +1238,44 @@ function OrchestratorWorkspace({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [orderedRuns.length, isBusy]);
+
+  useEffect(() => () => {
+    try { recognitionRef.current?.stop(); } catch {}
+    stopSpeaking();
+  }, []);
+
+  const toggleDictation = () => {
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+      recognitionRef.current = null;
+      setDictating(false);
+      setVoiceStatus('');
+      return;
+    }
+    const recognition = createDictationSession({
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onTranscript: ({ finalText }) => {
+        if (finalText) setPrompt((current) => `${current}${current && !/\\s$/.test(current) ? ' ' : ''}${finalText}`);
+      },
+      onError: (error) => setVoiceStatus(error === 'not-allowed' ? 'Microphone permission was denied.' : `Voice input unavailable (${error}).`),
+      onEnd: () => { recognitionRef.current = null; setDictating(false); }
+    });
+    if (!recognition) { setVoiceStatus('Speech recognition is not supported in this browser.'); return; }
+    recognitionRef.current = recognition;
+    setDictating(true);
+    setVoiceStatus('Listening… speak your objective.');
+    try { recognition.start(); } catch { recognitionRef.current = null; setDictating(false); setVoiceStatus('Could not start microphone input.'); }
+  };
+
+  const toggleSpeechOutput = (run) => {
+    if (speakingRunId === run.id) { stopSpeaking(); setSpeakingRunId(null); return; }
+    const started = speakText(run.finalOutput, {
+      language: typeof navigator !== 'undefined' ? (navigator.language || 'en-IN') : 'en-IN',
+      onEnd: () => setSpeakingRunId(null)
+    });
+    if (started) { setSpeakingRunId(run.id); setVoiceStatus('Speaking deliverable with your browser voice.'); }
+    else setVoiceStatus('Speech output is not supported in this browser.');
+  };
 
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -1324,6 +1370,7 @@ function OrchestratorWorkspace({
               className="w-full resize-none bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none leading-relaxed"
             />
 
+            {voiceStatus && <p className="text-[10px] text-slate-500" role="status">{voiceStatus}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <input
@@ -1333,6 +1380,15 @@ function OrchestratorWorkspace({
                   onChange={handleFileAttach}
                   className="hidden"
                 />
+                <button
+                  type="button"
+                  onClick={toggleDictation}
+                  className={`p-2 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+                  title={dictating ? 'Stop voice input' : 'Dictate objective'}
+                  aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -1523,6 +1579,15 @@ function OrchestratorWorkspace({
                           Synthesized Deliverable · {run.verificationStatus === 'verified' ? 'Independent Review Passed' : run.verificationStatus === 'structural_checks_passed' ? 'Structural Checks Passed' : run.verificationStatus === 'issues_found' ? 'Evidence Issues Found' : run.verificationStatus?.startsWith('model_review_') ? 'Model Review Needs Attention' : run.verificationStatus === 'pending' ? 'Verification Running' : 'Verification Pending'}
                         </span>
                         <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSpeechOutput(run)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-medium transition"
+                            title={speakingRunId === run.id ? 'Stop speaking' : 'Read deliverable aloud'}
+                          >
+                            {speakingRunId === run.id ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                            <span>{speakingRunId === run.id ? 'Stop' : 'Read aloud'}</span>
+                          </button>
                           {linkedBuild && (
                             <button
                               type="button"
@@ -1650,6 +1715,15 @@ function OrchestratorWorkspace({
               <Sliders className="w-3.5 h-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={toggleDictation}
+              className={`p-1.5 rounded-lg transition ${dictating ? 'bg-blue-50 text-blue-700' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              title={dictating ? 'Stop voice input' : 'Dictate follow-up'}
+              aria-label={dictating ? 'Stop voice input' : 'Start voice input'}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
             <textarea
               rows={1}
               value={prompt}
