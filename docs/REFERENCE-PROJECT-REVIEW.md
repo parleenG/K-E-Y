@@ -2,6 +2,24 @@
 
 This document records a source-level review of the three agreed reference repositories. They are independent projects and remain references only. K.E.Y. does not import their applications, copy their full implementations, add them as submodules, or become dependent on their hosted services.
 
+## License and provenance findings (repository-level review)
+
+The current GitHub repository metadata and root license files report:
+
+| Reference repository | Fork/source relationship | Root license reported | Initial interpretation |
+|---|---|---|---|
+| `parleenG/freellmapi` | Fork of `tashfeenahmed/freellmapi` | MIT | Source code may generally be reused commercially subject to MIT notice/permission terms. Review fork-specific changes and all dependencies before copying code. |
+| `parleenG/OmniVoice` | Fork of `k2-fsa/OmniVoice` | Apache-2.0 | Source code may generally be reused commercially subject to Apache-2.0 conditions, including notices, license text, modification notices, and patent provisions. Model weights, datasets, and hosted demo assets are not cleared by the source license alone. |
+| `parleenG/Handy` | Fork of `cjpais/Handy` | MIT | Source code may generally be reused commercially subject to MIT notice/permission terms. Bundled or downloaded speech models and third-party dependencies require their own license review. |
+
+Important qualifications:
+- This is a preliminary repository-level review, not a legal opinion or a complete dependency/model SBOM.
+- A repository's SPDX label and root LICENSE do not automatically license every model checkpoint, dataset, logo, audio sample, font, asset, submodule, generated file, or third-party dependency in that repository.
+- The FreeLLMAPI fork's GitHub description says "Personal experimentation only". That description is not itself a substitute for the MIT LICENSE, but it is a provenance/intent signal. K.E.Y. will not copy fork-specific additions or rely on the hosted FreeLLMAPI service until the fork diff, service terms, and upstream provenance have been reviewed. The current K.E.Y. work uses no FreeLLMAPI source code or hosted service.
+- The reference repositories are currently used for architectural study only. No source files, model weights, datasets, or assets from them have been copied into K.E.Y.
+- Before shipping copied source code, preserve the applicable LICENSE and copyright notices, record modifications, include Apache NOTICE files where applicable, and scan transitive dependencies. For a distributed product, publish an accurate third-party notices page and generate an SBOM from the actual build artifacts.
+- AGPL, GPL, BSL, Elastic License, non-commercial, research-only, and custom model licenses must be evaluated individually. Do not assume every license in those families has the same effect or that one component automatically relicenses the whole application. Escalate unclear cases to qualified counsel before commercial release.
+
 ## 1. FreeLLMAPI — provider integration and routing patterns
 
 Reference: https://github.com/parleenG/freellmapi
