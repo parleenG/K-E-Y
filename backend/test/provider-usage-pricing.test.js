@@ -36,7 +36,7 @@ test('zero usage in an unsupported category does not block an otherwise complete
     cacheCreationInputTokens:0,reasoningOutputTokens:null
   },base);
   assert.equal(result.status,'priced');
-  assert.equal(result.estimatedCost,0.0006);
+  assert.ok(Math.abs(result.estimatedCost-0.0006)<1e-12);
   assert.equal(calculatePricedUsage({
     inputTokens:100,outputTokens:50,cachedInputTokens:1
   },base).status,'unavailable');
