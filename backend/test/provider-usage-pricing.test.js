@@ -88,13 +88,27 @@ test('Gemini rates require a reported zero for unsupported cached-input billing'
 
 test('additive reasoning tokens are priced in addition to candidate output tokens', () => {
   const result = calculatePricedUsage({
-    inputTokens:100,outputTokens:50,reasoningOutputTokens:10
+    inputTokens:100,outputTokens:50,reasoningOutputTokens:70,providerTotalTokens:220
   },{
     ...base,
     reasoning_output_usd_per_million:8,
-    reasoning_output_additive:true
+    reasoning_output_additive:true,
+    provider_total_must_equal_usage:true
   });
   assert.equal(result.status,'priced');
-  assert.ok(Math.abs(result.estimatedCost-0.00068)<1e-12);
+  assert.ok(Math.abs(result.estimatedCost-0.00116)<1e-12);
   assert.equal(result.snapshot.rates.reasoningOutputAdditive,true);
+});
+
+test('Gemini pricing rejects a mismatched provider total token count', () => {
+  const result = calculatePricedUsage({
+    inputTokens:100,outputTokens:50,reasoningOutputTokens:10,providerTotalTokens:160
+  },{
+    ...base,
+    reasoning_output_usd_per_million:8,
+    reasoning_output_additive:true,
+    provider_total_must_equal_usage:true
+  });
+  assert.equal(result.status,'unavailable');
+  assert.equal(result.reason,'INCONSISTENT_USAGE');
 });
