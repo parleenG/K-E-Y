@@ -68,7 +68,7 @@ function evaluateIndependentReview(tasks, dependencies = []) {
       method:'independent_model_review',
       status,
       verdict:parsed.verdict,
-      summary:parsed.summary,
+      summary:truncatedEvidence?'The reviewer returned a result, but dependency evidence was truncated; this review is inconclusive.':parsed.summary,
       checks:parsed.checks,
       independence:independent?'separate_provider_or_model':'same_provider_and_model',
       evidenceTruncated:truncatedEvidence
