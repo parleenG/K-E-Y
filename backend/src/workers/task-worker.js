@@ -60,7 +60,7 @@ export function createTaskWorker({
       if(!selected.rowCount) {
         const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
         if(counts.rows[0].open===0&&counts.rows[0].failed===0&&typeof verifyRun==='function') {
-          const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+          const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
           await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks settled. Final verification is starting.',{taskCount:tasks.rowCount,verified:false}]);
           await db.query("UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
@@ -130,7 +130,7 @@ export function createTaskWorker({
       }
       const counts=await db.query("SELECT COUNT(*) FILTER (WHERE status IN ('pending','ready','running','waiting_approval','verifying'))::int AS open,COUNT(*) FILTER (WHERE status='failed')::int AS failed FROM run_tasks WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId]);
       if(counts.rows[0].open===0&&counts.rows[0].failed===0) {
-        const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+        const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
         if (typeof verifyRun === 'function') {
           await db.query("UPDATE runs SET status='verifying',result=$3,completed_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{tasks:tasks.rows,verified:false,verificationStatus:'pending'}]);
           await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.verification_started',$3,$4)",[candidate.workspaceId,candidate.runId,'All tasks completed. Deterministic verification checks have started.',{taskCount:tasks.rowCount,verified:false}]);
@@ -162,7 +162,7 @@ export function createTaskWorker({
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||run.rows[0].status!=='verifying') return false;
-      const tasks=await db.query('SELECT task_key,title,attempt_count,result FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
+      const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
       const safeVerification=verification&&typeof verification==='object'&&!Array.isArray(verification)?verification:{
         verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',
         semanticVerification:'not_performed',checks:[],findings:[{id:'verifier_unavailable',message:'Verification could not be completed.'}]
