@@ -6722,7 +6722,35 @@ Return ONLY valid JSON matching this schema:
           }
         } catch (buildSaveError) {
           if (targetBuild) {
-            showToast(buildSaveError.message || 'The update ran, but the new version could not be saved. The previous version is unchanged.', 'error');
+            try {
+              const detail = await fetch(`/api/v1/builds/${encodeURIComponent(targetBuild.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+                credentials: 'include'
+              }).then(readProviderApiResponse);
+              const versions = detail.versions || [];
+              const recoveredVersion = versions.find((version) => version.sourceRunId === backendRunId);
+              const current = detail.currentVersion || null;
+              if (current) {
+                setBuilds((previous) => previous.map((build) => build.id === targetBuild.id ? {
+                  ...build,
+                  htmlDoc: current.htmlDoc,
+                  language: current.language,
+                  sourceFiles: current.sourceFiles || [],
+                  currentVersion: detail.build.currentVersion,
+                  sourceRunVerification: current.sourceRunVerification || null,
+                  updatedAt: detail.build.updatedAt,
+                  versions
+                } : build));
+              }
+              if (recoveredVersion) {
+                setSelectedBuildId(targetBuild.id);
+                setBuildUpdateTargetId(null);
+                showToast(`Update saved and recovered · v${detail.build.currentVersion}.`, 'success');
+              } else {
+                showToast(buildSaveError.message || 'The update could not be confirmed. The latest saved version has been reloaded where available.', 'warning');
+              }
+            } catch {
+              showToast('The save response was interrupted, and the server could not confirm its outcome. Reopen My Builds when the connection returns to reconcile the latest version.', 'warning');
+            }
           } else {
             const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, currentVersion: 1 };
             setBuilds((previous) => [localOnlyBuild, ...previous]);
