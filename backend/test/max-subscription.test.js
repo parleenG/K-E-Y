@@ -5,7 +5,7 @@ import express from 'express';
 import { createMaxSubscriptionRouter } from '../src/routes/max-subscription.js';
 import { hasMaxProAccess, maxSubscriptionPayload } from '../src/max/subscription.js';
 
-function fixture(record = null, billingProvider = null) {
+function fixture(record = null, billingProvider = null, priceMinor = null) {
   const userId = randomUUID();
   const secret = 'A'.repeat(64);
   const db = {
@@ -25,7 +25,7 @@ function fixture(record = null, billingProvider = null) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider }));
+  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider, priceMinor }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
   return { app, userId, secret };
 }
@@ -82,7 +82,7 @@ test('MAX checkout fails closed when no billing provider is configured', async (
 
 test('MAX checkout delegates only server-authenticated account and fixed product details', async () => {
   let received;
-  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } });
+  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } }, 199);
   await withServer(fx, async (base) => {
     const response = await fetch(base + '/checkout', {
       method: 'POST',
@@ -93,7 +93,7 @@ test('MAX checkout delegates only server-authenticated account and fixed product
     assert.equal((await response.json()).checkoutUrl, 'https://billing.example/checkout/session');
     assert.equal(received.userId, fx.userId);
     assert.equal(received.planCode, 'pro');
-    assert.equal(received.amountMinor, Number(process.env.KEY_MAX_PRO_PRICE_MINOR || 199));
+    assert.equal(received.amountMinor, 199);
     assert.equal(received.interval, 'month');
   });
 });
