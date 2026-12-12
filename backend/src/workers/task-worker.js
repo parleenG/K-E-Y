@@ -21,12 +21,16 @@ export function createTaskWorker({
   concurrency=2,
   leaseDurationMs=90000,
   heartbeatIntervalMs=30000,
+  candidateLeaseDurationMs=120000,
+  candidateHeartbeatIntervalMs=30000,
   logger={error(){}}
 }={}) {
   if(typeof executeTask!=='function') throw new TypeError('executeTask adapter is required.');
   if(typeof findCandidates!=='function') throw new TypeError('findCandidates service query is required.');
   const leaseMs=Math.max(10,Math.min(900000,Number(leaseDurationMs)||90000));
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
+  const candidateLeaseMs=Math.max(1000,Math.min(900000,Number(candidateLeaseDurationMs)||120000));
+  const candidateHeartbeatMs=Math.max(5,Math.min(candidateLeaseMs-1,Number(candidateHeartbeatIntervalMs)||30000));
   let stopped=false;
 
   async function claim(candidate) {
@@ -98,6 +102,16 @@ export function createTaskWorker({
       const result=await db.query(
         "UPDATE run_tasks SET lease_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='running' AND lease_token=$3 RETURNING id",
         [candidate.workspaceId,task.id,task.leaseToken,leaseMs]
+      );
+      return result.rowCount===1;
+    });
+  }
+
+  async function renewCandidateLease(candidate) {
+    return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const result=await db.query(
+        "UPDATE run_queue SET lease_until=now()+($4::int * interval '1 millisecond') WHERE workspace_id=$1 AND run_id=$2 AND leased_by=$3 AND lease_until>now() RETURNING run_id",
+        [candidate.workspaceId,candidate.runId,workerId,candidateLeaseMs]
       );
       return result.rowCount===1;
     });
@@ -202,14 +216,33 @@ export function createTaskWorker({
     });
     if(currentRun==='verifying') {
       if(typeof verifyRun!=='function') { await releaseCandidate(candidate); return false; }
-      let verification;
+      let verification,heartbeatInFlight=null;
+      const heartbeat=async()=>{
+        if(heartbeatInFlight) return heartbeatInFlight;
+        heartbeatInFlight=(async()=>{
+          try {
+            const owned=await renewCandidateLease(candidate);
+            if(!owned) logger.error('KEY verification queue lease lost',{runId:candidate.runId});
+          } catch(error) {
+            logger.error('KEY verification queue lease renewal failed',{runId:candidate.runId,code:failure(error).code});
+          }
+        })().finally(()=>{heartbeatInFlight=null;});
+        return heartbeatInFlight;
+      };
+      const timer=setInterval(()=>{void heartbeat();},candidateHeartbeatMs);
+      timer.unref?.();
       try {
         verification=await verifyRun({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId});
       } catch(error) {
         logger.error('KEY run verification failed',{runId:candidate.runId,code:failure(error).code});
         verification={verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',semanticVerification:'not_performed',checks:[],findings:[{id:'verifier_unavailable',message:'Verification could not be completed.'}]};
+      } finally {
+        clearInterval(timer);
+        if(heartbeatInFlight) await heartbeatInFlight;
       }
-      return finalizeVerification(candidate,verification);
+      const finalized=await finalizeVerification(candidate,verification);
+      if(!finalized) await releaseCandidate(candidate);
+      return finalized;
     }
     const task=await claim(candidate);
     await releaseCandidate(candidate);
