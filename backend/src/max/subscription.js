@@ -2,7 +2,8 @@ export const MAX_PRO_FEATURES = Object.freeze([
   'workspace_analysis',
   'workspace_indexing',
   'watchtower',
-  'token_reports'
+  'token_reports',
+  'background_monitoring'
 ]);
 
 export function hasMaxProAccess(record, now = new Date()) {

@@ -44,4 +44,4 @@ Do not activate billing or apply this migration to the live database without a s
 
 ## Current MAX Pro feature boundary
 
-The entitlement currently gates workspace analysis, metadata indexing, Watchtower and token usage reports. Background monitoring and proactive notifications remain separate implementation milestones; they are not represented as live features merely because they are part of the planned MAX Pro product.
+The entitlement gates workspace analysis, metadata indexing, Watchtower, token usage reports and opt-in six-hour background monitoring. The worker stores evidence-backed summaries for display inside MAX. Push notifications and proactive delivery outside the MAX interface are not implemented.

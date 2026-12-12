@@ -7,6 +7,7 @@ import { createProviderTaskExecutor } from './provider-task-executor.js';
 import { createProviderUsageLedger } from './provider-usage-ledger.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { createRunVerifier } from './verification.js';
+import { createMaxMonitoringWorker } from './max-monitoring-worker.js';
 
 const {Pool}=pg;
 const connectionString=process.env.KEY_WORKER_DATABASE_URL;
@@ -29,6 +30,11 @@ const workerPool={
 const databaseContext=createDatabaseContext(workerPool);
 const credentialBroker=getEnvironmentCredentialBroker();
 const usageLedger=createProviderUsageLedger({databaseContext});
+const maxMonitoringWorker=createMaxMonitoringWorker({
+  workerPool,databaseContext,
+  pollIntervalMs:Number(process.env.KEY_MAX_MONITOR_POLL_MS||30000),
+  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
+});
 
 async function findCandidates({limit=10,workerId}) {
   const client=await workerPool.connect();
@@ -101,15 +107,18 @@ async function shutdown(signal) {
   if(stopping) return;
   stopping=true;
   process.stdout.write('KEY worker stopping after current task ('+signal+').\n');
+  maxMonitoringWorker.stop();
   worker.stop();
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
   await credentialBroker.health();
-  process.stdout.write('KEY task worker started.\n');
+  process.stdout.write('KEY task worker and MAX monitoring worker started.\n');
+  void maxMonitoringWorker.start();
   await worker.start();
 } finally {
+  await maxMonitoringWorker.stop().catch(()=>{});
   await closeEnvironmentCredentialBroker().catch(()=>{});
   await rawPool.end();
   process.stdout.write('KEY task worker stopped.\n');
