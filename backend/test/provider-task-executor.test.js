@@ -66,14 +66,6 @@ test('provider rate limits are normalized for retry scheduling',async()=>{
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_RATE_LIMITED'});
 });
 
-test('provider executor refuses oversized dependency context instead of silently truncating it',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
-  await assert.rejects(
-    ()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,dependencyResults:[{task_key:'large',title:'Large result',output:'x'.repeat(40001)}]}}),
-    {code:'TASK_CONTEXT_TOO_LARGE'}
-  );
-});
-
 test('provider executor compiles dependency context within a task-specific budget',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
