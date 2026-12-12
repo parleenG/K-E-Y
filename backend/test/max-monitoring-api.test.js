@@ -76,6 +76,11 @@ test('MAX Pro can independently control in-app alert visibility and acknowledge 
   const fx = fixture();
   await withServer(fx, async (base) => {
     const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    const read = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
+    assert.equal(read.status, 403);
+    assert.equal((await read.json()).error.code, 'MAX_PRO_REQUIRED');
+    assert.equal(fx.getSaved(), null);
+
     const preference = await fetch(base + '/preferences', { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, notificationsEnabled: false }) });
     assert.equal(preference.status, 200);
     assert.equal((await preference.json()).monitoring.notificationsEnabled, false);
