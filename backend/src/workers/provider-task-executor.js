@@ -46,7 +46,14 @@ export function createProviderTaskExecutor({
   timeoutMs=60000,
   usageLedger=null
 }={}) {
-  return async function executeProviderTask({userId,workspaceId,runId,task}) {
+  return async function executeProviderTask({userId,workspaceId,runId,task,signal}) {
+    const cancellationError=()=>{
+      const error=new Error('Task execution was cancelled.');
+      error.code='TASK_CANCELLED';
+      error.name='AbortError';
+      return error;
+    };
+    if(signal?.aborted) throw cancellationError();
     if(!task?.providerConnectionId) {
       const error=new Error('Task has no assigned provider connection.');
       error.code='PROVIDER_NOT_ASSIGNED';throw error;
@@ -122,6 +129,7 @@ export function createProviderTaskExecutor({
     const startedAt=Date.now();
     let lastError=null;
     for (let routeIndex=0; routeIndex<candidateRoutes.length; routeIndex++) {
+      if(signal?.aborted) throw cancellationError();
       const route=candidateRoutes[routeIndex];
       let credential;
       try { credential=await credentialsFor(route); }
@@ -163,7 +171,9 @@ export function createProviderTaskExecutor({
       let eventFinalized=false;
       let responseStatus=null;
       try {
-        const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+        if(signal?.aborted) throw cancellationError();
+        const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]):AbortSignal.timeout(timeoutMs);
+        const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:requestSignal});
         responseStatus=response.status;
         let data=null;
         try { data=await readJson(response); } catch {}
@@ -202,7 +212,7 @@ export function createProviderTaskExecutor({
             await usageLedger.finishAttempt({
               userId,workspaceId,eventId:usageEventId,outcome:unknownOutcome?'unknown':'failed',
               usage:null,httpStatus:responseStatus,latencyMs:Date.now()-attemptStartedAt,
-              errorCode:timedOut?'PROVIDER_TIMEOUT':error?.code||'PROVIDER_UPSTREAM_ERROR'
+              errorCode:signal?.aborted?'TASK_CANCELLED':timedOut?'PROVIDER_TIMEOUT':error?.code||'PROVIDER_UPSTREAM_ERROR'
             });
             eventFinalized=true;
           } catch {
@@ -210,6 +220,7 @@ export function createProviderTaskExecutor({
             ledgerError.code='USAGE_LEDGER_WRITE_FAILED';throw ledgerError;
           }
         }
+        if(signal?.aborted) throw cancellationError();
         if(error?.code==='PROVIDER_RATE_LIMITED'||error?.code==='PROVIDER_UPSTREAM_ERROR'||error?.code==='PROVIDER_TIMEOUT') {
           lastError=error;
           continue;
