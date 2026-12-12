@@ -155,3 +155,22 @@ test('MAX Free cannot change Pro-only alert preferences or acknowledge monitorin
     assert.equal(fx.getSaved(), null);
   });
 });
+
+test('MAX does not raise an in-app alert for an empty monitoring report', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    fx.getSaved().last_findings = { findings: [] };
+    fx.getSaved().last_findings_hash = 'c'.repeat(64);
+    const clean = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
+    const cleanState = (await clean.json()).monitoring;
+    assert.equal(cleanState.hasUnacknowledgedReport, true, 'the exact clean report remains available for review');
+    assert.equal(cleanState.showInAppAlert, false, 'a clean report must not raise an alert dot');
+
+    fx.getSaved().last_findings = { findings: [{ id: 'failed-build', severity: 'warning' }] };
+    fx.getSaved().last_findings_hash = 'd'.repeat(64);
+    const findings = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
+    assert.equal((await findings.json()).monitoring.showInAppAlert, true, 'recorded findings raise an in-app alert when notifications are enabled');
+  });
+});
