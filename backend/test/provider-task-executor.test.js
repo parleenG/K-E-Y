@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
+import { createProviderTaskExecutor, readLimitedResponse } from '../src/workers/provider-task-executor.js';
 
 const rows = {
   'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
@@ -154,8 +154,6 @@ test('provider executor does not fail over on a non-retryable model rejection',a
   assert.equal(calls,1);
 });
 
-
-import { readLimitedResponse } from '../src/workers/provider-task-executor.js';
 
 test('provider response reader accepts a body exactly at the byte limit',async()=>{
   const response=new Response(new Uint8Array([1,2,3,4]));
