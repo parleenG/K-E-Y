@@ -47,3 +47,9 @@ test('MAX includes persistent in-app alert preferences and exact-report acknowle
   assert.match(source, /Mark report as reviewed/);
   assert.match(source, /Muting alerts does not stop scheduled monitoring/);
 });
+
+test('MAX shows a visible companion indicator for an unacknowledged, unmuted monitoring report', () => {
+  assert.match(source, /key-companion-alert-dot/);
+  assert.match(source, /New MAX monitoring report needs review/);
+  assert.match(source, /monitoringState\.showInAppAlert/);
+});
