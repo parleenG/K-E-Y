@@ -11,7 +11,7 @@ MAX is K.E.Y.'s built-in companion assistant. It is not another Orchestrator age
 
 ## Independent MAX subscription
 
-MAX Pro is an optional account-level add-on, separate from the K.E.Y. workspace plan and provider integration limits. A user may have K.E.Y. Free with MAX Pro, or a paid K.E.Y. plan with MAX Free. MAX uses the same account and authentication, but a separate `max_subscriptions` entitlement. Upgrade and subscription status are managed inside MAX. The proposed launch price is configurable ($1.99/month default); no payment provider or live billing is activated until its adapter and verified webhook lifecycle are implemented. See `docs/MAX-SUBSCRIPTIONS.md`.
+MAX Pro is an optional account-level add-on, separate from the K.E.Y. workspace plan and provider integration limits. A user may have K.E.Y. Free with MAX Pro, or a paid K.E.Y. plan with MAX Free. MAX uses the same account and authentication, but a separate `max_subscriptions` entitlement. Upgrade and subscription status are managed inside MAX. The launch price is not yet approved or configured; no price is displayed and checkout remains disabled until approval, provider integration and a verified webhook lifecycle are complete. See `docs/MAX-SUBSCRIPTIONS.md`.
 
 ## MAX Pro investigation experience
 
