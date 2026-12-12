@@ -18,12 +18,21 @@ test('MAX monitoring reports only evidence-backed workflow, task and provider si
       ],
       builds: [{ id: 'build-failed', status: 'failed' }]
     },
+    indexMetadata: {
+      lastIndexedAt: '2026-12-12T11:59:00.000Z',
+      sourceWatermarks: { runs: '2026-12-10T12:00:00.000Z' },
+      counts: { runs: 500, tasks: 4 },
+      completeWithinWindow: false
+    },
     providerUsage: [
       { id: 'usage-failed', outcome: 'failed', http_status: 500 },
       { id: 'usage-rate-limit', outcome: 'failed', http_status: 429, error_code: 'PROVIDER_RATE_LIMITED' },
       { id: 'usage-ok', outcome: 'succeeded', http_status: 200 }
     ]
   });
+  assert.equal(report.index.lastIndexedAt, '2026-12-12T11:59:00.000Z');
+  assert.deepEqual(report.index.atLimitSources, ['runs']);
+  assert.equal(report.index.completeWithinWindow, false);
   assert.equal(report.summary.failedWorkflows, 1);
   assert.equal(report.summary.staleTasks, 1);
   assert.equal(report.summary.failedBuilds, 1);
