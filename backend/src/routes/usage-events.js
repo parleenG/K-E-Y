@@ -6,9 +6,10 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 function apiError(status,code,message){const error=new Error(message);error.status=status;error.code=code;return error;}
 function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}
 function validateWorkspace(value){if(typeof value!=='string'||!UUID.test(value))throw apiError(400,'INVALID_WORKSPACE','A valid workspaceId is required.');}
-function validCursor(value){if(typeof value!=='string'||value.length>160) return null;const split=value.lastIndexOf('|');if(split<1)return null;const timestamp=value.slice(0,split),id=value.slice(split+1);if(!Number.isFinite(Date.parse(timestamp))||!UUID.test(id))return null;return{timestamp,id};}
+function validCursor(value){if(typeof value!=='string'||value.length>160)return null;const split=value.lastIndexOf('|');if(split<1)return null;const timestamp=value.slice(0,split),id=value.slice(split+1);if(!Number.isFinite(Date.parse(timestamp))||!UUID.test(id))return null;return{timestamp,id};}
+function dateFilter(value,name){if(value===undefined)return null;if(typeof value!=='string'||!value.trim()||!Number.isFinite(Date.parse(value)))throw apiError(400,'INVALID_DATE_FILTER',name+' must be a valid ISO date.');return new Date(value).toISOString();}
 
-export function createUsageEventsRouter({production=false,databaseContext={withWorkspaceTransaction}}={}){
+export function createUsageEventsRouter({production=false,databaseContext={withWorkspaceTransaction}}){
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
   router.get('/',authenticate,asyncRoute(async(req,res)=>{
@@ -18,6 +19,9 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
     if(!Number.isInteger(limitRaw)||limitRaw<1||limitRaw>100)throw apiError(400,'INVALID_LIMIT','Limit must be an integer between 1 and 100.');
     const runId=req.query.runId;
     if(runId!==undefined&&!UUID.test(runId))throw apiError(400,'INVALID_RUN','Run ID is invalid.');
+    const from=dateFilter(req.query.from,'from');
+    const to=dateFilter(req.query.to,'to');
+    if(from&&to&&Date.parse(from)>=Date.parse(to))throw apiError(400,'INVALID_DATE_RANGE','from must be earlier than to.');
     const cursor=req.query.before===undefined?null:validCursor(req.query.before);
     if(req.query.before!==undefined&&!cursor)throw apiError(400,'INVALID_CURSOR','The usage-event cursor is invalid.');
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
@@ -30,8 +34,11 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
           COUNT(*) FILTER (WHERE pricing_status='priced')::int AS priced_events,
           COUNT(*) FILTER (WHERE pricing_status IS DISTINCT FROM 'priced')::int AS unpriced_events,
           SUM(estimated_cost) FILTER (WHERE pricing_status='priced') AS known_estimated_cost_usd
-         FROM provider_usage_events WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2)`,
-        [workspaceId,runId||null]
+         FROM provider_usage_events
+         WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2)
+           AND ($3::timestamptz IS NULL OR started_at >= $3)
+           AND ($4::timestamptz IS NULL OR started_at < $4)`,
+        [workspaceId,runId||null,from,to]
       );
       const events=await db.query(
         `SELECT id,run_id,task_id,attempt_number,route_index,provider_connection_id,
@@ -42,9 +49,11 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
           response_received_at,completed_at
          FROM provider_usage_events
          WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2)
-           AND ($3::timestamptz IS NULL OR (started_at,id)<($3::timestamptz,$4::uuid))
-         ORDER BY started_at DESC,id DESC LIMIT $5`,
-        [workspaceId,runId||null,cursor?.timestamp||null,cursor?.id||null,limitRaw+1]
+           AND ($3::timestamptz IS NULL OR started_at >= $3)
+           AND ($4::timestamptz IS NULL OR started_at < $4)
+           AND ($5::timestamptz IS NULL OR (started_at,id)<($5::timestamptz,$6::uuid))
+         ORDER BY started_at DESC,id DESC LIMIT $7`,
+        [workspaceId,runId||null,from,to,cursor?.timestamp||null,cursor?.id||null,limitRaw+1]
       );
       return{summary:summary.rows[0],events:events.rows};
     });
@@ -80,6 +89,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         httpStatus:row.http_status,latencyMs:row.latency_ms,errorCode:row.error_code,
         startedAt:row.started_at,responseReceivedAt:row.response_received_at,completedAt:row.completed_at
       })),
+      filters:{from,to},
       page:{limit:limitRaw,hasMore,nextCursor}
     });
   }));
