@@ -337,8 +337,11 @@ export async function runWatchtowerReview({ fetchImpl = fetch, onStage = () => {
       lastTaskAt, assignedTasksInIndex: activity?.taskCount || 0,
       activitySignal: recent ? 'recent' : 'no_recent_activity' };
   });
-  const failedWorkflows = (snapshot.runs || []).filter((run) => ['failed', 'error'].includes(String(run.status || '').toLowerCase()))
-    .map((run) => ({ id: run.id, status: run.status, updatedAt: run.updatedAt || run.completedAt || run.createdAt || null }));
+  const failedWorkflows = (snapshot.runs || []).filter((run) => {
+    const timestamp = run.updatedAt || run.completedAt || run.createdAt;
+    return ['failed', 'error'].includes(String(run.status || '').toLowerCase()) &&
+      timestamp && Number.isFinite(Date.parse(timestamp)) && Date.parse(timestamp) >= cutoff;
+  }).map((run) => ({ id: run.id, status: run.status, updatedAt: run.updatedAt || run.completedAt || run.createdAt || null }));
   const findings = [];
   for (const provider of providers.filter((item) => item.observedRateLimits > 0)) {
     findings.push({ severity: 'warning', type: 'provider_rate_limit',

@@ -42,12 +42,13 @@ test('MAX Watchtower reports only observed rate limits, failed runs and bounded 
 test('MAX Watchtower does not invent rate limits or warnings when telemetry is absent',async()=>{
   const fetchImpl=async(path)=>{
     if(path==='/api/v1/auth/me') return {ok:true,status:200,async json(){return{workspaces:[{id:workspaceId}]};}};
-    if(path==='/api/v1/max/index/scan') return {ok:true,status:200,async json(){return{index:{snapshot:{providers:[],agents:[],tasks:[],runs:[]}}};}};
+    if(path==='/api/v1/max/index/scan') return {ok:true,status:200,async json(){return{index:{snapshot:{providers:[],agents:[],tasks:[],runs:[{id:'old-failure',status:'failed',updatedAt:'2026-10-01T00:00:00.000Z'}]}}};}};
     return {ok:true,status:200,async json(){return{events:[],summary:{totalEvents:0}};}};
   };
   const report=await runWatchtowerReview({fetchImpl,now:new Date('2026-12-12T12:00:00Z')});
   assert.equal(report.findings.filter((item)=>item.severity==='warning').length,0);
   assert.equal(report.providers.length,0);
+  assert.equal(report.failedWorkflows.length,0);
   assert.equal(report.quota.status,'unavailable');
 });
 
