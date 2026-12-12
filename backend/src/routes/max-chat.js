@@ -19,7 +19,7 @@ function createWorkspaceContext(snapshot, workspace, lastIndexedAt) {
   const projects = (snapshot.projects || []).slice(0, 20).map(({ id, name, updatedAt }) => ({ id, name, updatedAt }));
   const agents = (snapshot.agents || []).slice(0, 30).map(({ name, role, status, modelId, updatedAt }) => ({ name, role, status, modelId, updatedAt }));
   const runs = (snapshot.runs || []).slice(0, 30).map(({ id, projectId, status, createdAt, updatedAt, completedAt }) => ({ id, projectId, status, createdAt, updatedAt, completedAt }));
-  const tasks = (snapshot.tasks || []).slice(0, 40).map(({ taskKey, status, attemptCount, updatedAt, runId }) => ({ taskKey, status, attemptCount, updatedAt, runId }));
+  const tasks = (snapshot.tasks || []).slice(0, 40).map(({ status, attemptCount, updatedAt, runId }) => ({ status, attemptCount, updatedAt, runId }));
   const builds = (snapshot.builds || []).slice(0, 20).map(({ id, projectId, status, currentVersion, updatedAt }) => ({ id, projectId, status, currentVersion, updatedAt }));
   const providers = (snapshot.providers || []).slice(0, 15).map(({ provider, status, updatedAt }) => ({ provider, status, updatedAt }));
   return {
