@@ -4979,6 +4979,14 @@ function KEYOSApp() {
     }
   });
 
+  useEffect(() => {
+    try {
+      if (workspaceId) localStorage.setItem('key_workspace_id', workspaceId);
+    } catch {
+      // Workspace state remains available in React when storage is unavailable.
+    }
+  }, [workspaceId]);
+
   const [projects, setProjects] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('key_projects_v1') || 'null');
