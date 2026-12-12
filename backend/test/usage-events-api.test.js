@@ -19,7 +19,7 @@ function fixture(){
     if(sql.includes('SELECT u.id,u.email,u.display_name'))return{rowCount:1,rows:[{id:userId,email:'user@key.test',display_name:'KEY User',email_verified_at:null,age_attested_at:new Date(),created_at:new Date()}]};
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
     if(sql.startsWith('UPDATE sessions'))return{rowCount:1,rows:[]};
-    if(sql.includes('GROUP BY run_id'))return{rowCount:1,rows:[{run_id:events[0].run_id,provider_calls:3,task_count:2,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1,input_tokens:'12',output_tokens:'4',cached_input_tokens:null,last_activity:events[0].started_at,model_routes:['openai/gpt-test']}]};
+    if(sql.includes('GROUP BY run_id'))return{rowCount:1,rows:[{run_id:events[0].run_id,provider_calls:3,provider_task_count:2,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1,input_tokens:'12',output_tokens:'4',cached_input_tokens:null,last_activity:events[0].started_at,model_routes:['openai/gpt-test']}]};
     if(sql.includes('COUNT(*) FILTER'))return{rowCount:1,rows:[{total_events:3,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1,priced_events:1,unpriced_events:2,known_estimated_cost_usd:'0.000012'}]};
     if(sql.includes('FROM provider_usage_events')&&sql.includes('ORDER BY started_at DESC'))return{rowCount:events.length,rows:events.slice(0,values[6])};
     throw new Error('Unexpected SQL in usage events test: '+sql);
@@ -51,7 +51,7 @@ test('usage events API returns scoped, allowlisted telemetry and explicit covera
     assert.equal(body.events.length,3);
     assert.equal(body.runSummaries.length,1);
     assert.equal(body.runSummaries[0].providerCalls,3);
-    assert.equal(body.runSummaries[0].taskCount,2);
+    assert.equal(body.runSummaries[0].providerTaskCount,2);
     assert.equal(body.runSummaries[0].inputTokens,12);
     assert.equal(body.runSummaries[0].outputTokens,4);
     assert.equal(body.runSummaries[0].missingEvents,1);
