@@ -54,8 +54,8 @@ test('MAX monitoring worker run metadata grants retain forced member-scoped RLS'
       assert.match(policy.qual, /key\.user_id/);
       assert.match(policy.qual, /key\.workspace_id/);
       assert.match(policy.qual, /active/);
-      assert.match(policy.with_check, /key\\.user_id/);
-      assert.match(policy.with_check, /key\\.workspace_id/);
+      assert.match(policy.with_check, /key\.user_id/);
+      assert.match(policy.with_check, /key\.workspace_id/);
       assert.match(policy.with_check, /active/);
     }
   } finally {
