@@ -227,3 +227,55 @@ export function tokenUsageReportToCsv(report) {
   rows.push(['total', '', '', report.totals.events, report.totals.inputTokens, report.totals.outputTokens, report.totals.totalTokens, report.totals.failedEvents, report.totals.retriedEvents]);
   return rows.map((row) => row.map((value) => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\\r\\n');
 }
+
+export async function runWorkspaceIndexScan({ fetchImpl = fetch, onStage = () => {} } = {}) {
+  onStage('Checking workspace access');
+  const identity = await readJson(fetchImpl, '/api/v1/auth/me');
+  const workspace = identity.workspaces?.[0];
+  if (!workspace?.id || !UUID.test(workspace.id)) {
+    throw new Error('No signed-in workspace is available for indexing.');
+  }
+  onStage('Crawling workspace metadata');
+  const response = await fetchImpl('/api/v1/max/index/scan', {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId: workspace.id })
+  });
+  let body = {};
+  try { body = await response.json(); } catch { /* handled below */ }
+  if (!response.ok || !body.index) {
+    const error = new Error(response.status === 401
+      ? 'Sign in to K.E.Y. before indexing your workspace.'
+      : body?.error?.message || 'The workspace index could not be updated.');
+    error.code = body?.error?.code || 'MAX_INDEX_UNAVAILABLE';
+    throw error;
+  }
+  onStage('Comparing changes');
+  return body.index;
+}
+
+export function searchWorkspaceIndex(index, query) {
+  const term = String(query || '').trim().toLowerCase();
+  if (!index?.snapshot || !term) return [];
+  const labels = {
+    projects: (item) => item.name || 'Project',
+    agents: (item) => item.name || item.role || 'Agent',
+    runs: (item) => item.status || 'Workflow',
+    tasks: (item) => item.taskKey || item.status || 'Task',
+    builds: (item) => item.status || 'Build',
+    chatSessions: () => 'Chat session',
+    events: (item) => item.eventType || 'Activity',
+    providers: (item) => item.provider || 'Provider'
+  };
+  const results = [];
+  for (const source of ['projects','agents','runs','tasks','builds','chatSessions','events','providers']) {
+    for (const item of index.snapshot[source] || []) {
+      const haystack = JSON.stringify(item).toLowerCase();
+      if (haystack.includes(term)) results.push({ type: source, id: String(item.id), label: labels[source](item), status: item.status || '', updatedAt: item.updatedAt || item.createdAt || item.completedAt || null });
+      if (results.length >= 40) return results;
+    }
+  }
+  return results;
+}
