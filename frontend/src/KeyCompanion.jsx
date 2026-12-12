@@ -66,6 +66,7 @@ export default function KeyCompanion() {
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+  const [workspaceContextEnabled, setWorkspaceContextEnabled] = useState(() => { try { return localStorage.getItem('key_max_workspace_context') === 'enabled'; } catch { return false; } });
   const [assistantState, setAssistantState] = useState({ status: 'idle' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
@@ -192,6 +193,15 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const isMaxPro = maxSubscription.subscription?.hasProAccess === true;
+  const toggleWorkspaceContext = useCallback(() => {
+    const next = !workspaceContextEnabled;
+    setWorkspaceContextEnabled(next);
+    try { localStorage.setItem('key_max_workspace_context', next ? 'enabled' : 'disabled'); } catch { /* preference remains in component state */ }
+    showBubble(next
+      ? 'Workspace context is enabled for MAX Pro conversations. Only the selected workspace metadata index is shared with managed MAX inference.'
+      : 'Workspace context is disabled. MAX conversations will not include workspace metadata.');
+  }, [showBubble, workspaceContextEnabled]);
+
   const maxPriceLabel = new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product?.currency || 'USD' }).format((maxSubscription.product?.priceMinor ?? 199) / 100);
 
   const openMaxUpgrade = useCallback((feature) => {
@@ -406,7 +416,7 @@ export default function KeyCompanion() {
     setAssistantState({ status: 'running' });
     try {
       const history = [...messages.slice(-10).map((message) => ({ role: message.role, content: message.text })), { role: 'user', content: query }];
-      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro, workspaceId: localStorage.getItem('key_workspace_id') || undefined }) });
+      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro && workspaceContextEnabled, workspaceId: localStorage.getItem('key_workspace_id') || undefined }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         const error = new Error(body?.error?.message || 'MAX could not complete this response.');
@@ -686,6 +696,13 @@ export default function KeyCompanion() {
                 {checkoutMessage && <small role="status">{checkoutMessage}</small>}
                 {maxSubscription.error && <small role="status">{maxSubscription.error}</small>}
               </div>
+              {isMaxPro && (
+                <div className="key-companion-context-preference">
+                  <div className="key-companion-setting-label">Workspace context in MAX chats</div>
+                  <p>When enabled, MAX Pro can use the selected workspace's indexed metadata to answer workspace questions. Prompts, chat contents, credentials and generated source are excluded.</p>
+                  <button type="button" aria-pressed={workspaceContextEnabled} onClick={toggleWorkspaceContext}>{workspaceContextEnabled ? 'Workspace context on' : 'Workspace context off'}</button>
+                </div>
+              )}
               {isMaxPro && (
                 <div className="key-companion-monitoring-settings">
                   <div className="key-companion-setting-label">Background monitoring</div>
