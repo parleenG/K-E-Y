@@ -42,7 +42,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
       );
       const runSummaries=await db.query(
         `SELECT run_id,COUNT(*)::int AS provider_calls,
-          COUNT(DISTINCT task_id)::int AS task_count,
+          COUNT(DISTINCT task_id)::int AS provider_task_count,
           COUNT(*) FILTER (WHERE usage_status='reported')::int AS reported_events,
           COUNT(*) FILTER (WHERE usage_status='partial')::int AS partial_events,
           COUNT(*) FILTER (WHERE usage_status='missing')::int AS missing_events,
@@ -93,7 +93,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         pricingCurrency:'USD'
       },
       runSummaries:result.runSummaries.map(row=>({
-        runId:row.run_id,providerCalls:row.provider_calls,taskCount:row.task_count,
+        runId:row.run_id,providerCalls:row.provider_calls,providerTaskCount:row.provider_task_count,
         reportedEvents:row.reported_events,partialEvents:row.partial_events,
         missingEvents:row.missing_events,unresolvedEvents:row.unresolved_events,
         inputTokens:row.input_tokens===null?null:Number(row.input_tokens),
