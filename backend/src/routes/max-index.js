@@ -39,7 +39,7 @@ export function createMaxIndexRouter({production=false,webOrigin='http://localho
     if(!req.auth)return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const result=await db.query('SELECT snapshot,content_hash,indexed_items,source_watermarks,last_indexed_at FROM public.max_workspace_indexes WHERE workspace_id=$1',[workspaceId]);
+      const result=await db.query('SELECT snapshot,content_hash,indexed_items,source_watermarks,last_indexed_at FROM public.max_workspace_indexes WHERE workspace_id=$1 AND indexed_by=$2',[workspaceId,req.auth.userId]);
       return result.rows[0]||null;
     });
     res.setHeader('Cache-Control','no-store');
@@ -51,7 +51,7 @@ export function createMaxIndexRouter({production=false,webOrigin='http://localho
     checkOrigin(req);
     const workspaceId=req.body?.workspaceId;validateWorkspace(workspaceId);
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const previousResult=await db.query('SELECT snapshot FROM public.max_workspace_indexes WHERE workspace_id=$1 FOR UPDATE',[workspaceId]);
+      const previousResult=await db.query('SELECT snapshot FROM public.max_workspace_indexes WHERE workspace_id=$1 AND indexed_by=$2 FOR UPDATE',[workspaceId,req.auth.userId]);
       const previous=previousResult.rows[0]?.snapshot||null;
       const queries=[
         ['projects',`SELECT id,name,created_at,updated_at FROM public.projects WHERE workspace_id=$1 ORDER BY updated_at DESC,id LIMIT $2`],
@@ -93,7 +93,7 @@ export function createMaxIndexRouter({production=false,webOrigin='http://localho
       const saved=await db.query(
         `INSERT INTO public.max_workspace_indexes(workspace_id,indexed_by,snapshot,content_hash,indexed_items,source_watermarks,last_indexed_at,updated_at)
          VALUES($1,$2,$3::jsonb,$4,$5,$6::jsonb,now(),now())
-         ON CONFLICT(workspace_id) DO UPDATE SET indexed_by=EXCLUDED.indexed_by,snapshot=EXCLUDED.snapshot,
+         ON CONFLICT(workspace_id,indexed_by) DO UPDATE SET snapshot=EXCLUDED.snapshot,
            content_hash=EXCLUDED.content_hash,indexed_items=EXCLUDED.indexed_items,
            source_watermarks=EXCLUDED.source_watermarks,last_indexed_at=now(),updated_at=now()
          RETURNING content_hash,indexed_items,source_watermarks,last_indexed_at`,
