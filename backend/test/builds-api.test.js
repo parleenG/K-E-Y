@@ -84,19 +84,20 @@ function fixture() {
   };
 
   let runStatus = 'completed';
+  let membershipRole = 'owner';
   const databaseContext = {
     async withUserTransaction(id, fn) { assert.equal(id, userId); return fn(db); },
     async withWorkspaceTransaction(id, workspace, fn) {
       assert.equal(id, userId);
       assert.equal(workspace, workspaceId);
-      return fn(db, { role: 'owner' });
+      return fn(db, { role: membershipRole });
     }
   };
   const app = express();
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/v1/builds', createBuildRouter({ databaseContext }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
-  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; } };
+  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; }, setMembershipRole(value) { membershipRole = value; } };
 }
 
 async function withServer(fx, callback) {
@@ -204,5 +205,29 @@ test('archiving a build removes it from the active workspace library', async () 
     assert.equal(archived.status, 204);
     const listed = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
     assert.equal((await listed.json()).builds.length, 0);
+  });
+});
+
+test('build API blocks non-creators without workspace admin permissions', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = authHeaders(fx);
+    const created = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId })) });
+    const body = await created.json();
+    fx.builds.get(body.build.id).created_by = randomUUID();
+    fx.setMembershipRole('member');
+
+    const update = await fetch(base + '/' + body.build.id + '/versions', {
+      method: 'POST', headers,
+      body: JSON.stringify({ ...artifact({ workspaceId: fx.workspaceId }), baseVersion: 1, changeRequest: 'Unauthorized change' })
+    });
+    assert.equal(update.status, 403);
+    assert.equal((await update.json()).error.code, 'FORBIDDEN');
+
+    const archive = await fetch(base + '/' + body.build.id, {
+      method: 'DELETE', headers, body: JSON.stringify({ workspaceId: fx.workspaceId })
+    });
+    assert.equal(archive.status, 403);
+    assert.equal((await archive.json()).error.code, 'FORBIDDEN');
   });
 });
