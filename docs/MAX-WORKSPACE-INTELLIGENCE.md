@@ -23,3 +23,15 @@ This is an early preview of the data collection/reporting foundation. It is not 
 
 ## Limits
 The scan is a sequential API-backed snapshot, not an autonomous AI analyst. It does not click through the UI, start workflows, modify settings, connect providers, or inspect secrets. The report is deterministic and only includes allowlisted metadata and aggregates.
+
+
+## BYOK AI analysis preview
+After the deterministic scan, a user may explicitly choose one of their connected providers and a model, then request AI-generated findings and recommendations. MAX discovers model IDs through the authenticated provider model endpoint and submits the analysis through the existing authenticated provider chat endpoint.
+
+The model receives only compact aggregates: provider states, agent role/capability counts, workflow/build status counts, usage coverage and known estimated cost. It does not receive workspace/project names, agent names or prompts, workflow objectives, build titles/source, chat contents, provider credentials, or raw usage events.
+
+The response is parsed and schema-validated before display. Invalid or incomplete model output is rejected rather than represented as verified fact. Findings include evidence text and caveats. The model can still make mistakes; recommendations should be checked against the source workspace.
+
+**Provider billing notice:** The selected provider may charge for the model request under the user's own provider account. The existing provider chat endpoint does not currently write this MAX analysis request into K.E.Y.'s run-based usage ledger, so MAX displays provider-reported token counts where available and does not claim a K.E.Y. cost estimate for the analysis request.
+
+This is a preview and is not yet gated by a MAX Pro entitlement. No billing or checkout is activated.

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv } from './key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, loadConnectedProviderModels, generateWorkspaceAiInsights } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -57,6 +57,11 @@ export default function KeyCompanion() {
   const [docked, setDocked] = useState(false);
   const [listening, setListening] = useState(false);
   const [scanState, setScanState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [analysisProviderId, setAnalysisProviderId] = useState('');
+  const [analysisModels, setAnalysisModels] = useState([]);
+  const [analysisModelId, setAnalysisModelId] = useState('');
+  const [analysisModelStatus, setAnalysisModelStatus] = useState('idle');
+  const [analysisState, setAnalysisState] = useState({ status: 'idle', result: null, error: '' });
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
   const bubbleTimer = useRef(null);
@@ -181,15 +186,67 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
 
+  const loadAnalysisModels = useCallback(async (providerConnectionId, report) => {
+    if (!providerConnectionId || !report?.workspace?.id) return;
+    setAnalysisModelStatus('loading');
+    setAnalysisModels([]);
+    setAnalysisModelId('');
+    try {
+      const models = await loadConnectedProviderModels({
+        workspaceId: report.workspace.id,
+        providerConnectionId
+      });
+      setAnalysisModels(models);
+      setAnalysisModelId(models[0]?.id || '');
+      setAnalysisModelStatus(models.length ? 'ready' : 'empty');
+    } catch (error) {
+      setAnalysisModelStatus('error');
+      setAnalysisState({ status: 'error', result: null, error: error.message || 'Could not load provider models.' });
+    }
+  }, []);
+
+  const generateAnalysis = useCallback(async () => {
+    if (!scanState.report || !analysisProviderId || !analysisModelId || analysisState.status === 'loading') return;
+    setAnalysisState({ status: 'loading', result: null, error: '' });
+    setExpression('thinking');
+    showBubble('I am analyzing the verified workspace evidence with your selected provider.');
+    try {
+      const result = await generateWorkspaceAiInsights({
+        report: scanState.report,
+        providerConnectionId: analysisProviderId,
+        modelId: analysisModelId
+      });
+      setAnalysisState({ status: 'complete', result, error: '' });
+      setExpression('celebrate');
+      showBubble('Your evidence-based workspace insights are ready.');
+      setMessages((items) => [...items, { role: 'assistant', text: 'I have finished analyzing the workspace snapshot. Review the findings and recommendations in the intelligence report.' }]);
+    } catch (error) {
+      setAnalysisState({ status: 'error', result: null, error: error.message || 'AI analysis could not be completed.' });
+      setExpression('caution');
+      showBubble(error.message || 'I could not complete the AI analysis.');
+    }
+  }, [scanState.report, analysisProviderId, analysisModelId, analysisState.status, setExpression, showBubble]);
+
   const startWorkspaceScan = useCallback(async () => {
     if (scanState.status === 'scanning') return;
     setScanState({ status: 'scanning', stage: 'Overview', report: null, error: '' });
+    setAnalysisState({ status: 'idle', result: null, error: '' });
+    setAnalysisModels([]);
+    setAnalysisModelId('');
     showBubble('I am reviewing your workspace using secure, read-only data sources.');
     try {
       const report = await runWorkspaceIntelligenceScan({
         onStage: (stage) => setScanState((current) => ({ ...current, stage }))
       });
       setScanState({ status: 'complete', stage: 'Complete', report, error: '' });
+      const firstConnected = report.providers.find((item) => item.status === 'connected' && item.id);
+      if (firstConnected) {
+        setAnalysisProviderId(firstConnected.id);
+        await loadAnalysisModels(firstConnected.id, report);
+      } else {
+        setAnalysisProviderId('');
+        setAnalysisModelStatus('empty');
+      }
       setExpression('celebrate');
       showBubble('Your workspace report is ready. It contains verified workspace metadata and usage totals.');
       setMessages((items) => [...items, { role: 'assistant', text: 'Workspace scan complete. I found ' + report.summary.providers + ' provider connections, ' + report.summary.agents + ' agents, ' + report.summary.workflows + ' workflows and ' + report.summary.builds + ' builds. Review or export the report below.' }]);
@@ -198,7 +255,7 @@ export default function KeyCompanion() {
       showBubble(error.message || 'I could not complete the workspace scan. Please try again.');
       setExpression('caution');
     }
-  }, [scanState.status, showBubble, setExpression]);
+  }, [scanState.status, showBubble, setExpression, loadAnalysisModels]);
 
   const copyWorkspaceReport = useCallback(async () => {
     if (!scanState.report) return;
@@ -434,6 +491,67 @@ export default function KeyCompanion() {
                 <span>Known estimated cost</span><strong>{scanState.report.usage.knownEstimatedCostUsd === null ? 'Not available' : '$' + scanState.report.usage.knownEstimatedCostUsd.toFixed(6)}</strong>
                 <small>{scanState.report.usage.pricedEvents} priced · {scanState.report.usage.unpricedEvents} unpriced usage events</small>
               </div>
+              <div className="key-companion-ai-controls">
+                <strong>AI workspace analysis</strong>
+                {scanState.report.providers.some((item) => item.status === 'connected' && item.id) ? (
+                  <>
+                    <label>Connected provider
+                      <select value={analysisProviderId} onChange={(event) => {
+                        const id = event.target.value;
+                        setAnalysisProviderId(id);
+                        setAnalysisState({ status: 'idle', result: null, error: '' });
+                        loadAnalysisModels(id, scanState.report);
+                      }}>
+                        {scanState.report.providers.filter((item) => item.status === 'connected' && item.id).map((item) => (
+                          <option key={item.id} value={item.id}>{item.displayName}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Model
+                      <select value={analysisModelId} onChange={(event) => setAnalysisModelId(event.target.value)} disabled={analysisModelStatus !== 'ready'}>
+                        {analysisModels.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                    {analysisModelStatus === 'loading' && <small>Loading available models…</small>}
+                    {analysisModelStatus === 'empty' && <small>No supported models were returned by this connection.</small>}
+                    {analysisModelStatus === 'error' && <small>Could not load models. Select the provider again to retry.</small>}
+                    <button type="button" onClick={generateAnalysis} disabled={!analysisModelId || analysisState.status === 'loading' || analysisModelStatus !== 'ready'}>
+                      {analysisState.status === 'loading' ? 'Analyzing…' : 'Generate AI insights'}
+                    </button>
+                    <small>MAX sends a compact, redacted summary to this provider. Provider API charges may apply. This request is not currently included in K.E.Y.’s usage ledger.</small>
+                  </>
+                ) : (
+                  <small>Connect and validate a provider in K.E.Y. to generate AI insights. The workspace scan itself remains available.</small>
+                )}
+              </div>
+              {analysisState.status === 'loading' && <div className="key-companion-ai-result"><strong>Analyzing workspace evidence…</strong><p>MAX is checking patterns and preparing recommendations.</p></div>}
+              {analysisState.status === 'error' && <div className="key-companion-ai-result key-companion-intelligence-error"><strong>AI analysis unavailable</strong><p>{analysisState.error}</p></div>}
+              {analysisState.status === 'complete' && analysisState.result && (
+                <div className="key-companion-ai-result">
+                  <div className="key-companion-intelligence-heading"><strong>MAX analysis</strong><span>AI generated</span></div>
+                  <p>{analysisState.result.executiveSummary}</p>
+                  {analysisState.result.findings.length > 0 && <>
+                    <strong>Findings</strong>
+                    {analysisState.result.findings.map((item, index) => (
+                      <div className="key-companion-ai-item" key={'finding-' + index}>
+                        <span data-kind={item.type}>{item.type}</span><strong>{item.title}</strong>
+                        <p>{item.detail}</p>{item.evidence && <small>Evidence: {item.evidence}</small>}
+                      </div>
+                    ))}
+                  </>}
+                  {analysisState.result.recommendations.length > 0 && <>
+                    <strong>Recommendations</strong>
+                    {analysisState.result.recommendations.map((item, index) => (
+                      <div className="key-companion-ai-item" key={'recommendation-' + index}>
+                        <span data-priority={item.priority}>{item.priority} priority</span><strong>{item.title}</strong>
+                        <p>{item.action}</p><small>{item.reason}</small>
+                      </div>
+                    ))}
+                  </>}
+                  {analysisState.result.caveats.length > 0 && <div className="key-companion-ai-caveats"><strong>Limitations</strong>{analysisState.result.caveats.map((item, index) => <p key={'caveat-' + index}>{item}</p>)}</div>}
+                  <small>Generated {new Date(analysisState.result.generatedAt).toLocaleString()} · {analysisState.result.usage.inputTokens ?? '—'} input / {analysisState.result.usage.outputTokens ?? '—'} output tokens reported by provider.</small>
+                </div>
+              )}
               <div className="key-companion-intelligence-actions">
                 <button type="button" onClick={copyWorkspaceReport}>Copy JSON</button>
                 <button type="button" onClick={exportWorkspaceReport}>Export CSV</button>

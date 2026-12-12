@@ -94,3 +94,25 @@
 .key-companion-scan-track i{display:block;width:38%;height:100%;border-radius:8px;background:#0284c7;animation:key-companion-scan 1.1s ease-in-out infinite alternate}
 @keyframes key-companion-scan{from{transform:translateX(0)}to{transform:translateX(165%)}}
 @media(prefers-reduced-motion:reduce){.key-companion-scan-track i{animation:none;width:100%}}
+
+
+.key-companion-ai-controls{display:grid;gap:7px;padding:10px;margin-top:9px;border:1px solid #bfdbfe;border-radius:10px;background:#fff}
+.key-companion-ai-controls>strong{font-size:10px;color:#0f172a}
+.key-companion-ai-controls label{display:grid;gap:4px;font-size:9px;font-weight:750;color:#475569}
+.key-companion-ai-controls select{width:100%;min-width:0;padding:7px 8px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a;font-size:10px}
+.key-companion-ai-controls>button{padding:8px 10px;border:0;border-radius:8px;background:#0369a1;color:white;font-size:10px;font-weight:800}
+.key-companion-ai-controls>button:disabled{opacity:.45;cursor:not-allowed}
+.key-companion-ai-controls>small,.key-companion-ai-result>small{font-size:8px;line-height:1.45;color:#64748b}
+.key-companion-ai-result{display:grid;gap:7px;padding:10px;margin-top:8px;border:1px solid #dbeafe;border-radius:10px;background:#f8fafc;color:#0f172a}
+.key-companion-ai-result>p{margin:0;font-size:10px;line-height:1.5;color:#334155}
+.key-companion-ai-result>strong{font-size:10px}
+.key-companion-ai-item{display:grid;gap:3px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;background:white}
+.key-companion-ai-item>span{width:max-content;padding:2px 5px;border-radius:5px;background:#e2e8f0;color:#475569;font-size:8px;font-weight:800;text-transform:uppercase}
+.key-companion-ai-item>span[data-kind="risk"],.key-companion-ai-item>span[data-priority="high"]{background:#ffedd5;color:#9a3412}
+.key-companion-ai-item>span[data-kind="strength"]{background:#dcfce7;color:#166534}
+.key-companion-ai-item>strong{font-size:10px}
+.key-companion-ai-item>p{margin:0;font-size:9px;line-height:1.45;color:#334155}
+.key-companion-ai-item>small{font-size:8px;line-height:1.4;color:#64748b}
+.key-companion-ai-caveats{padding:7px;border-radius:8px;background:#fff7ed;color:#9a3412}
+.key-companion-ai-caveats>strong{font-size:9px}
+.key-companion-ai-caveats p{margin:4px 0 0;font-size:8px;line-height:1.4}
