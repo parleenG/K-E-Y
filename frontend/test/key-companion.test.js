@@ -61,3 +61,10 @@ test('MAX uses deterministic product help when managed inference is not configur
   assert.match(source, /error\.code === 'MAX_INFERENCE_NOT_CONFIGURED'/);
   assert.match(source, /run the available workspace reports/);
 });
+
+
+test('MAX keeps conversation requests within backend message and total-context limits', () => {
+  assert.match(source, /query\.length > 4000/);
+  assert.match(source, /content: String\(message\.text \|\| ''\)\.slice\(-4000\)/);
+  assert.match(source, /query\.length\) > 12000/);
+});
