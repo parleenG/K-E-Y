@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -186,6 +186,26 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(fenced.rows[0].result,null);
     assert.equal(fenced.rows[0].lease_token,replacementToken);
 
+    // An expired worker cannot commit merely because its old token has not yet been replaced.
+    const expiredFenceTaskId=randomUUID();
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[expiredFenceRunId,workspaceId,userId,'Expired lease fencing',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'expired_fence','Expired fence task','ready')",[expiredFenceTaskId,workspaceId,expiredFenceRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,expiredFenceRunId,userId]);
+    const expiredFenceWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async()=>{
+        await admin.query("UPDATE run_tasks SET lease_until=now()-interval '1 second' WHERE workspace_id=$1 AND id=$2",[workspaceId,expiredFenceTaskId]);
+        return {text:'An expired lease must not commit this result.'};
+      }
+    });
+    assert.equal(await expiredFenceWorker.processCandidate({userId,workspaceId,runId:expiredFenceRunId}),true);
+    const expiredFenceState=await admin.query('SELECT status,result,lease_until FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,expiredFenceTaskId]);
+    assert.equal(expiredFenceState.rows[0].status,'running');
+    assert.equal(expiredFenceState.rows[0].result,null);
+    assert.ok(expiredFenceState.rows[0].lease_until<new Date());
+
     const expiredTaskId=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'running',$5)",[expiredRunId,workspaceId,userId,'Expired lease retry bound',{concurrency:1}]);
     await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status,attempt_count,max_attempts,lease_until,lease_token) VALUES ($1,$2,$3,'expired','Expired task','running',2,2,now()-interval '1 second',$4)",[expiredTaskId,workspaceId,expiredRunId,randomUUID()]);
@@ -239,7 +259,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
