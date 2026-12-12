@@ -17,8 +17,8 @@ This document separates product-code readiness from external-service activation.
 ## Review and merge order
 
 1. Review and merge PR #75 first; it adds the missing worker read grants and a dedicated self-membership RLS policy.
-2. PR #73 is independent and can merge after its exact-head CI passes.
-3. PR #77 contains the monitoring freshness changes previously in PR #76, the alert/acknowledgement work, and the price-safety changes previously in PR #82. Merge after PR #75 and exact-head CI.
+2. Merge PR #73 after its exact-head CI passes; it also updates the MAX companion shell.
+3. Merge PR #77 last, after PR #75 and PR #73. It contains the monitoring freshness changes previously in PR #76, the alert/acknowledgement work, and the price-safety changes previously in PR #82.
 4. PRs #76 and #82 are superseded by the corresponding changes now included in PR #77; do not merge them separately.
 
 No PR should be merged while its required CI has not actually executed and passed.
