@@ -96,6 +96,8 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     validateWorkspace(workspaceId);
     if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
     if(sourceRunId!==null&&!UUID.test(sourceRunId)) throw apiError(400,'INVALID_RUN_ID','Source run ID is invalid.');
+    const clientBuildId=req.body?.clientBuildId??null;
+    if(clientBuildId!==null&&(typeof clientBuildId!=='string'||!UUID.test(clientBuildId))) throw apiError(400,'INVALID_CLIENT_BUILD_ID','Client build ID is invalid.');
     const title=cleanText(req.body?.title,160,'title',{required:true});
     const objective=cleanText(req.body?.objective||'',10000,'objective');
     const artifact=normalizeArtifact(req.body);
@@ -111,18 +113,38 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
         if(run.rows[0].project_id!==projectId) throw apiError(409,'SOURCE_RUN_PROJECT_MISMATCH','The source run must belong to the same project as this build.');
         sourceRunResult=run.rows[0].result;
       }
-      const id=randomUUID();
+      const id=clientBuildId||randomUUID();
       const inserted=await db.query(
-        'INSERT INTO build_artifacts (id,workspace_id,project_id,created_by,title,objective,current_version) VALUES ($1,$2,$3,$4,$5,$6,1) RETURNING id,workspace_id,project_id,title,objective,current_version,status,created_at,updated_at',
+        'INSERT INTO build_artifacts (id,workspace_id,project_id,created_by,title,objective,current_version) VALUES ($1,$2,$3,$4,$5,$6,1) ON CONFLICT (id) DO NOTHING RETURNING id,workspace_id,project_id,title,objective,current_version,status,created_at,updated_at',
         [id,workspaceId,projectId,req.auth.userId,title,objective]
       );
+      if(!inserted.rowCount) {
+        const existing=await db.query(
+          'SELECT id,workspace_id,project_id,created_by,title,objective,current_version,status,created_at,updated_at FROM build_artifacts WHERE id=$1 FOR UPDATE',
+          [id]
+        );
+        const existingBuild=existing.rows[0];
+        if(!existingBuild||existingBuild.workspace_id!==workspaceId||existingBuild.created_by!==req.auth.userId||existingBuild.status!=='active') {
+          throw apiError(409,'BUILD_IDEMPOTENCY_CONFLICT','This client build ID is already associated with another build.');
+        }
+        const existingVersion=await db.query(
+          'SELECT v.*,r.result AS source_run_result FROM build_artifact_versions v LEFT JOIN runs r ON r.workspace_id=v.workspace_id AND r.id=v.source_run_id WHERE v.workspace_id=$1 AND v.build_id=$2 AND v.version=1',
+          [workspaceId,id]
+        );
+        const savedVersion=existingVersion.rows[0];
+        const sameArtifact=existingBuild.project_id===projectId&&existingBuild.title===title&&existingBuild.objective===objective&&
+          savedVersion&&savedVersion.source_run_id===sourceRunId&&savedVersion.language===artifact.language&&
+          savedVersion.html_doc===artifact.htmlDoc&&JSON.stringify(savedVersion.source_files||[])===JSON.stringify(artifact.sourceFiles);
+        if(!sameArtifact) throw apiError(409,'BUILD_IDEMPOTENCY_CONFLICT','This client build ID was already used for different build content.');
+        return {build:existingBuild,version:savedVersion,sourceRunResult:savedVersion.source_run_result,reused:true};
+      }
       const version=await db.query(
         'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *',
         [randomUUID(),workspaceId,id,sourceRunId,req.auth.userId,objective,'Initial version',artifact.language,artifact.htmlDoc,JSON.stringify(artifact.sourceFiles)]
       );
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'build.created','build',id,{version:1,sourceRunId}]);
-      return {build:inserted.rows[0],version:version.rows[0],sourceRunResult};
+      return {build:inserted.rows[0],version:version.rows[0],sourceRunResult,reused:false};
     });
     res.setHeader('Cache-Control','no-store');
     return res.status(201).json({build:publicBuild(result.build),version:publicVersion(result.version,result.sourceRunResult)});
