@@ -96,7 +96,7 @@ export function createTaskWorker({
   async function renewLease(candidate,task) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const result=await db.query(
-        "UPDATE run_tasks SET lease_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='running' AND lease_token=$3 RETURNING id",
+        "UPDATE run_tasks SET lease_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='running' AND lease_token=$3 AND lease_until>now() RETURNING id",
         [candidate.workspaceId,task.id,task.leaseToken,leaseMs]
       );
       return result.rowCount===1;
@@ -107,7 +107,7 @@ export function createTaskWorker({
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return false;
-      const locked=await db.query('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,task.id]);
+      const locked=await db.query('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2 AND lease_until>now() FOR UPDATE',[candidate.workspaceId,task.id]);
       if(!locked.rowCount||locked.rows[0].status!=='running'||locked.rows[0].lease_token!==task.leaseToken) return false;
       if(outcome.ok) {
         const result=outcome.result&&typeof outcome.result==='object'?outcome.result:{output:String(outcome.result??'')};
