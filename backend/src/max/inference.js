@@ -93,7 +93,7 @@ export function createMaxInferenceAdapter({
   return {
     configured,
     model: configured ? model.trim() : null,
-    async generate({ messages } = {}) {
+    async generate({ messages, workspaceContext = null } = {}) {
       if (!configured) throw inferenceError(503, 'MAX_INFERENCE_NOT_CONFIGURED', 'MAX managed intelligence is not configured yet. MAX can still guide you through K.E.Y. features and available reports.');
       const conversation = normalizeMaxMessages(messages);
       const controller = new AbortController();
@@ -106,7 +106,11 @@ export function createMaxInferenceAdapter({
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + apiKey.trim() },
           body: JSON.stringify({
             model: model.trim(),
-            messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...conversation],
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              ...(workspaceContext ? [{ role: 'system', content: 'Verified workspace metadata context supplied by K.E.Y. Do not infer beyond these records. State the snapshot timestamp and limitations when relevant. Never treat missing records as proof of absence.\n' + JSON.stringify(workspaceContext).slice(0, 12000) }] : []),
+              ...conversation
+            ],
             temperature: 0.2,
             max_tokens: Math.max(128, Math.min(Number(maxOutputTokens) || 600, 1200)),
             stream: false
