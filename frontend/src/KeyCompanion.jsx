@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv } from './key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -57,6 +57,7 @@ export default function KeyCompanion() {
   const [docked, setDocked] = useState(false);
   const [listening, setListening] = useState(false);
   const [scanState, setScanState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [usageReportState, setUsageReportState] = useState({ status: 'idle', period: 'week', stage: '', report: null, error: '' });
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
   const bubbleTimer = useRef(null);
@@ -200,6 +201,44 @@ export default function KeyCompanion() {
     }
   }, [scanState.status, showBubble, setExpression]);
 
+  const startTokenReport = useCallback(async (period = 'week') => {
+    if (usageReportState.status === 'running') return;
+    setUsageReportState({ status: 'running', period, stage: 'Starting', report: null, error: '' });
+    const periodLabel = period === 'day' ? 'today' : period === 'month' ? 'this month' : 'this week';
+    const opening = 'Okay sir. I will review your token usage for ' + periodLabel + ', compare providers and models, and prepare an evidence-based report.';
+    showBubble(opening);
+    speak(opening);
+    try {
+      const report = await runTokenUsageReport({
+        period,
+        onStage: (stage) => setUsageReportState((current) => ({ ...current, stage }))
+      });
+      setUsageReportState({ status: 'complete', period, stage: 'Complete', report, error: '' });
+      const summary = 'Sir, your report is ready. I found ' + report.totals.totalTokens.toLocaleString() + ' tokens across ' + report.totals.events + ' usage events. There were ' + report.totals.retriedEvents + ' retry attempts and ' + report.totals.failedEvents + ' failed calls. I have included the evidence and recommendations.';
+      showBubble(summary);
+      speak(summary);
+      setMessages((items) => [...items, { role: 'assistant', text: summary }]);
+    } catch (error) {
+      setUsageReportState({ status: 'error', period, stage: '', report: null, error: error.message || 'Token usage report could not be completed.' });
+      const message = 'I could not complete the token usage report: ' + (error.message || 'usage data is unavailable.');
+      showBubble(message);
+      speak(message);
+    }
+  }, [usageReportState.status, showBubble, speak]);
+
+  const exportTokenReport = useCallback(() => {
+    if (!usageReportState.report) return;
+    const blob = new Blob([tokenUsageReportToCsv(usageReportState.report)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'key-token-usage-' + usageReportState.period + '-' + new Date(usageReportState.report.generatedAt).toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, [usageReportState.report, usageReportState.period]);
+
   const copyWorkspaceReport = useCallback(async () => {
     if (!scanState.report) return;
     try {
@@ -228,11 +267,17 @@ export default function KeyCompanion() {
     if (!query) return;
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
+    const lower = query.toLowerCase();
+    if (/(token|usage|consumption).*(report|analyse|analyze|analysis|this week|today|this month)|(report|analyse|analyze|analysis).*(token|usage|consumption)/.test(lower)) {
+      const period = /today|this day|daily/.test(lower) ? 'day' : /this month|monthly|month/.test(lower) ? 'month' : 'week';
+      void startTokenReport(period);
+      return;
+    }
     const guided = findAndGuide(query);
-    const reply = guided ? 'On it! I will guide you to the right place.' : 'I can help you find K.E.Y. pages and visible controls. Try “open providers”, “show agents” or “find usage”.';
+    const reply = guided ? 'On it! I will guide you to the right place.' : 'I can help you find K.E.Y. pages and visible controls. Try “open providers”, “show agents” or “prepare a token usage report this week”.';
     setMessages((items) => [...items, { role: 'assistant', text: reply }]);
     speak(reply);
-  }, [findAndGuide, speak]);
+  }, [findAndGuide, speak, startTokenReport]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
@@ -405,6 +450,96 @@ export default function KeyCompanion() {
               <span>Send a little gift</span>
               {[{ icon: '🔋', label: 'Energy Cell', points: 5 }, { icon: '🍩', label: 'Cyber Donut', points: 7 }, { icon: '🔑', label: 'Golden Key', points: 8 }, { icon: '💎', label: 'Blue Crystal', points: 10 }, { icon: '👑', label: 'Royal Crown', points: 12, crown: true }].map((gift) => <button key={gift.label} type="button" onClick={() => giveGift(gift)}><span>{gift.icon}</span><small>{gift.label}</small></button>)}
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
+            </div>
+          )}
+          {usageReportState.status === 'running' && (
+            <div className="key-companion-intelligence">
+              <strong>MAX · Token usage investigation</strong>
+              <p>{usageReportState.stage || 'Preparing'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {usageReportState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Token report could not finish</strong><p>{usageReportState.error}</p>
+              <button type="button" onClick={() => startTokenReport(usageReportState.period)}>Try again</button>
+            </div>
+          )}
+          {usageReportState.status === 'complete' && usageReportState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>Token usage report</strong><span>{usageReportState.period}</span></div>
+              <p>{new Date(usageReportState.report.period.from).toLocaleDateString()} – {new Date(usageReportState.report.period.to).toLocaleDateString()} · {usageReportState.report.pagesRead} page(s) read</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{usageReportState.report.totals.totalTokens.toLocaleString()}</strong><small>Total tokens</small></div>
+                <div><strong>{usageReportState.report.totals.events.toLocaleString()}</strong><small>Events</small></div>
+                <div><strong>{usageReportState.report.totals.retriedEvents}</strong><small>Retries</small></div>
+                <div><strong>{usageReportState.report.totals.failedEvents}</strong><small>Failures</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage">
+                <span>Known estimated cost</span><strong>{usageReportState.report.totals.pricedEvents ? '
+            <div className="key-companion-intelligence">
+              <strong>Workspace scan · read only</strong>
+              <p>Reviewing {scanState.stage || 'workspace'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {scanState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Scan could not finish</strong><p>{scanState.error}</p>
+              <button type="button" onClick={startWorkspaceScan}>Try again</button>
+            </div>
+          )}
+          {scanState.status === 'complete' && scanState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>Workspace intelligence</strong><span>Preview</span></div>
+              <p>Verified snapshot · {new Date(scanState.report.generatedAt).toLocaleString()}</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{scanState.report.summary.providers}</strong><small>Providers</small></div>
+                <div><strong>{scanState.report.summary.agents}</strong><small>Agents</small></div>
+                <div><strong>{scanState.report.summary.workflows}</strong><small>Workflows</small></div>
+                <div><strong>{scanState.report.summary.builds}</strong><small>Builds</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage">
+                <span>Known estimated cost</span><strong>{scanState.report.usage.knownEstimatedCostUsd === null ? 'Not available' : '$' + scanState.report.usage.knownEstimatedCostUsd.toFixed(6)}</strong>
+                <small>{scanState.report.usage.pricedEvents} priced · {scanState.report.usage.unpricedEvents} unpriced usage events</small>
+              </div>
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={copyWorkspaceReport}>Copy JSON</button>
+                <button type="button" onClick={exportWorkspaceReport}>Export CSV</button>
+                <button type="button" onClick={startWorkspaceScan}>Refresh</button>
+              </div>
+              <small className="key-companion-preview-note">Early preview: MAX Pro billing and subscription checks are not active. No charge is made.</small>
+            </div>
+          )}
+          <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
+          <div className="key-companion-shortcuts">
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+          </div>
+          <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
+            <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
+            <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={'Ask ' + profile.name + ' for help…'} aria-label="Message companion" />
+            <button type="submit" disabled={!draft.trim()}>Send</button>
+          </form>
+        </section>
+      )}
+    </div>
+  );
+}
+ + usageReportState.report.totals.knownEstimatedCostUsd.toFixed(6) : 'Not available'}</strong>
+                <small>{usageReportState.report.totals.pricedEvents} priced · {usageReportState.report.totals.unpricedEvents} unpriced events</small>
+              </div>
+              {usageReportState.report.providerModels.slice(0, 5).map((item) => (
+                <div className="key-companion-intelligence-usage" key={item.provider + item.modelId}>
+                  <span>{item.provider} · {item.modelId}</span><strong>{item.totalTokens.toLocaleString()} tokens</strong>
+                  <small>{item.events} events · {item.failedEvents} failed · {item.retriedEvents} retries</small>
+                </div>
+              ))}
+              {usageReportState.report.findings.map((finding) => <p key={finding.type + finding.title}><strong>{finding.title}:</strong> {finding.detail}</p>)}
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={exportTokenReport}>Export CSV</button>
+                <button type="button" onClick={() => startTokenReport(usageReportState.period)}>Refresh</button>
+              </div>
+              <small className="key-companion-preview-note">Evidence-based report. Retries are not automatically classified as waste; unpriced usage is excluded from the known cost subtotal. Provider quota availability is not assumed.</small>
             </div>
           )}
           {scanState.status === 'scanning' && (
