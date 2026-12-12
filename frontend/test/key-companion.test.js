@@ -34,7 +34,7 @@ test('MAX uses a separate managed inference service for general conversation', (
 });
 
 test('MAX recognizes navigation commands using word boundaries', () => {
-  assert.match(source, /navigate to\)\\\\b/);
-  assert.match(source, /\\\\b\(connect providers\|show agents\|open settings\)/);
-  assert.doesNotMatch(source, /navigate to\)\\\\\\\\b/);
+  assert.ok(source.includes('navigate to)\\\\b'));
+  assert.ok(source.includes('/\\\\b(connect providers|show agents|open settings)'));
+  assert.ok(!source.includes('navigate to)\\\\\\\\b'));
 });
