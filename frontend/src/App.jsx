@@ -2328,7 +2328,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
               <label className="space-y-1 text-[10px] font-medium text-slate-600">Candidate run
                 <select value={candidateRunId} onChange={(event) => setCandidateRunId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                   <option value="">Select candidate run</option>
-                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.taskCount} tasks</option>)}
+                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.providerTaskCount} provider tasks</option>)}
                 </select>
               </label>
             </div>
