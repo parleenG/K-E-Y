@@ -542,7 +542,7 @@ export default function KeyCompanion() {
 
   useEffect(() => {
     if (!isMaxPro) {
-      setMonitoringState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
+      setMonitoringState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, reportHash: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
       return undefined;
     }
     let active = true;
