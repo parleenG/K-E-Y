@@ -264,6 +264,14 @@ export default function KeyCompanion() {
         body: JSON.stringify({ workspaceId: monitoringState.workspaceId, reportHash: monitoringState.reportHash })
       });
       const body = await response.json().catch(() => ({}));
+      if (response.status === 409 && body?.error?.code === 'REPORT_CHANGED') {
+        const latestResponse = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(monitoringState.workspaceId), { credentials: 'include', cache: 'no-store' });
+        const latestBody = await latestResponse.json().catch(() => ({}));
+        if (!latestResponse.ok) throw new Error(latestBody?.error?.message || 'The latest monitoring report could not be loaded.');
+        setMonitoringState((current) => ({ ...current, ...latestBody.monitoring, workspaceId: current.workspaceId, saving: false, error: '' }));
+        showBubble('A newer monitoring report arrived. I have loaded it; review the latest report before acknowledging it.');
+        return;
+      }
       if (!response.ok) throw new Error(body?.error?.message || 'The report could not be acknowledged.');
       setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId: current.workspaceId, saving: false, error: '' }));
       showBubble('Monitoring report marked as reviewed. A newer report will appear as new.');
