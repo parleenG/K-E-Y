@@ -17,7 +17,7 @@ export function createMaxMonitoringWorker({
   databaseContext,
   workerId = randomUUID(),
   pollIntervalMs = 30000,
-  leaseSeconds = 600,
+  leaseSeconds = 1800,
   logger = { error() {} },
   now = () => new Date()
 } = {}) {
@@ -28,7 +28,7 @@ export function createMaxMonitoringWorker({
   let timer = null;
   let wake = null;
 
-  async function claimCandidates(limit = 3) {
+  async function claimCandidates(limit = 1) {
     const client = await workerPool.connect();
     try {
       await client.query('BEGIN');
@@ -39,7 +39,7 @@ export function createMaxMonitoringWorker({
            AND (lease_until IS NULL OR lease_until<=now())
          ORDER BY next_run_at,created_at
          LIMIT $1 FOR UPDATE SKIP LOCKED`,
-        [Math.max(1, Math.min(Number(limit) || 3, 10))]
+        [Math.max(1, Math.min(Number(limit) || 1, 10))]
       );
       const jobs = [];
       for (const row of selected.rows) {
