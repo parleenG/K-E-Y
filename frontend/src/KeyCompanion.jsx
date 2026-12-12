@@ -571,7 +571,7 @@ export default function KeyCompanion() {
           {indexState.status === 'complete' && indexState.report && (
             <div className="key-companion-intelligence">
               <div className="key-companion-intelligence-heading"><strong>Workspace index</strong><span>{indexState.report.completeWithinWindow ? 'Current snapshot' : 'Recent 500 per source'}</span></div>
-              <p>Last indexed {new Date(indexState.report.lastIndexedAt).toLocaleString()} · {indexState.report.indexedItems.toLocaleString()} metadata records · SHA-256 verified snapshot</p>
+              <p>Last indexed {new Date(indexState.report.lastIndexedAt).toLocaleString()} · {indexState.report.indexedItems.toLocaleString()} metadata records · SHA-256 fingerprint</p>
               <div className="key-companion-intelligence-grid">
                 <div><strong>{indexState.report.counts.projects}</strong><small>Projects</small></div>
                 <div><strong>{indexState.report.counts.agents}</strong><small>Agents</small></div>

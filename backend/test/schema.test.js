@@ -85,5 +85,7 @@ test('MAX workspace index stores only tenant-scoped metadata with restricted run
   assert.match(sql, /FORCE ROW LEVEL SECURITY/);
   assert.ok(sql.includes('GRANT SELECT, INSERT, UPDATE ON TABLE public.max_workspace_indexes TO key_app_runtime;'));
   assert.match(sql, /workspace_memberships/);
+  assert.ok(sql.includes('PRIMARY KEY (workspace_id, indexed_by)'));
+  assert.equal((sql.match(/indexed_by = NULLIF/g) || []).length, 2);
   assert.doesNotMatch(sql, /prompt text|instructions text|chat_content|secret_ciphertext|api_key|source_files/i);
 });
