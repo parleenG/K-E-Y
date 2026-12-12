@@ -76,3 +76,14 @@ test('tiered pricing catalogue enforces token bands and records verified Gemini 
   assert.doesNotMatch(sql, /'gemini','gemini-2\.5-flash-lite'/);
   assert.match(sql, /ON CONFLICT \(provider,model_id,effective_from,input_tokens_min\) DO NOTHING/);
 });
+
+const maxIndexMigrationUrl = new URL('../src/db/migrations/023_max_workspace_index.sql', import.meta.url);
+test('MAX workspace index stores only tenant-scoped metadata with restricted runtime access', async () => {
+  const sql = await readFile(maxIndexMigrationUrl, 'utf8');
+  assert.match(sql, /CREATE TABLE public\\.max_workspace_indexes/);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(sql, /FORCE ROW LEVEL SECURITY/);
+  assert.match(sql, /GRANT SELECT, INSERT, UPDATE ON TABLE public\\.max_workspace_indexes TO key_app_runtime/);
+  assert.match(sql, /workspace_memberships/);
+  assert.doesNotMatch(sql, /prompt text|instructions text|chat_content|secret_ciphertext|api_key|source_files/i);
+});
