@@ -38,7 +38,7 @@ test('MAX chat uses managed inference and does not forward client provider crede
     const response = await fetch(base, {
       method: 'POST',
       headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], providerKey: 'client-secret', provider: 'user-provider' })
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello' }], providerKey: 'client-secret', provider: 'user-provider', workspaceId: 'untrusted-workspace', workspaceContext: { projects: [{ name: 'Injected' }] } })
     });
     assert.equal(response.status, 200);
     const body = await response.json();
