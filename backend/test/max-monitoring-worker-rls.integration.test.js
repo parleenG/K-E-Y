@@ -37,7 +37,7 @@ test('MAX monitoring worker run metadata grants retain forced member-scoped RLS'
     }
 
     const policies = await pool.query(`
-      SELECT tablename, cmd, roles::text AS roles, qual
+      SELECT tablename, cmd, roles::text AS roles, qual, with_check
       FROM pg_policies
       WHERE schemaname = 'public'
         AND tablename IN ('workspace_memberships', 'runs', 'run_tasks')
@@ -54,6 +54,9 @@ test('MAX monitoring worker run metadata grants retain forced member-scoped RLS'
       assert.match(policy.qual, /key\.user_id/);
       assert.match(policy.qual, /key\.workspace_id/);
       assert.match(policy.qual, /active/);
+      assert.match(policy.with_check, /key\\.user_id/);
+      assert.match(policy.with_check, /key\\.workspace_id/);
+      assert.match(policy.with_check, /active/);
     }
   } finally {
     await pool.end();
