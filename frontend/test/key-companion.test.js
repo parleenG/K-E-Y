@@ -68,3 +68,10 @@ test('MAX keeps conversation requests within backend message and total-context l
   assert.match(source, /content: String\(message\.text \|\| ''\)\.slice\(-4000\)/);
   assert.match(source, /query\.length\) > 12000/);
 });
+
+
+test('MAX recognizes navigation commands using word boundaries', () => {
+  assert.ok(source.includes(String.raw\`navigate to)\\b\`));
+  assert.ok(source.includes(String.raw\`/\\b(connect providers|show agents|open settings)\`));
+  assert.ok(!source.includes(String.raw\`navigate to)\\\\b\`));
+});
