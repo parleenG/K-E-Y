@@ -476,7 +476,7 @@ export default function KeyCompanion() {
       }
     }
     void requestMaxAssistantReply(query);
-  }, [assistantState.status, findAndGuide, requestMaxAssistantReply, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
+  }, [assistantState.status, findAndGuide, requestMaxAssistantReply, showBubble, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
