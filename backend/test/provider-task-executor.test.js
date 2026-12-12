@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProviderTaskExecutor, readLimitedResponse } from '../src/workers/provider-task-executor.js';
+import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
+import { readLimitedResponse } from '../src/providers/http-response.js';
 
 const rows = {
   'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
