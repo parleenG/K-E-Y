@@ -143,13 +143,19 @@ if (!appUrl || !workerUrl) {
             has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'SELECT') AS can_read_report_hash,
             has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'SELECT') AS can_read_alert_preferences,
             has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_report_hash', 'SELECT') AS can_read_acknowledgement,
-            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_at', 'SELECT') AS can_read_acknowledged_at
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_at', 'SELECT') AS can_read_acknowledged_at,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'UPDATE') AS can_update_alert_preferences,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_report_hash', 'UPDATE') AS can_update_acknowledgement,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_at', 'UPDATE') AS can_update_acknowledged_at
         `);
         assert.equal(reportColumnAccess.rows[0].can_write_report_hash, true, 'Worker must update the report fingerprint');
         assert.equal(reportColumnAccess.rows[0].can_read_report_hash, false, 'Worker must not read report fingerprints');
         assert.equal(reportColumnAccess.rows[0].can_read_alert_preferences, false, 'Worker must not read member alert preferences');
         assert.equal(reportColumnAccess.rows[0].can_read_acknowledgement, false, 'Worker must not read member acknowledgements');
         assert.equal(reportColumnAccess.rows[0].can_read_acknowledged_at, false, 'Worker must not read acknowledgement timestamps');
+        assert.equal(reportColumnAccess.rows[0].can_update_alert_preferences, false, 'Worker must not change member alert preferences');
+        assert.equal(reportColumnAccess.rows[0].can_update_acknowledgement, false, 'Worker must not acknowledge reports');
+        assert.equal(reportColumnAccess.rows[0].can_update_acknowledged_at, false, 'Worker must not change acknowledgement timestamps');
       }
       assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
       for (const key of ['can_read_membership','can_read_projects','can_read_agents','can_read_runs','can_read_tasks','can_read_builds','can_read_chat_references','can_read_events']) {
