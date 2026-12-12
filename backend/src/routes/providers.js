@@ -6,6 +6,11 @@ import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { normalizeProviderModels, providerModelsUrl } from '../providers/model-catalogue.js';
 
+export const PROVIDER_INTEGRATION_LIMITS = Object.freeze({free:2,plus:4,pro:7,team:15,ultimate:null});
+export function getProviderIntegrationLimit(planCode) {
+  const plan=String(planCode||'free').toLowerCase();
+  return Object.hasOwn(PROVIDER_INTEGRATION_LIMITS,plan) ? PROVIDER_INTEGRATION_LIMITS[plan] : undefined;
+}
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDERS={
   openai:{name:'OpenAI',baseUrl:'https://api.openai.com/v1'},
@@ -80,14 +85,16 @@ export function createProviderRouter({
   router.get('/',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
-    const rows=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+    const workspaceData=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1',[workspaceId]);
+      if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
       const result=await db.query(
         'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at FROM provider_connections WHERE workspace_id=$1 ORDER BY created_at ASC',
         [workspaceId]
       );
-      return result.rows;
+      return {rows:result.rows,planCode:String(workspace.rows[0].plan_code||'free').toLowerCase()};
     });
-    const connections=await Promise.all(rows.map(async(row)=>{
+    const connections=await Promise.all(workspaceData.rows.map(async(row)=>{
       const session=await credentialBroker.inspect({workspaceId,connectionId:row.id});
       if(!session&&row.status==='connected') {
         await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
@@ -97,7 +104,8 @@ export function createProviderRouter({
       return safeConnection(row,session);
     }));
     res.setHeader('Cache-Control','no-store');
-    return res.json({connections});
+    const integrationLimit=getProviderIntegrationLimit(workspaceData.planCode);
+    return res.json({connections,entitlements:{planCode:workspaceData.planCode,integrationLimit,connectedIntegrations:connections.length,unlimitedIntegrations:integrationLimit===null}});
   }));
 
   router.post('/',authenticate,credentialLimiter,asyncRoute(async(req,res)=>{
@@ -116,6 +124,21 @@ export function createProviderRouter({
     }
     const connectionId=randomUUID();
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      // Lock the workspace row so simultaneous connection requests cannot oversubscribe its plan.
+      const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
+      if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
+      const planCode=String(workspace.rows[0].plan_code||'free').toLowerCase();
+      const integrationLimit=getProviderIntegrationLimit(planCode);
+      if(integrationLimit===undefined) {
+        const error=new Error('This workspace has an unsupported subscription plan.');error.status=409;error.code='PLAN_CONFIGURATION_INVALID';throw error;
+      }
+      if(integrationLimit!==null) {
+        const existing=await db.query('SELECT count(*)::int AS total FROM provider_connections WHERE workspace_id=$1',[workspaceId]);
+        if(existing.rows[0].total>=integrationLimit) {
+          const error=new Error('This workspace has reached its '+planCode+' plan limit of '+integrationLimit+' provider integrations. Upgrade the plan or remove an existing integration.');
+          error.status=409;error.code='PROVIDER_INTEGRATION_LIMIT_REACHED';error.planCode=planCode;error.integrationLimit=integrationLimit;throw error;
+        }
+      }
       const result=await db.query(
         'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
         [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,'needs_reconnect']

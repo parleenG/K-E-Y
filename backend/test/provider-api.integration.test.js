@@ -50,14 +50,14 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     await admin.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO '+role);
     await admin.query('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
     await admin.query('INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4),($5,$6,$7,now(),$4)',[userId,email,'Provider Test','18-plus-v1',otherUserId,otherEmail,'Other User']);
-    await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',[workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId]);
+    await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id,plan_code) VALUES ($1,$2,$3,$4,$9),($5,$6,$7,$8,$9)',[workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId,'ultimate']);
     await admin.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4),($5,$6,$3,$4)',[workspaceId,userId,'owner','active',otherWorkspaceId,otherUserId]);
     await admin.query("INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '1 hour')",[userId,createHash('sha256').update(sessionToken).digest()]);
     const runtimeUrl=new URL(process.env.DATABASE_URL);runtimeUrl.username=role;runtimeUrl.password=rolePassword;
     runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
     const databaseContext=createDatabaseContext(runtime);
     const app=express();app.use(express.json());
-    app.use('/api/v1/providers',createProviderRouter({databaseContext,credentialBroker,fetchImpl}));
+    app.use('/api/v1/providers',createProviderRouter({databaseContext,credentialBroker,fetchImpl,rateLimitFactory:()=> (_req,_res,next)=>next()}));
     app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR',message:error.message}}));
     server=app.listen(0,'127.0.0.1');
     await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
@@ -168,6 +168,19 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(anthropicValidation.status,200);
     assert.equal(providerCalls.find((call)=>call.authorization===anthropicKey)?.method,'GET');
 
+    // Downgrades preserve existing connections but prevent new integrations above the new plan limit.
+    await admin.query("UPDATE workspaces SET plan_code='free' WHERE id=$1",[workspaceId]);
+    const afterDowngrade=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
+    assert.equal(afterDowngrade.status,200);
+    const downgradedBody=await afterDowngrade.json();
+    assert.equal(downgradedBody.connections.length,3,'downgrade must preserve existing provider connections');
+    assert.equal(downgradedBody.entitlements.planCode,'free');
+    assert.equal(downgradedBody.entitlements.integrationLimit,2);
+    assert.equal(downgradedBody.entitlements.connectedIntegrations,3);
+    const blockedAfterDowngrade=await fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider:'deepseek',apiKey:'sk-test-downgrade-block'})});
+    assert.equal(blockedAfterDowngrade.status,409);
+    assert.equal((await blockedAfterDowngrade.json()).error.code,'PROVIDER_INTEGRATION_LIMIT_REACHED');
+
     await fetch(base+'/'+geminiConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
     await fetch(base+'/'+anthropicConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
     const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
@@ -175,6 +188,19 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(sessions.has(scopeKey({workspaceId,connectionId})),false);
     const after=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
     assert.equal((await after.json()).connections.length,0);
+
+    // Concurrent Free-plan requests must serialize on the workspace row: only two may succeed.
+    const concurrentProviders=['openai','deepseek','groq'];
+    const concurrentResults=await Promise.all(concurrentProviders.map((provider)=>fetch(base,{method:'POST',headers,body:JSON.stringify({workspaceId,provider,apiKey:'sk-test-concurrent-'+provider})})));
+    assert.deepEqual(concurrentResults.map((response)=>response.status).sort(),[201,201,409]);
+    const concurrentDenial=await Promise.all(concurrentResults.filter((response)=>response.status===409).map((response)=>response.json()));
+    assert.equal(concurrentDenial[0].error.code,'PROVIDER_INTEGRATION_LIMIT_REACHED');
+    const finalList=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
+    const finalListBody=await finalList.json();
+    assert.equal(finalListBody.connections.length,2);
+    assert.equal(finalListBody.entitlements.planCode,'free');
+    assert.equal(finalListBody.entitlements.integrationLimit,2);
+    assert.equal(finalListBody.entitlements.connectedIntegrations,2);
   } finally {
     if(server)await new Promise(resolve=>server.close(resolve));
     if(runtime)await runtime.end();
