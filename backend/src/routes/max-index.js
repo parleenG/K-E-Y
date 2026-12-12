@@ -75,8 +75,6 @@ export function createMaxIndexRouter({production=false,webOrigin='http://localho
           return item;
         });
       }
-      const memory=await db.query('SELECT scope,COUNT(*)::int AS count FROM public.memory_items WHERE workspace_id=$1 AND (retention_expires_at IS NULL OR retention_expires_at>now()) GROUP BY scope ORDER BY scope',[workspaceId]);
-      snapshot.memoryCounts=Object.fromEntries(memory.rows.map((row)=>[row.scope,row.count]));
       const changes=indexChanges(previous,snapshot);
       const indexedItems=SOURCES.reduce((sum,source)=>sum+snapshot[source].length,0);
       const contentHash=hashSnapshot(snapshot);
