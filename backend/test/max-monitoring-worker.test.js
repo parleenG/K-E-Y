@@ -25,13 +25,14 @@ test('MAX monitoring worker claims due jobs with a fenced lease and releases the
     workerPool: { async connect() { return client; } },
     databaseContext: { async withWorkspaceTransaction() {}, async withUserTransaction() {} }
   });
-  const jobs = await worker.claimCandidates(2);
+  const jobs = await worker.claimCandidates();
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].id, jobId);
   assert.equal(jobs[0].user_id, userId);
   assert.equal(jobs[0].workspace_id, workspaceId);
   assert.ok(jobs[0].lease_token);
   assert.equal(calls.some((call) => call.sql.includes('FOR UPDATE SKIP LOCKED')), true);
+  assert.deepEqual(calls.find((call) => call.sql.includes('FOR UPDATE SKIP LOCKED')).values, [1], 'worker claims one job at a time so later leases do not expire while waiting in a local batch');
   assert.equal(released, true);
 });
 
