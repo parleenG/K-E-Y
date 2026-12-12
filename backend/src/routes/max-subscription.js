@@ -20,7 +20,7 @@ export function createMaxSubscriptionRouter({
   databaseContext = { withUserTransaction },
   billingProvider = null,
   priceMinor = /^\d+$/.test(String(process.env.KEY_MAX_PRO_PRICE_MINOR || '')) ? Number(process.env.KEY_MAX_PRO_PRICE_MINOR) : null,
-  currency = String(process.env.KEY_MAX_PRO_CURRENCY || 'USD').toUpperCase()
+  currency = String(process.env.KEY_MAX_PRO_CURRENCY || '').toUpperCase()
 } = {}) {
   const router = Router();
   const authenticate = createAuthMiddleware({ production, databaseContext });
@@ -38,7 +38,7 @@ export function createMaxSubscriptionRouter({
     const payload = maxSubscriptionPayload(record, {
       priceMinor,
       currency,
-      billingAvailable: typeof billingProvider?.createCheckoutSession === 'function' && Number.isSafeInteger(priceMinor) && priceMinor > 0
+      billingAvailable: typeof billingProvider?.createCheckoutSession === 'function' && Number.isSafeInteger(priceMinor) && priceMinor > 0 && /^[A-Z]{3}$/.test(currency)
     });
     res.setHeader('Cache-Control', 'no-store');
     return res.json(payload);
@@ -47,7 +47,7 @@ export function createMaxSubscriptionRouter({
   router.post('/checkout', authenticate, asyncRoute(async (req, res) => {
     if (!req.auth) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
     checkOrigin(req);
-    if (typeof billingProvider?.createCheckoutSession !== 'function' || !Number.isSafeInteger(priceMinor) || priceMinor <= 0) {
+    if (typeof billingProvider?.createCheckoutSession !== 'function' || !Number.isSafeInteger(priceMinor) || priceMinor <= 0 || !/^[A-Z]{3}$/.test(currency)) {
       return res.status(503).json({
         error: {
           code: 'MAX_BILLING_NOT_CONFIGURED',
