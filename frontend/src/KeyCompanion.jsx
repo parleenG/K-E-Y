@@ -759,9 +759,9 @@ export default function KeyCompanion() {
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
             </div>
           )}
-          {monitoringState.enabled && monitoringState.lastScannedAt && monitoringState.report?.generatedAt && (
+          {monitoringState.lastScannedAt && monitoringState.report?.generatedAt && (
             <div className="key-companion-intelligence">
-              <div className="key-companion-intelligence-heading"><strong>MAX Background Monitoring</strong><span>Scheduled review</span></div>
+              <div className="key-companion-intelligence-heading"><strong>MAX Background Monitoring</strong><span>{monitoringState.enabled ? 'Scheduled review' : 'Monitoring paused'}</span></div>
               <p>Last checked {new Date(monitoringState.report.generatedAt).toLocaleString()} · {monitoringState.report.indexedItems} indexed metadata records</p>
               {monitoringState.report.findings?.length ? monitoringState.report.findings.map((finding) => (
                 <div className="key-companion-intelligence-usage" key={finding.id}>
