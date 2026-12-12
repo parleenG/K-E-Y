@@ -49,3 +49,12 @@ test('build artifacts are created and hydrated with their persisted project asso
   assert.ok(app.includes("projectId: saved.build.projectId || activeProjectId"));
   assert.ok(app.includes("title: extractedBuild.title"));
 });
+
+
+test('completed-run activity reports the actual verification outcome',()=>{
+  assert.match(app,/const verificationStatus = latestSnapshot\.result\?\.verificationStatus \|\| 'not_run'/);
+  assert.match(app,/structural checks passed; semantic review not performed/);
+  assert.match(app,/verification found issues; not verified/);
+  assert.match(app,/verification unavailable; not verified/);
+  assert.doesNotMatch(app,/independent verification pending/);
+});

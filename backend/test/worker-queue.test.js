@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID(),verificationHeartbeatRunId=randomUUID(),cancelledRunId=randomUUID(),cancelledTaskId=randomUUID(),projectId=randomUUID(),memoryRunId=randomUUID(),memoryTaskId=randomUUID(),manualMemoryId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID(),verificationHeartbeatRunId=randomUUID(),verificationFencedRunId=randomUUID(),cancelledRunId=randomUUID(),cancelledTaskId=randomUUID(),projectId=randomUUID(),memoryRunId=randomUUID(),memoryTaskId=randomUUID(),manualMemoryId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -166,6 +166,28 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(finalizedReview.rows[0].result.verificationStatus,'model_review_unavailable');
     const preservedSynthesis=await admin.query('SELECT result FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewSynthesisId]);
     assert.equal(preservedSynthesis.rows[0].result.text,'The requested deliverable is complete.');
+
+    // A worker that loses the queue lease must not finalize or release the replacement worker's lease.
+    const staleVerificationWorkerId='stale-verification-worker';
+    const replacementVerificationWorkerId='replacement-verification-worker';
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'verifying',$5)",[verificationFencedRunId,workspaceId,userId,'Verification ownership fencing',{concurrency:1}]);
+    await admin.query("INSERT INTO run_queue (workspace_id,run_id,user_id,leased_by,lease_until) VALUES ($1,$2,$3,$4,now()+interval '2 minutes')",[workspaceId,verificationFencedRunId,userId,replacementVerificationWorkerId]);
+    const staleVerificationWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      workerId:staleVerificationWorkerId,
+      executeTask:async()=>({text:'unused'}),
+      verifyRun:async()=>({verified:false,verificationStatus:'structural_checks_passed',checks:[],findings:[]})
+    });
+    assert.equal(await staleVerificationWorker.processCandidate({userId,workspaceId,runId:verificationFencedRunId}),false);
+    const fencedVerification=await admin.query(
+      'SELECT r.status,q.leased_by,q.lease_until>now() AS lease_active FROM runs r JOIN run_queue q ON q.workspace_id=r.workspace_id AND q.run_id=r.id WHERE r.workspace_id=$1 AND r.id=$2',
+      [workspaceId,verificationFencedRunId]
+    );
+    assert.equal(fencedVerification.rows[0].status,'verifying');
+    assert.equal(fencedVerification.rows[0].leased_by,replacementVerificationWorkerId);
+    assert.equal(fencedVerification.rows[0].lease_active,true);
 
     // A long independent review must keep its run-queue lease alive.
     const verificationWorkerId='verification-heartbeat-worker';
@@ -345,7 +367,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId,verificationHeartbeatRunId,cancelledRunId,memoryRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId,verificationHeartbeatRunId,verificationFencedRunId,cancelledRunId,memoryRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();

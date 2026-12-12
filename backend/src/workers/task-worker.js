@@ -261,6 +261,14 @@ export function createTaskWorker({
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||run.rows[0].status!=='verifying') return false;
+      const queueLease=await db.query(
+        'SELECT run_id FROM run_queue WHERE workspace_id=$1 AND run_id=$2 AND leased_by=$3 AND lease_until>now() FOR UPDATE',
+        [candidate.workspaceId,candidate.runId,workerId]
+      );
+      if(!queueLease.rowCount) {
+        logger.error('KEY verification finalization skipped because queue lease ownership was lost',{runId:candidate.runId});
+        return false;
+      }
       const tasks=await db.query('SELECT task_key,title,status,attempt_count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,task_key,id',[candidate.workspaceId,candidate.runId]);
       const safeVerification=verification&&typeof verification==='object'&&!Array.isArray(verification)?verification:{
         verified:false,verificationStatus:'unavailable',verificationType:'deterministic_structure',
@@ -299,7 +307,7 @@ export function createTaskWorker({
       return result.rows[0]?.status||null;
     });
     if(currentRun==='verifying') {
-      if(typeof verifyRun!=='function') { await releaseCandidate(candidate); return false; }
+      if(typeof verifyRun!=='function') { await releaseCandidate(candidate,workerId); return false; }
       let verification,heartbeatInFlight=null;
       const heartbeat=async()=>{
         if(heartbeatInFlight) return heartbeatInFlight;
@@ -325,11 +333,11 @@ export function createTaskWorker({
         if(heartbeatInFlight) await heartbeatInFlight;
       }
       const finalized=await finalizeVerification(candidate,verification);
-      if(!finalized) await releaseCandidate(candidate);
+      if(!finalized) await releaseCandidate(candidate,workerId);
       return finalized;
     }
     const task=await claim(candidate);
-    await releaseCandidate(candidate);
+    await releaseCandidate(candidate,workerId);
     if(!task) return false;
     let outcome;
     const controller=new AbortController();
