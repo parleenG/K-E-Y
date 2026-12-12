@@ -134,6 +134,7 @@ export function createProviderTaskExecutor({
       let credential;
       try { credential=await credentialsFor(route); }
       catch (error) { if (route === candidateRoutes[0]) throw error; continue; }
+      if(signal?.aborted) throw cancellationError();
       if (!credential) continue;
       const provider=credential.provider;
       const model=route.modelId.trim();
@@ -176,7 +177,7 @@ export function createProviderTaskExecutor({
         const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:requestSignal});
         responseStatus=response.status;
         let data=null;
-        try { data=await readJson(response); } catch {}
+        try { data=await readJson(response); } catch(error) { if(signal?.aborted) throw cancellationError(); }
         const usage=normalizeProviderUsage(provider,data);
         const text=data?extractText(provider,data):'';
         const responseError=!response.ok
