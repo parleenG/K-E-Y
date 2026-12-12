@@ -74,6 +74,52 @@ test('provider executor refuses oversized dependency context instead of silently
   );
 });
 
+test('provider executor compiles dependency context within a task-specific budget',async()=>{
+  let request;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async(_url,options)=>{
+      request=JSON.parse(options.body);
+      return new Response(JSON.stringify({choices:[{message:{content:'Context compiled.'}}],usage:{prompt_tokens:45,completion_tokens:8}}),{status:200});
+    }
+  });
+  const result=await execute({
+    userId:'user-1',workspaceId:'workspace-1',
+    task:{...task,key:'implementation',input:{...task.input,maxContextTokens:512},dependencyResults:[
+      {task_key:'ui',title:'UI layout',output:'Sidebar cards and responsive spacing.'},
+      {task_key:'auth',title:'Authentication security findings',output:'JWT refresh tokens must be rotated and session revocation must be checked.'},
+      {task_key:'auth_duplicate',title:'Authentication notes',output:'JWT refresh tokens must be rotated and session revocation must be checked.'}
+    ]}
+  });
+  const prompt=request.messages[1].content;
+  assert.ok(prompt.indexOf('Authentication security findings')<prompt.indexOf('UI layout'));
+  assert.match(prompt,/auth_duplicate/);
+  assert.ok(result.context.estimatedTokens<=result.context.budgetTokens);
+  assert.equal(result.context.includedItems,2);
+  assert.equal(result.context.omittedItems,0);
+  assert.equal(result.inputTokens,45);
+});
+
+test('provider executor marks dependency excerpts as partial when the context budget is exhausted',async()=>{
+  let request;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async(_url,options)=>{
+      request=JSON.parse(options.body);
+      return new Response(JSON.stringify({choices:[{message:{content:'Bounded.'}}],usage:{prompt_tokens:20,completion_tokens:3}}),{status:200});
+    }
+  });
+  const result=await execute({
+    userId:'user-1',workspaceId:'workspace-1',
+    task:{...task,input:{...task.input,maxContextTokens:256},dependencyResults:[
+      {task_key:'source',title:'Large source',output:'Relevant evidence '.repeat(2000)}
+    ]}
+  });
+  assert.match(request.messages[1].content,/partial=true/);
+  assert.ok(result.context.truncatedItems>=1);
+  assert.ok(result.context.estimatedTokens<=result.context.budgetTokens);
+});
+
 test('provider executor applies selected specialist instructions as secondary system guidance',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
