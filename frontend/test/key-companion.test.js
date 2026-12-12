@@ -33,6 +33,12 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /JSON\.stringify\(\{ messages: history \}\)/);
 });
 
+test('MAX monitoring reports index freshness and bounded source coverage', () => {
+  assert.match(source, /Index refreshed:/);
+  assert.match(source, /Coverage is bounded:/);
+  assert.match(source, /atLimitSources/);
+});
+
 test('MAX recognizes navigation commands using word boundaries', () => {
   assert.ok(source.includes(String.raw`navigate to)\b`));
   assert.ok(source.includes(String.raw`/\b(connect providers|show agents|open settings)`));
