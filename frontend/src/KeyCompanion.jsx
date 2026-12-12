@@ -688,6 +688,7 @@ export default function KeyCompanion() {
       )}
 
       <div ref={botRef} className="key-companion-bot" style={{ left: position.x, top: position.y }} aria-label={profile.name + ', your K.E.Y. companion'}>
+        {monitoringState.showInAppAlert && <span className="key-companion-alert-dot" role="status" aria-label="New MAX monitoring report needs review" title="New MAX monitoring report needs review" />}
         <div className="key-companion-hitbox" role="button" tabIndex={0} aria-label={'Open chat with ' + profile.name + '. Drag to move.'} onPointerDown={handleDragStart} onPointerMove={handleDragMove} onPointerUp={handleDragEnd} onPointerCancel={handleDragEnd} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') openChat(); }}>
           <div className="key-companion-svg" dangerouslySetInnerHTML={{ __html: botSvg }} />
         </div>
