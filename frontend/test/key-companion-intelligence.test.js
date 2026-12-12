@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv } from '../src/key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, usagePeriodBounds, runTokenUsageReport, tokenUsageReportToCsv } from '../src/key-companion-intelligence.js';
 
 const workspaceId = '11111111-1111-4111-8111-111111111111';
 const responses = {
@@ -65,4 +65,60 @@ test('MAX CSV export escapes values and contains aggregate usage without prompts
   assert.ok(csv.includes('"OpenAI, Inc."'));
   assert.ok(csv.includes('"known estimated cost USD"'));
   assert.equal(csv.includes('prompt'), false);
+});
+
+
+test('MAX computes local day, Monday-based week and month reporting windows',()=>{
+  const now=new Date('2026-12-12T10:30:00.000Z');
+  const day=usagePeriodBounds('day',now);
+  const week=usagePeriodBounds('week',now);
+  const month=usagePeriodBounds('month',now);
+  assert.equal(new Date(day.from).getUTCHours(),0);
+  assert.equal(new Date(week.from).toISOString().slice(0,10),'2026-12-07');
+  assert.equal(new Date(month.from).toISOString().slice(0,10),'2026-12-01');
+  assert.throws(()=>usagePeriodBounds('year',now),/Choose day, week or month/);
+});
+
+test('MAX token report paginates usage, groups providers and exposes evidence caveats',async()=>{
+  const cursor='2026-12-11T09:00:00.000Z|22222222-2222-4222-8222-222222222222';
+  const calls=[];
+  const fetchImpl=async(path,options)=>{
+    calls.push(path);
+    assert.equal(options.credentials,'include');
+    assert.equal(options.cache,'no-store');
+    const url=new URL(path,'http://localhost');
+    if(url.pathname==='/api/v1/auth/me') return {ok:true,status:200,async json(){return{workspaces:[{id:workspaceId,name:'Demo'}]};}};
+    assert.equal(url.pathname,'/api/v1/usage-events');
+    assert.equal(url.searchParams.get('workspaceId'),workspaceId);
+    assert.ok(url.searchParams.get('from'));
+    assert.ok(url.searchParams.get('to'));
+    if(!url.searchParams.has('before')) return {ok:true,status:200,async json(){return{
+      summary:{totalEvents:2,reportedEvents:2,missingEvents:0,pricedEvents:1,unpricedEvents:1,knownEstimatedCostUsd:0.004},
+      events:[{id:'event-1',runId:'run-1',provider:'openai',modelId:'model-a',outcome:'failed',attemptNumber:1,inputTokens:100,outputTokens:10,providerTotalTokens:110,pricingStatus:'priced',estimatedCost:0.004},{id:'event-2',runId:'run-1',provider:'openai',modelId:'model-a',outcome:'completed',attemptNumber:2,inputTokens:120,outputTokens:20,providerTotalTokens:null,pricingStatus:'unpriced',estimatedCost:null}],
+      page:{hasMore:true,nextCursor:cursor}
+    };}};
+    assert.equal(url.searchParams.get('before'),cursor);
+    return {ok:true,status:200,async json(){return{
+      summary:{totalEvents:2,reportedEvents:2,missingEvents:0,pricedEvents:1,unpricedEvents:1,knownEstimatedCostUsd:0.004},
+      events:[],page:{hasMore:false,nextCursor:null}
+    };}};
+  };
+  const report=await runTokenUsageReport({period:'week',fetchImpl,now:new Date('2026-12-12T10:30:00Z')});
+  assert.equal(report.totals.events,2);
+  assert.equal(report.totals.inputTokens,220);
+  assert.equal(report.totals.outputTokens,30);
+  assert.equal(report.totals.totalTokens,250);
+  assert.equal(report.totals.retriedEvents,1);
+  assert.equal(report.totals.failedEvents,1);
+  assert.equal(report.totals.knownEstimatedCostUsd,0.004);
+  assert.equal(report.providerModels.length,1);
+  assert.equal(report.providerModels[0].totalTokens,250);
+  assert.ok(report.findings.some((item)=>item.type==='retry'));
+  assert.ok(report.caveats.some((item)=>item.includes('not automatically classified as waste')));
+  assert.equal(calls.length,3);
+  assert.equal(tokenUsageReportToCsv(report).includes('"model-a"'),true);
+});
+
+test('MAX token report refuses missing authentication and bounds pathological pagination',async()=>{
+  await assert.rejects(runTokenUsageReport({fetchImpl:async()=>({ok:false,status:401,async json(){return{error:{code:'UNAUTHENTICATED'}};}})}),/Sign in to K\.E\.Y\./);
 });
