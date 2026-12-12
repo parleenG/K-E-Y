@@ -2236,7 +2236,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
   const routeSetsMatch = Boolean(baselineRun && candidateRun
     && [...(baselineRun.modelRoutes || [])].sort().join('|') === [...(candidateRun.modelRoutes || [])].sort().join('|'));
   const runShapeMatches = Boolean(baselineRun && candidateRun
-    && baselineRun.taskCount === candidateRun.taskCount && routeSetsMatch);
+    && baselineRun.providerTaskCount === candidateRun.providerTaskCount && routeSetsMatch);
   const tokenDeltaPercent = tokenDelta !== null && baselineTokens > 0 ? (tokenDelta / baselineTokens) * 100 : null;
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -2322,7 +2322,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
               <label className="space-y-1 text-[10px] font-medium text-slate-600">Baseline run
                 <select value={baselineRunId} onChange={(event) => setBaselineRunId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                   <option value="">Select baseline run</option>
-                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.taskCount} tasks</option>)}
+                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.providerTaskCount} provider tasks</option>)}
                 </select>
               </label>
               <label className="space-y-1 text-[10px] font-medium text-slate-600">Candidate run
