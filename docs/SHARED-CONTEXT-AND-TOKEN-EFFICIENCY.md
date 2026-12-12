@@ -31,9 +31,31 @@ Defaults are 6,000 estimated tokens for normal tasks and 1,500 for final verific
 
 A partial item is not a complete source. The agent is explicitly told not to treat it as complete. The full task result remains stored in the run record; this compiler only controls what is sent to the next model call.
 
-## The longer-term shared-memory design
+## Stage 2: durable project memory connected to agents
 
-Stage 1 improves within-run DAG handoffs. It does not yet provide durable cross-run project memory. That is the next core capability, and it should be built on top of this compiler rather than bolted on as another transcript store.
+K.E.Y. already had a tenant-scoped memory_items table and project-memory API for user-saved decisions/discoveries. This stage connects that existing store to the worker instead of creating a parallel memory database.
+
+- Before a task runs, the worker retrieves up to 12 matching project memories using PostgreSQL full-text search over the memory content and title.
+- Retrieval is limited to the run's project and workspace, checks active membership through RLS, and excludes expired or inactive entries.
+- Retrieved memories enter the same relevance-ranked context compiler as DAG dependency outputs, so one budget covers both sources.
+- User-created project decisions are labelled user-curated. Automatically generated handoffs are labelled agent-generated and unverified.
+- The worker asks each model for one compact KEY_HANDOFF block (maximum 1,200 characters). The parser removes that block from the visible task output and stores it separately as a project memory.
+- Handoffs containing common credential/private-key patterns are rejected. Agent handoffs expire after 90 days and exact duplicate notes are not stored again.
+- Worker access is restricted to project-scope SELECT and agent_handoff INSERT through a new RLS policy. The existing API role and user-facing project-memory endpoints remain separate.
+- Editing a project memory preserves its source/provenance metadata.
+
+This gives agents a durable, searchable project memory across runs without replaying entire transcripts or adding another inference call just to summarize completed work.
+
+### Trust and memory lifecycle
+
+Agent handoffs are observations, not verified facts. They carry the source run/task, provider/model, authority, and verification status. The prompt tells agents to prefer current user instructions and current evidence over historical memory. Users can review, edit, or delete entries through the existing project-memory API. Editing does not silently mark an agent observation as verified.
+
+### Retrieval strategy
+
+Project memory retrieval currently uses PostgreSQL full-text search with exact project/workspace filters. It does not use embeddings or an external vector service. Add semantic retrieval only after measuring a real recall gap and selecting an option that can run locally or be explicitly configured by the user. Do not make a paid embedding service a hidden prerequisite.
+
+Retrieval applies workspace/project authorization before ranking. A memory from another workspace must never enter a prompt. Conflicting or superseded claims should be surfaced with provenance, not silently merged into a single "truth".
+
 
 A future project memory record should be small, structured, and traceable:
 
@@ -81,4 +103,4 @@ Do not install a new memory server or copy a repository wholesale. K.E.Y. alread
 
 ## Validation status
 
-The compiler and regression tests have been added, but they have not been executed in this environment. Token savings are not yet claimed. The next validation step is to run the unit tests and compare actual provider-reported input tokens on matched tasks, with identical outputs and model settings.
+The compiler, project-memory bridge, and regression tests have been added, but they have not been executed in this environment. Token savings are not yet claimed. The next validation step is to run the unit tests and compare actual provider-reported input tokens on matched tasks, with identical outputs and model settings.
