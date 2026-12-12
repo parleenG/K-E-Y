@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import express from 'express';
+import { createMaxMonitoringRouter } from '../src/routes/max-monitoring.js';
+
+function fixture(subscription = { plan_code: 'pro', subscription_status: 'active', current_period_end: new Date(Date.now() + 86400000) }) {
+  const userId = randomUUID(), workspaceId = randomUUID(), secret = 'A'.repeat(64);
+  let saved = null;
+  const db = {
+    async query(sql, values = []) {
+      if (sql.includes('SELECT u.id,u.email,u.display_name')) return { rowCount: 1, rows: [{ id: userId, email: 'monitor@key.test', display_name: 'MAX User', email_verified_at: null, age_attested_at: new Date(), created_at: new Date() }] };
+      if (sql.startsWith('UPDATE sessions')) return { rowCount: 1, rows: [] };
+      if (sql.includes('SELECT w.id,w.name,m.role')) return { rowCount: 1, rows: [{ id: workspaceId, name: 'Workspace', role: 'owner' }] };
+      if (sql.includes('FROM public.max_subscriptions')) return { rowCount: subscription ? 1 : 0, rows: subscription ? [subscription] : [] };
+      if (sql.includes('FROM public.max_monitoring_jobs')) return { rowCount: saved ? 1 : 0, rows: saved ? [saved] : [] };
+      if (sql.includes('INSERT INTO public.max_monitoring_jobs')) {
+        saved = { enabled: values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {} };
+        return { rowCount: 1, rows: [saved] };
+      }
+      throw new Error('Unexpected SQL in MAX monitoring API test: ' + sql);
+    }
+  };
+  const databaseContext = {
+    async withUserTransaction(id, operation) { assert.equal(id, userId); return operation(db); },
+    async withWorkspaceTransaction(id, wid, operation) { assert.equal(id, userId); assert.equal(wid, workspaceId); return operation(db); }
+  };
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1/max/monitoring', createMaxMonitoringRouter({ databaseContext }));
+  app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
+  return { app, userId, workspaceId, secret, getSaved: () => saved };
+}
+
+async function withServer(fx, callback) {
+  const server = fx.app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
+  try { return await callback('http://127.0.0.1:' + server.address().port + '/api/v1/max/monitoring'); }
+  finally { await new Promise((resolve) => server.close(resolve)); }
+}
+
+test('MAX Pro user can enable and inspect scheduled workspace monitoring', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    const enabled = await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    assert.equal(enabled.status, 200);
+    assert.equal((await enabled.json()).monitoring.enabled, true);
+    assert.equal(fx.getSaved().enabled, true);
+    const read = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
+    assert.equal(read.status, 200);
+    assert.equal((await read.json()).monitoring.intervalSeconds, 21600);
+  });
+});
+
+test('MAX Free cannot enable background monitoring', async () => {
+  const fx = fixture({ plan_code: 'free', subscription_status: 'inactive' });
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    const response = await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, 'MAX_PRO_REQUIRED');
+    assert.equal(fx.getSaved(), null);
+  });
+});
