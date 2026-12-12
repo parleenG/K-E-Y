@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/KeyCompanion.jsx', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/key-companion.css', import.meta.url), 'utf8');
+const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 test('MAX is the default companion name and users can rename it', () => {
   assert.match(source, /DEFAULT_NAME\s*=\s*'MAX'/);
@@ -36,4 +37,10 @@ test('MAX uses a separate managed inference service for general conversation', (
 
 test('MAX sends the active workspace selection with Pro workspace context requests', () => {
   assert.match(source, /workspaceId: localStorage\.getItem\('key_workspace_id'\)/);
+});
+
+
+test('K.E.Y. persists the authenticated active workspace ID for MAX', () => {
+  assert.match(appSource, /localStorage\.setItem\('key_workspace_id', workspaceId\)/);
+  assert.match(appSource, /\}, \[workspaceId\]\)/);
 });
