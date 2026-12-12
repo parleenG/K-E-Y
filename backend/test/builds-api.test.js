@@ -190,7 +190,7 @@ test('build API uses optimistic concurrency and restores by appending a new vers
   const fx = fixture();
   await withServer(fx, async (base) => {
     const headers = authHeaders(fx);
-    const created = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId })) });
+    const created = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId })) });
     const initial = await created.json();
     const updated = await fetch(base + '/' + initial.build.id + '/versions', {
       method: 'POST', headers,
@@ -215,6 +215,9 @@ test('build API uses optimistic concurrency and restores by appending a new vers
     assert.equal(restoredBody.build.currentVersion, 3);
     assert.match(restoredBody.version.changeSummary, /Restored from version 1/);
     assert.equal(restoredBody.version.htmlDoc, artifact({ workspaceId: fx.workspaceId }).htmlDoc);
+    assert.equal(restoredBody.version.sourceRunId, fx.sourceRunId);
+    assert.equal(restoredBody.version.sourceRunVerification.verified, true);
+    assert.equal(restoredBody.version.sourceRunVerification.verificationStatus, 'verified');
   });
 });
 
