@@ -60,7 +60,7 @@ export function createMaxChatRouter({
   router.get('/status', authenticate, asyncRoute(async (req, res) => {
     if (!req.auth?.userId) return res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to check MAX service status.' } });
     const origin = req.get('origin');
-    if ((production && !origin) || (origin && origin !== webOrigin)) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
+    if (origin && origin !== webOrigin) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ configured: inferenceAdapter?.configured === true && typeof inferenceAdapter?.generate === 'function' });
   }));
