@@ -67,7 +67,7 @@ export function createMaxMonitoringRouter({
          VALUES($1,$2,$3,$4,CASE WHEN $4 THEN now() ELSE now()+interval '1 day' END)
          ON CONFLICT(workspace_id,user_id) DO UPDATE SET
            enabled=EXCLUDED.enabled,
-           next_run_at=CASE WHEN EXCLUDED.enabled THEN now() ELSE public.max_monitoring_jobs.next_run_at END,
+           next_run_at=CASE WHEN EXCLUDED.enabled THEN now() ELSE max_monitoring_jobs.next_run_at END,
            lease_until=NULL,leased_by=NULL,lease_token=NULL,last_error_code=NULL,updated_at=now()
          RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings`,
         [randomUUID(), workspaceId, req.auth.userId, enabled]
