@@ -82,6 +82,24 @@ test('MAX checkout fails closed when no billing provider is configured', async (
   });
 });
 
+test('MAX checkout stays disabled until both amount and currency are configured', async () => {
+  const fx = fixture(null, { async createCheckoutSession() { throw new Error('Checkout must remain disabled'); } }, 199, null);
+  await withServer(fx, async (base) => {
+    const status = await fetch(base, { headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret } });
+    const body = await status.json();
+    assert.equal(body.billingAvailable, false);
+    assert.equal(body.product.priceMinor, 199);
+    assert.equal(body.product.currency, null);
+    const checkout = await fetch(base + '/checkout', {
+      method: 'POST',
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(checkout.status, 503);
+    assert.equal((await checkout.json()).error.code, 'MAX_BILLING_NOT_CONFIGURED');
+  });
+});
+
 test('MAX checkout delegates only server-authenticated account and fixed product details', async () => {
   let received;
   const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } }, 199, 'USD');
