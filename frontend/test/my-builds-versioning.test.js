@@ -47,6 +47,10 @@ test('workspace build hydration stops after its effect is cancelled', () => {
 });
 
 
+test('restoring a build version keeps its source-run verification provenance', () => {
+  assert.ok(app.includes('sourceRunVerification: restored.version.sourceRunVerification || null'));
+});
+
 test('My Builds preserves and displays source-run verification provenance', () => {
   for (const fragment of [
     'sourceRunVerification: current?.sourceRunVerification || null',
