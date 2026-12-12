@@ -61,7 +61,7 @@ export default function KeyCompanion() {
   const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [watchtowerState, setWatchtowerState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [analysisState, setAnalysisState] = useState({ status: 'idle', stage: '', report: null, error: '' });
-  const [maxSubscription, setMaxSubscription] = useState({ loading: true, subscription: { planCode: 'free', hasProAccess: false }, product: { priceMinor: 199, currency: 'USD', interval: 'month' }, billingAvailable: false, error: '' });
+  const [maxSubscription, setMaxSubscription] = useState({ loading: true, subscription: { planCode: 'free', hasProAccess: false }, product: { priceMinor: null, currency: null, interval: 'month' }, billingAvailable: false, error: '' });
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -192,7 +192,9 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const isMaxPro = maxSubscription.subscription?.hasProAccess === true;
-  const maxPriceLabel = new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product?.currency || 'USD' }).format((maxSubscription.product?.priceMinor ?? 199) / 100);
+  const maxPriceLabel = Number.isSafeInteger(maxSubscription.product?.priceMinor) && maxSubscription.product.priceMinor > 0 && /^[A-Z]{3}$/.test(maxSubscription.product?.currency || '')
+    ? new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product.currency }).format(maxSubscription.product.priceMinor / 100)
+    : null;
 
   const openMaxUpgrade = useCallback((feature) => {
     setChatOpen(true);
@@ -738,7 +740,7 @@ export default function KeyCompanion() {
               <div className="key-companion-subscription">
                 <div className="key-companion-setting-label">MAX subscription</div>
                 <div className="key-companion-subscription-row"><strong>{maxSubscription.loading ? 'Checking plan…' : maxSubscription.error ? 'Status unavailable' : isMaxPro ? 'MAX Pro' : 'MAX Free'}</strong><span>{isMaxPro ? 'Active' : 'Optional upgrade'}</span></div>
-                {!isMaxPro && <><p>Unlock workspace analysis, indexing, Watchtower, token reports and proactive monitoring.</p><strong>{maxPriceLabel} / month</strong><button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button></>}
+                {!isMaxPro && <><p>Unlock workspace analysis, indexing, Watchtower, token reports and proactive monitoring.</p>{maxPriceLabel && <strong>{maxPriceLabel} / month</strong>}<button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={!maxSubscription.billingAvailable || checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button></>}
                 {isMaxPro && <p>Your MAX Pro access is active independently of your K.E.Y. workspace plan.</p>}
                 {checkoutMessage && <small role="status">{checkoutMessage}</small>}
                 {maxSubscription.error && <small role="status">{maxSubscription.error}</small>}
@@ -767,8 +769,8 @@ export default function KeyCompanion() {
             <div className="key-companion-max-upgrade">
               <div className="key-companion-intelligence-heading"><strong>Unlock MAX Pro</strong><span>Optional add-on</span></div>
               <p>Get deeper workspace intelligence, automatic indexing, Watchtower reviews, token reports and proactive monitoring. Your K.E.Y. subscription stays separate.</p>
-              <div className="key-companion-upgrade-price"><strong>{maxPriceLabel}</strong><span>/ month</span></div>
-              <button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button>
+              {maxPriceLabel ? <div className="key-companion-upgrade-price"><strong>{maxPriceLabel}</strong><span>/ month</span></div> : <p>MAX Pro pricing will be announced before checkout is enabled.</p>}
+              <button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={!maxSubscription.billingAvailable || checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button>
               <small>{maxSubscription.billingAvailable ? 'Checkout will open securely with the billing provider.' : 'Checkout is not connected yet. No payment will be taken.'}</small>
               {checkoutMessage && <small role="status">{checkoutMessage}</small>}
               <button type="button" className="key-companion-subtle" onClick={() => setUpgradeOpen(false)}>Maybe later</button>

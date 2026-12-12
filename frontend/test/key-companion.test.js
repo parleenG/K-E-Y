@@ -82,3 +82,11 @@ test('MAX refreshes the latest report immediately when acknowledgement loses a r
   assert.match(source, /\/api\/v1\/max\/monitoring\?workspaceId=/);
   assert.match(source, /A newer monitoring report arrived\. I have loaded it/);
 });
+
+
+test('MAX never displays an unapproved default price or enables unavailable checkout', () => {
+  assert.match(source, /MAX Pro pricing will be announced before checkout is enabled/);
+  assert.match(source, /disabled={!maxSubscription\.billingAvailable \|\| checkoutLoading}/);
+  assert.match(source, /maxSubscription\.product\?\.currency/);
+  assert.doesNotMatch(source, /priceMinor\s*:\s*199|priceMinor\s*\?\?\s*199/);
+});
