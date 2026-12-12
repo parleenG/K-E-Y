@@ -45,3 +45,13 @@ test('workspace build hydration stops after its effect is cancelled', () => {
   assert.ok(migrationLoop > detailHydration && migrationGuard > migrationLoop);
   assert.ok(stateGuard > migrationLoop && stateGuard < stateUpdate);
 });
+
+
+test('My Builds preserves and displays source-run verification provenance', () => {
+  for (const fragment of [
+    'sourceRunVerification: current?.sourceRunVerification || null',
+    'sourceRunVerification: saved.version.sourceRunVerification || null',
+    'Source run: {version.sourceRunVerification.verified ? \'verified\'',
+    'verificationStatus || \'not available\''
+  ]) assert.ok(app.includes(fragment), 'missing source verification visibility: ' + fragment);
+});
