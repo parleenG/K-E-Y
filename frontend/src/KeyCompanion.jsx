@@ -65,6 +65,7 @@ export default function KeyCompanion() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -218,6 +219,22 @@ export default function KeyCompanion() {
       setCheckoutLoading(false);
     }
   }, [showBubble]);
+
+  const toggleMaxMonitoring = useCallback(async () => {
+    if (!isMaxPro) { openMaxUpgrade('Automatic workspace monitoring'); return; }
+    if (!monitoringState.workspaceId) { setMonitoringState((current) => ({ ...current, error: 'No active workspace is available for monitoring.' })); return; }
+    const enabled = !monitoringState.enabled;
+    setMonitoringState((current) => ({ ...current, saving: true, error: '' }));
+    try {
+      const response = await fetch('/api/v1/max/monitoring', { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: monitoringState.workspaceId, enabled }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || 'Monitoring preference could not be saved.');
+      setMonitoringState((current) => ({ ...current, ...body.monitoring, saving: false, error: '' }));
+      showBubble(enabled ? 'Automatic workspace monitoring is enabled. MAX will check for new evidence on its scheduled cycle.' : 'Automatic workspace monitoring is paused.');
+    } catch (error) {
+      setMonitoringState((current) => ({ ...current, saving: false, error: error.message || 'Monitoring preference could not be saved.' }));
+    }
+  }, [isMaxPro, monitoringState.enabled, monitoringState.workspaceId, openMaxUpgrade, showBubble]);
 
   const startWorkspaceAnalysis = useCallback(async () => {
     if (!isMaxPro) { openMaxUpgrade('Workspace analysis'); return; }
@@ -455,6 +472,30 @@ export default function KeyCompanion() {
   }, []);
 
   useEffect(() => {
+    if (!isMaxPro) {
+      setMonitoringState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+      return undefined;
+    }
+    let active = true;
+    setMonitoringState((current) => ({ ...current, loading: true, error: '' }));
+    const loadMonitoring = async () => {
+      const identityResponse = await fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' });
+      const identity = await identityResponse.json().catch(() => ({}));
+      if (!identityResponse.ok) throw new Error('Sign in to load MAX monitoring settings.');
+      const workspaceId = identity.workspaces?.[0]?.id;
+      if (!workspaceId) throw new Error('No active workspace is available for monitoring.');
+      const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(workspaceId), { credentials: 'include', cache: 'no-store' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || 'MAX monitoring status is unavailable.');
+      if (active) setMonitoringState({ ...body.monitoring, loading: false, saving: false, workspaceId, error: '' });
+    };
+    loadMonitoring().catch((error) => {
+      if (active) setMonitoringState((current) => ({ ...current, loading: false, error: error.message || 'MAX monitoring status is unavailable.' }));
+    });
+    return () => { active = false; };
+  }, [isMaxPro]);
+
+  useEffect(() => {
     setTheme(profile.theme);
     const svg = botRef.current?.querySelector('#bot-body-rig');
     if (svg) {
@@ -594,6 +635,17 @@ export default function KeyCompanion() {
                 {checkoutMessage && <small role="status">{checkoutMessage}</small>}
                 {maxSubscription.error && <small role="status">{maxSubscription.error}</small>}
               </div>
+              {isMaxPro && (
+                <div className="key-companion-monitoring-settings">
+                  <div className="key-companion-setting-label">Background monitoring</div>
+                  <p>MAX checks workspace metadata and recorded provider signals every six hours. You can pause it at any time.</p>
+                  <button type="button" className="key-companion-upgrade-button" onClick={toggleMaxMonitoring} disabled={monitoringState.loading || monitoringState.saving}>{monitoringState.loading ? 'Loading monitoring…' : monitoringState.saving ? 'Saving…' : monitoringState.enabled ? 'Pause automatic monitoring' : 'Enable automatic monitoring'}</button>
+                  {monitoringState.lastScannedAt && <small>Last check: {new Date(monitoringState.lastScannedAt).toLocaleString()}</small>}
+                  {monitoringState.nextRunAt && monitoringState.enabled && <small>Next scheduled check: {new Date(monitoringState.nextRunAt).toLocaleString()}</small>}
+                  {monitoringState.error && <small role="status">{monitoringState.error}</small>}
+                  {monitoringState.lastErrorCode && <small role="status">Last scan status: {monitoringState.lastErrorCode}</small>}
+                </div>
+              )}
               <button type="button" className="key-companion-subtle" onClick={() => setSettingsOpen(false)}>Done</button>
             </div>
           )}
@@ -613,6 +665,18 @@ export default function KeyCompanion() {
               <span>Send a little gift</span>
               {[{ icon: '🔋', label: 'Energy Cell', points: 5 }, { icon: '🍩', label: 'Cyber Donut', points: 7 }, { icon: '🔑', label: 'Golden Key', points: 8 }, { icon: '💎', label: 'Blue Crystal', points: 10 }, { icon: '👑', label: 'Royal Crown', points: 12, crown: true }].map((gift) => <button key={gift.label} type="button" onClick={() => giveGift(gift)}><span>{gift.icon}</span><small>{gift.label}</small></button>)}
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
+            </div>
+          )}
+          {monitoringState.enabled && monitoringState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>MAX Background Monitoring</strong><span>Scheduled review</span></div>
+              <p>Last checked {new Date(monitoringState.report.generatedAt).toLocaleString()} · {monitoringState.report.indexedItems} indexed metadata records</p>
+              {monitoringState.report.findings?.length ? monitoringState.report.findings.map((finding) => (
+                <div className="key-companion-intelligence-usage" key={finding.id}>
+                  <span>{finding.severity === 'warning' ? '⚠ ' : '• '}{finding.title}</span><small>{finding.detail}</small>
+                </div>
+              )) : <p>No findings were recorded in the latest monitoring window.</p>}
+              <small className="key-companion-preview-note">Read-only signals. MAX does not infer provider quotas or claim root causes.</small>
             </div>
           )}
           {analysisState.status === 'running' && (
