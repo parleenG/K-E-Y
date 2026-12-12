@@ -1,41 +1,43 @@
 # MAX release readiness
 
-This document separates product-code readiness from external-service activation. MAX is not release-complete merely because its UI is present.
+This document tracks the integrated MAX release candidate. Product-code completion, test verification and external-service activation are separate gates.
 
-## Product capabilities
+## Integrated product capabilities
 
 - [x] Built-in MAX companion, guided navigation, settings, voice input/output support and conversational interface.
 - [x] Independent MAX Free / MAX Pro entitlement model, separate from K.E.Y. workspace plans.
-- [x] Read-only workspace metadata index with member isolation and bounded source sizes.
+- [x] Read-only, member-scoped workspace metadata index with bounded source sizes.
 - [x] Evidence-backed token usage reports, Watchtower findings and workspace analysis.
 - [x] Opt-in scheduled monitoring with leases, retries, MAX Pro entitlement checks and metadata-only findings.
-- [ ] Workspace-aware MAX Pro conversation context — PR #73 requires exact-head CI and review.
-- [ ] Remove unapproved MAX Pro price defaults and keep checkout unavailable — now included in PR #77.
-- [ ] Complete worker read permissions and narrow worker membership visibility while retaining forced RLS — PR #75 requires exact-head CI and review.
-- [ ] Expose index freshness, bounded coverage, persistent in-app alert preferences and exact-report acknowledgement — included together in PR #77.
+- [x] MAX Pro workspace-aware conversation context, explicitly opt-in and limited to allowlisted metadata.
+- [x] Worker read permissions and self-membership RLS policy; queue/report writes are column-scoped.
+- [x] Index freshness and bounded-coverage disclosures, persistent in-app alert preferences and exact-report acknowledgement.
+- [x] Remove unapproved MAX Pro price defaults; checkout fails closed unless a valid price, currency and billing adapter are configured.
+- [x] Deterministic offline guidance when managed MAX inference is unavailable; no fallback to customer BYOK credentials.
 
-## Review and merge order
+The integration branch consolidates the implementation from PRs #73, #75 and #77. Do not merge those source PRs separately while this consolidated candidate is under review. PRs #76 and #82 remain superseded by the changes already incorporated into PR #77.
 
-1. Review and merge PR #75 first; it adds the missing worker read grants and a dedicated self-membership RLS policy.
-2. Merge PR #73 after its exact-head CI passes; it also updates the MAX companion shell.
-3. Merge PR #77 last, after PR #75 and PR #73. It contains the monitoring freshness changes previously in PR #76, the alert/acknowledgement work, and the price-safety changes previously in PR #82.
-4. PRs #76 and #82 are superseded by the corresponding changes now included in PR #77; do not merge them separately.
+## Verification still required
 
-No PR should be merged while its required CI has not actually executed and passed.
+- [ ] Run the full backend test suite and PostgreSQL migration/role integration tests on the exact candidate head.
+- [ ] Run frontend contract tests, lint and production build on the exact candidate head.
+- [ ] Review the final diff and verify the worker's effective column privileges and forced RLS against a disposable test database.
+- [ ] Complete authenticated member-isolation and end-to-end MAX acceptance tests.
+- [ ] Confirm all MAX migrations are applied to the intended production schema only after explicit approval.
+
+GitHub Actions on the source branches have failed before job steps were initialized. The available job records contain no step results, and no successful test/build result is claimed for this candidate. The local execution environment currently has no dependency cache or package-registry network access, so it cannot independently run the dependency-based suites.
 
 ## External activation gates
-
-These are intentionally outside the current code-development milestone:
 
 1. **Managed MAX inference:** select the platform-owned provider and model; approve a spend ceiling; configure an HTTPS endpoint and server-only secret; review provider data-processing terms and user disclosure. Until then, general managed reasoning remains unavailable and MAX must not fall back to customer BYOK credentials.
 2. **MAX payments:** approve price/currency and cancellation/refund policy; choose a payment provider; implement verified webhook handling, idempotency, entitlement reconciliation and checkout testing. No price is approved and no payment is active.
 3. **External notifications:** email, browser push and mobile push require separate provider selection, consent/preferences, delivery retries and unsubscribe controls. Current alert preference is an in-app report indicator only.
-4. **Database rollout:** migrations 026 and 027 are not applied to the live database. Apply only after PR review, exact-head CI and explicit production migration approval.
+4. **Database rollout:** the connected Supabase database currently lacks the MAX tables from migrations 023–025, as well as the new changes in migrations 026–027. Apply the complete ordered migration set only after review, successful test validation and explicit production migration approval. Do not apply 026/027 in isolation.
 5. **Production rollout:** configure secrets in the hosting secret manager, verify HTTPS/CORS/session settings, run migration and role smoke tests, verify worker health, then run member-isolation and end-to-end MAX acceptance checks.
 
 ## Release acceptance
 
-- CI passes on the exact merge commits, including backend tests, migration application against PostgreSQL, frontend build and full test suite.
+- CI passes on the exact merge commit, including backend tests, migration application against PostgreSQL, frontend build and full test suite.
 - Every MAX Pro read remains authenticated and member/workspace scoped; workspace metadata sources remain read-only to the worker, queue/report writes are column-scoped, and forced RLS remains enabled.
 - Worker membership lookup can see only its own active membership in the exact transaction workspace; queue access cannot read report payloads, alert preferences or acknowledgements.
 - No prompt, chat content, task instructions, provider credentials or generated source enters workspace metadata indexing or monitoring reports.
@@ -47,4 +49,4 @@ These are intentionally outside the current code-development milestone:
 
 ## Current status
 
-MAX product code remains in review and validation. GitHub Actions jobs have been failing before step initialization, so application tests and builds have not been validated by CI on the latest changes. No live migrations, production deployment, managed inference spend or payment activation have been performed.
+The MAX implementation from PRs #73, #75 and #77 is consolidated on the integration branch. Static integration checks confirm the workspace-context UI, offline guidance, managed-service status, monitoring preferences, exact-report acknowledgement and fail-closed pricing are present. Full tests/builds have not yet been verified on the candidate head. No live migrations, production deployment, managed inference spend or payment activation have been performed.
