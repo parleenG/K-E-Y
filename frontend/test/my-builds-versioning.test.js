@@ -89,10 +89,19 @@ test('uncertain build-version saves reconcile against authoritative server histo
 test('late My Builds mutations cannot overwrite a newly selected workspace', () => {
   assert.ok(app.includes('const workspaceIdRef = useRef(workspaceId);'));
   assert.ok(app.includes('workspaceIdRef.current = workspaceId;'));
-  for (const anchor of [
-    'const saved = await readProviderApiResponse(response);\\n            if (workspaceIdRef.current !== workspaceId) return;\\n            setBuilds',
-    'const saved = await readProviderApiResponse(response);\\n            if (workspaceIdRef.current !== workspaceId) return;\\n            const published',
-    '} catch (buildSaveError) {\\n          if (workspaceIdRef.current !== workspaceId) return;',
-    '}).then(readProviderApiResponse);\\n              if (workspaceIdRef.current !== workspaceId) return;\\n              const versions'
-  ]) assert.ok(app.includes(anchor), 'missing workspace mutation fence: ' + anchor);
+
+  const buildFlow = app.indexOf('const extractedBuild = extractRunnableBuildArtifact({');
+  const updateResponse = app.indexOf('const saved = await readProviderApiResponse(response);', buildFlow);
+  const updateFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', updateResponse);
+  const updateState = app.indexOf('setBuilds((previous) => previous.map((build) => build.id === targetBuild.id', updateResponse);
+  assert.ok(buildFlow >= 0 && updateResponse > buildFlow && updateFence > updateResponse && updateState > updateFence);
+
+  const createResponse = app.indexOf('const saved = await readProviderApiResponse(response);', updateFence + 1);
+  const createFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', createResponse);
+  const publishState = app.indexOf('setBuilds((previous) => [published, ...previous])', createResponse);
+  assert.ok(createResponse > updateFence && createFence > createResponse && publishState > createFence);
+
+  const saveCatch = app.indexOf('} catch (buildSaveError) {', publishState);
+  const catchFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', saveCatch);
+  assert.ok(saveCatch > publishState && catchFence > saveCatch);
 });
