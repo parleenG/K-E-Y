@@ -5,7 +5,7 @@ import express from 'express';
 import { createMaxSubscriptionRouter } from '../src/routes/max-subscription.js';
 import { hasMaxProAccess, maxSubscriptionPayload } from '../src/max/subscription.js';
 
-function fixture(record = null, billingProvider = null, priceMinor = null) {
+function fixture(record = null, billingProvider = null, priceMinor = null, currency = null) {
   const userId = randomUUID();
   const secret = 'A'.repeat(64);
   const db = {
@@ -25,7 +25,7 @@ function fixture(record = null, billingProvider = null, priceMinor = null) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider, priceMinor }));
+  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider, priceMinor, currency }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
   return { app, userId, secret };
 }
@@ -42,6 +42,7 @@ test('MAX Free is independent from the K.E.Y. workspace plan and has no Pro acce
   assert.equal(payload.subscription.planCode, 'free');
   assert.equal(payload.subscription.hasProAccess, false);
   assert.equal(payload.product.priceMinor, null);
+  assert.equal(payload.product.currency, null);
   assert.equal(payload.product.interval, 'month');
 });
 
@@ -64,6 +65,7 @@ test('MAX subscription endpoint returns private account entitlement and configur
     assert.equal(body.subscription.planCode, 'free');
     assert.equal(body.billingAvailable, false);
     assert.equal(body.product.priceMinor, null);
+    assert.equal(body.product.currency, null);
   });
 });
 
@@ -82,7 +84,7 @@ test('MAX checkout fails closed when no billing provider is configured', async (
 
 test('MAX checkout delegates only server-authenticated account and fixed product details', async () => {
   let received;
-  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } }, 199);
+  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } }, 199, 'USD');
   await withServer(fx, async (base) => {
     const response = await fetch(base + '/checkout', {
       method: 'POST',
