@@ -202,22 +202,25 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
       const current=build.rows[0];
       if(current.created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the build creator or a workspace administrator can restore this build.');
       if(current.current_version!==baseVersion) throw apiError(409,'BUILD_VERSION_CONFLICT','This build changed. Reload before restoring a version.');
-      const prior=await db.query('SELECT * FROM build_artifact_versions WHERE workspace_id=$1 AND build_id=$2 AND version=$3',[workspaceId,req.params.id,version]);
+      const prior=await db.query(
+        'SELECT v.*,r.result AS source_run_result FROM build_artifact_versions v LEFT JOIN runs r ON r.workspace_id=v.workspace_id AND r.id=v.source_run_id WHERE v.workspace_id=$1 AND v.build_id=$2 AND v.version=$3',
+        [workspaceId,req.params.id,version]
+      );
       if(!prior.rowCount) throw apiError(404,'BUILD_VERSION_NOT_FOUND','The requested version was not found.');
       const nextVersion=current.current_version+1,source=prior.rows[0];
       const restored=await db.query(
-        'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *',
-        [randomUUID(),workspaceId,req.params.id,nextVersion,req.auth.userId,'Restore version '+version,'Restored from version '+version,source.language,source.html_doc,JSON.stringify(source.source_files||[])]
+        'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING *',
+        [randomUUID(),workspaceId,req.params.id,nextVersion,source.source_run_id,req.auth.userId,'Restore version '+version,'Restored from version '+version,source.language,source.html_doc,JSON.stringify(source.source_files||[])]
       );
       const updated=await db.query('UPDATE build_artifacts SET current_version=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,project_id,title,objective,current_version,status,created_at,updated_at',
         [workspaceId,req.params.id,nextVersion]);
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'build.version_restored','build',req.params.id,{restoredVersion:version,newVersion:nextVersion}]);
-      return {build:updated.rows[0],version:restored.rows[0]};
+      return {build:updated.rows[0],version:restored.rows[0],sourceRunResult:source.source_run_result};
     });
     if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
     res.setHeader('Cache-Control','no-store');
-    return res.status(201).json({build:publicBuild(result.build),version:publicVersion(result.version)});
+    return res.status(201).json({build:publicBuild(result.build),version:publicVersion(result.version,result.sourceRunResult)});
   }));
 
   router.delete('/:id',authenticate,asyncRoute(async(req,res)=>{
