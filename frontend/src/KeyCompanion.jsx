@@ -496,6 +496,23 @@ export default function KeyCompanion() {
   }, [isMaxPro]);
 
   useEffect(() => {
+    if (!isMaxPro || !monitoringState.enabled || !monitoringState.workspaceId) return undefined;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(monitoringState.workspaceId), { credentials: 'include', cache: 'no-store' });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body?.error?.message || 'MAX monitoring status is unavailable.');
+        if (active) setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId: current.workspaceId, loading: false, saving: false, error: '' }));
+      } catch (error) {
+        if (active) setMonitoringState((current) => ({ ...current, error: error.message || 'MAX monitoring status is unavailable.' }));
+      }
+    };
+    const timer = window.setInterval(refresh, 60000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [isMaxPro, monitoringState.enabled, monitoringState.workspaceId]);
+
+  useEffect(() => {
     setTheme(profile.theme);
     const svg = botRef.current?.querySelector('#bot-body-rig');
     if (svg) {
@@ -667,7 +684,7 @@ export default function KeyCompanion() {
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
             </div>
           )}
-          {monitoringState.enabled && monitoringState.report && (
+          {monitoringState.enabled && monitoringState.lastScannedAt && monitoringState.report?.generatedAt && (
             <div className="key-companion-intelligence">
               <div className="key-companion-intelligence-heading"><strong>MAX Background Monitoring</strong><span>Scheduled review</span></div>
               <p>Last checked {new Date(monitoringState.report.generatedAt).toLocaleString()} · {monitoringState.report.indexedItems} indexed metadata records</p>
