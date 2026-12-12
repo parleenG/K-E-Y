@@ -476,7 +476,25 @@ export default function KeyCompanion() {
                 <div><strong>{usageReportState.report.totals.failedEvents}</strong><small>Failures</small></div>
               </div>
               <div className="key-companion-intelligence-usage">
-                <span>Known estimated cost</span><strong>{usageReportState.report.totals.pricedEvents ? '
+                <span>Known estimated cost</span>
+                <strong>{usageReportState.report.totals.pricedEvents ? '$' + usageReportState.report.totals.knownEstimatedCostUsd.toFixed(6) : 'Not available'}</strong>
+                <small>{usageReportState.report.totals.pricedEvents} priced · {usageReportState.report.totals.unpricedEvents} unpriced events</small>
+              </div>
+              {usageReportState.report.providerModels.slice(0, 5).map((item) => (
+                <div className="key-companion-intelligence-usage" key={item.provider + item.modelId}>
+                  <span>{item.provider} · {item.modelId}</span><strong>{item.totalTokens.toLocaleString()} tokens</strong>
+                  <small>{item.events} events · {item.failedEvents} failed · {item.retriedEvents} retries</small>
+                </div>
+              ))}
+              {usageReportState.report.findings.map((finding) => <p key={finding.type + finding.title}><strong>{finding.title}:</strong> {finding.detail}</p>)}
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={exportTokenReport}>Export CSV</button>
+                <button type="button" onClick={() => startTokenReport(usageReportState.period)}>Refresh</button>
+              </div>
+              <small className="key-companion-preview-note">Evidence-based report. Retries are not automatically classified as waste; unpriced usage is excluded from the known cost subtotal. Provider quota availability is not assumed.</small>
+            </div>
+          )}
+          {scanState.status === 'scanning' && (
             <div className="key-companion-intelligence">
               <strong>Workspace scan · read only</strong>
               <p>Reviewing {scanState.stage || 'workspace'}…</p>
