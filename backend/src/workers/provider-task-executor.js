@@ -77,6 +77,7 @@ export function createProviderTaskExecutor({
     delete executionInput.agentInstructions;
     delete executionInput.fallbackRoutes;
     delete executionInput.maxContextTokens;
+    delete executionInput.maxSharedContextTokens;
     const candidateRoutes = [
       { providerConnectionId: task.providerConnectionId, modelId },
       ...(Array.isArray(taskInput.fallbackRoutes) ? taskInput.fallbackRoutes.slice(0, 3) : [])
@@ -104,7 +105,7 @@ export function createProviderTaskExecutor({
       return {provider:row.provider,baseUrl:row.base_url,secret:session.secret,connectionId:row.id};
     });
 
-    const requestedContextTokens=Number(taskInput.maxContextTokens);
+    const requestedContextTokens=Number(taskInput.maxSharedContextTokens??taskInput.maxContextTokens);
     const defaultContextTokens=task.key==='final_verification'?1500:6000;
     const contextPack=compileDependencyContext({
       dependencyResults:[
