@@ -30,5 +30,5 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /fetch\('\/api\/v1\/max\/chat'/);
   assert.match(source, /key-companion-managed-note/);
   assert.match(source, /independent reasoning service is not connected yet/);
-  assert.match(source, /JSON\.stringify\(\{ messages: history \}\)/);
+  assert.match(source, /JSON\.stringify\(\{ messages: history, includeWorkspaceContext: isMaxPro \}\)/);
 });
