@@ -77,7 +77,7 @@ test('provider executor compiles dependency context within a task-specific budge
   });
   const result=await execute({
     userId:'user-1',workspaceId:'workspace-1',
-    task:{...task,key:'implementation',title:'Review authentication security',instructions:'Find session and JWT vulnerabilities.',input:{...task.input,maxContextTokens:512},dependencyResults:[
+    task:{...task,key:'implementation',title:'Review authentication security',instructions:'Find session and JWT vulnerabilities.',input:{...task.input,maxSharedContextTokens:512},dependencyResults:[
       {task_key:'ui',title:'UI layout',output:'Sidebar cards and responsive spacing.'},
       {task_key:'auth',title:'Authentication security findings',output:'JWT refresh tokens must be rotated and session revocation must be checked.'},
       {task_key:'auth_duplicate',title:'Authentication notes',output:'JWT refresh tokens must be rotated and session revocation must be checked.'}
@@ -104,7 +104,7 @@ test('provider executor marks dependency excerpts as partial when the context bu
   });
   const result=await execute({
     userId:'user-1',workspaceId:'workspace-1',
-    task:{...task,input:{...task.input,maxContextTokens:256},dependencyResults:[
+    task:{...task,input:{...task.input,maxSharedContextTokens:256},dependencyResults:[
       {task_key:'source',title:'Large source',output:'Relevant evidence '.repeat(2000)}
     ]}
   });
