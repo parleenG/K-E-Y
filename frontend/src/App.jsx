@@ -7120,6 +7120,7 @@ Return ONLY valid JSON matching this schema:
                         language: restored.version.language,
                         sourceFiles: restored.version.sourceFiles || [],
                         currentVersion: restored.build.currentVersion,
+                        sourceRunVerification: restored.version.sourceRunVerification || null,
                         updatedAt: restored.build.updatedAt,
                         versions: [restored.version, ...(item.versions || [])]
                       } : item));
