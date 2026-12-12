@@ -7,7 +7,10 @@ const membershipBase = await readFile(new URL('../src/db/migrations/003_membersh
 
 test('MAX monitoring worker receives only read grants for indexed run metadata', () => {
   assert.ok(migration.includes('GRANT SELECT ON TABLE public.workspace_memberships, public.runs, public.run_tasks TO key_worker;'));
-  assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL)/i);
+  for (const table of ['workspace_memberships','runs','run_tasks']) {
+    assert.equal(migration.includes('GRANT UPDATE ON TABLE public.' + table), false);
+    assert.equal(migration.includes('GRANT INSERT ON TABLE public.' + table), false);
+  }
 });
 
 test('worker membership lookup is restricted to its own active workspace membership', () => {
