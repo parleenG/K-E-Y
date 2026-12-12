@@ -406,7 +406,7 @@ export default function KeyCompanion() {
     setAssistantState({ status: 'running' });
     try {
       const history = [...messages.slice(-10).map((message) => ({ role: message.role, content: message.text })), { role: 'user', content: query }];
-      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro }) });
+      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro, workspaceId: localStorage.getItem('key_workspace_id') || undefined }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         const error = new Error(body?.error?.message || 'MAX could not complete this response.');
