@@ -16,7 +16,7 @@ function fixture(subscription = { plan_code: 'pro', subscription_status: 'active
       if (sql.includes('FROM public.max_monitoring_jobs')) return { rowCount: saved ? 1 : 0, rows: saved ? [saved] : [] };
       if (sql.includes('INSERT INTO public.max_monitoring_jobs')) {
         const preferencesOnly = sql.includes('notifications_enabled');
-        saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {}, notifications_enabled: preferencesOnly ? values[3] : true, last_findings_hash: null, acknowledged_report_hash: null, acknowledged_at: null };
+        saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {}, notifications_enabled: preferencesOnly ? values[3] : (saved?.notifications_enabled ?? true), last_findings_hash: null, acknowledged_report_hash: null, acknowledged_at: null };
         return { rowCount: 1, rows: [saved] };
       }
       if (sql.includes('UPDATE public.max_monitoring_jobs')) {
@@ -83,7 +83,7 @@ test('MAX Pro can independently control in-app alert visibility and acknowledge 
 
     fx.getSaved().last_findings = { generatedAt: '2026-12-12T12:00:00.000Z', findings: [{ type: 'failed_workflows' }] };
     fx.getSaved().last_findings_hash = 'a'.repeat(64);
-    const acknowledged = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId }) });
+    const acknowledged = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, reportHash: 'a'.repeat(64) }) });
     assert.equal(acknowledged.status, 200);
     const body = await acknowledged.json();
     assert.equal(body.monitoring.reportAcknowledged, true);
@@ -102,8 +102,22 @@ test('MAX monitoring acknowledgement requires an existing report', async () => {
   await withServer(fx, async (base) => {
     const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
     await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
-    const response = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId }) });
+    const response = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, reportHash: 'a'.repeat(64) }) });
     assert.equal(response.status, 409);
-    assert.equal((await response.json()).error.code, 'NO_REPORT_TO_ACKNOWLEDGE');
+    assert.equal((await response.json()).error.code, 'REPORT_CHANGED');
+  });
+});
+
+
+test('MAX cannot acknowledge a report that changed after it was displayed', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    fx.getSaved().last_findings_hash = 'b'.repeat(64);
+    const response = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, reportHash: 'a'.repeat(64) }) });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error.code, 'REPORT_CHANGED');
+    assert.equal(fx.getSaved().acknowledged_report_hash, null);
   });
 });
