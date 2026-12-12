@@ -95,6 +95,12 @@ export function createMaxMonitoringWorker({
     const report = buildMaxMonitoringFindings({
       snapshot: { ...result.index.snapshot, indexedItems: result.index.indexedItems },
       providerUsage: result.usage,
+      indexMetadata: {
+        lastIndexedAt: result.index.lastIndexedAt,
+        sourceWatermarks: result.index.sourceWatermarks,
+        counts: result.index.counts,
+        completeWithinWindow: result.index.completeWithinWindow
+      },
       now: now()
     });
     await updateJob(job,
