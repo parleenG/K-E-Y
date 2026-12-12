@@ -80,9 +80,9 @@ test('tiered pricing catalogue enforces token bands and records verified Gemini 
 const projectHandoffMigrationUrl = new URL('../src/db/migrations/028_project_agent_handoff_memory.sql', import.meta.url);
 test('project handoff memory is workspace-scoped and available only to the worker role', async () => {
   const sql = await readFile(projectHandoffMigrationUrl, 'utf8');
-  assert.match(sql, /GRANT SELECT, INSERT ON public\\.memory_items TO key_worker/);
-  assert.match(sql, /CREATE POLICY worker_project_memory_select ON public\\.memory_items/);
-  assert.match(sql, /CREATE POLICY worker_project_memory_insert ON public\\.memory_items/);
+  assert.match(sql, /GRANT SELECT, INSERT ON public\.memory_items TO key_worker/);
+  assert.match(sql, /CREATE POLICY worker_project_memory_select ON public\.memory_items/);
+  assert.match(sql, /CREATE POLICY worker_project_memory_insert ON public\.memory_items/);
   assert.match(sql, /scope='project'/);
   assert.match(sql, /source_type='agent_handoff'/);
   assert.match(sql, /workspace_memberships/);
