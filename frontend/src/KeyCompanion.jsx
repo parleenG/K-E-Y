@@ -61,7 +61,7 @@ export default function KeyCompanion() {
   const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [watchtowerState, setWatchtowerState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [analysisState, setAnalysisState] = useState({ status: 'idle', stage: '', report: null, error: '' });
-  const [maxSubscription, setMaxSubscription] = useState({ loading: true, subscription: { planCode: 'free', hasProAccess: false }, product: { priceMinor: null, currency: 'USD', interval: 'month' }, billingAvailable: false, error: '' });
+  const [maxSubscription, setMaxSubscription] = useState({ loading: true, subscription: { planCode: 'free', hasProAccess: false }, product: { priceMinor: null, currency: null, interval: 'month' }, billingAvailable: false, error: '' });
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -192,8 +192,8 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const isMaxPro = maxSubscription.subscription?.hasProAccess === true;
-  const maxPriceLabel = Number.isSafeInteger(maxSubscription.product?.priceMinor) && maxSubscription.product.priceMinor > 0
-    ? new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product?.currency || 'USD' }).format(maxSubscription.product.priceMinor / 100)
+  const maxPriceLabel = Number.isSafeInteger(maxSubscription.product?.priceMinor) && maxSubscription.product.priceMinor > 0 && /^[A-Z]{3}$/.test(maxSubscription.product?.currency || '')
+    ? new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product.currency }).format(maxSubscription.product.priceMinor / 100)
     : null;
 
   const openMaxUpgrade = useCallback((feature) => {
