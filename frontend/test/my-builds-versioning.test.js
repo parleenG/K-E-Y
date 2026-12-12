@@ -85,3 +85,33 @@ test('uncertain build-version saves reconcile against authoritative server histo
     'The save response was interrupted'
   ]) assert.ok(app.includes(fragment), 'missing save reconciliation behavior: ' + fragment);
 });
+
+test('late My Builds mutations cannot overwrite a newly selected workspace', () => {
+  assert.ok(app.includes('const workspaceIdRef = useRef(workspaceId);'));
+  assert.ok(app.includes('workspaceIdRef.current = workspaceId;'));
+
+  const buildFlow = app.indexOf('const extractedBuild = extractRunnableBuildArtifact({');
+  const updateResponse = app.indexOf('const saved = await readProviderApiResponse(response);', buildFlow);
+  const updateFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', updateResponse);
+  const updateState = app.indexOf('setBuilds((previous) => previous.map((build) => build.id === targetBuild.id', updateResponse);
+  assert.ok(buildFlow >= 0 && updateResponse > buildFlow && updateFence > updateResponse && updateState > updateFence);
+
+  const createResponse = app.indexOf('const saved = await readProviderApiResponse(response);', updateFence + 1);
+  const createFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', createResponse);
+  const publishState = app.indexOf('setBuilds((previous) => [published, ...previous])', createResponse);
+  assert.ok(createResponse > updateFence && createFence > createResponse && publishState > createFence);
+
+  const saveCatch = app.indexOf('} catch (buildSaveError) {', publishState);
+  const catchFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', saveCatch);
+  assert.ok(saveCatch > publishState && catchFence > saveCatch);
+
+  const archiveHandler = app.indexOf('onDeleteBuild={async (id) => {');
+  const archiveResponse = app.indexOf('}).then(readProviderApiResponse);', archiveHandler);
+  const archiveFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', archiveResponse);
+  assert.ok(archiveHandler >= 0 && archiveResponse > archiveHandler && archiveFence > archiveResponse);
+
+  const restoreHandler = app.indexOf('onRestoreVersion={async (id, version) => {');
+  const restoreResponse = app.indexOf('}).then(readProviderApiResponse);', restoreHandler);
+  const restoreFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', restoreResponse);
+  assert.ok(restoreHandler >= 0 && restoreResponse > restoreHandler && restoreFence > restoreResponse);
+});

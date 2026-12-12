@@ -5050,6 +5050,9 @@ function KEYOSApp() {
     }
   });
 
+  const workspaceIdRef = useRef(workspaceId);
+  workspaceIdRef.current = workspaceId;
+
   const [projects, setProjects] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('key_projects_v1') || 'null');
@@ -6676,6 +6679,7 @@ Return ONLY valid JSON matching this schema:
               })
             });
             const saved = await readProviderApiResponse(response);
+            if (workspaceIdRef.current !== workspaceId) return;
             setBuilds((previous) => previous.map((build) => build.id === targetBuild.id
               ? {
                   ...build,
@@ -6710,6 +6714,7 @@ Return ONLY valid JSON matching this schema:
               })
             });
             const saved = await readProviderApiResponse(response);
+            if (workspaceIdRef.current !== workspaceId) return;
             const published = {
               ...extractedBuild,
               sourceFiles: saved.version.sourceFiles || extractedBuild.sourceFiles || [],
@@ -6725,11 +6730,13 @@ Return ONLY valid JSON matching this schema:
             showToast(`Build "${published.title}" published to My Builds.`, 'success');
           }
         } catch (buildSaveError) {
+          if (workspaceIdRef.current !== workspaceId) return;
           if (targetBuild) {
             try {
               const detail = await fetch(`/api/v1/builds/${encodeURIComponent(targetBuild.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, {
                 credentials: 'include'
               }).then(readProviderApiResponse);
+              if (workspaceIdRef.current !== workspaceId) return;
               const versions = detail.versions || [];
               const recoveredVersion = backendRunId ? versions.find((version) => version.sourceRunId === backendRunId) : null;
               const current = detail.currentVersion || null;
@@ -7179,7 +7186,9 @@ Return ONLY valid JSON matching this schema:
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ workspaceId })
                         }).then(readProviderApiResponse);
+                        if (workspaceIdRef.current !== workspaceId) return;
                       } catch (error) {
+                        if (workspaceIdRef.current !== workspaceId) return;
                         showToast(error.message || 'Unable to archive this build.', 'error');
                         return;
                       }
@@ -7223,6 +7232,7 @@ Return ONLY valid JSON matching this schema:
                             sourceFiles: build.sourceFiles || []
                           })
                         }).then(readProviderApiResponse);
+                        if (workspaceIdRef.current !== workspaceId) return;
                         const migrated = {
                           ...build,
                           clientBuildId: build.clientBuildId || null,
@@ -7238,6 +7248,7 @@ Return ONLY valid JSON matching this schema:
                         setBuilds((previous) => previous.map((item) => item.id === id ? migrated : item));
                         build = migrated;
                       } catch (error) {
+                        if (workspaceIdRef.current !== workspaceId) return;
                         showToast(error.message || 'Unable to move this local build into workspace storage.', 'error');
                         return;
                       }
@@ -7259,6 +7270,7 @@ Return ONLY valid JSON matching this schema:
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ workspaceId, version, baseVersion: build.currentVersion || 1 })
                       }).then(readProviderApiResponse);
+                      if (workspaceIdRef.current !== workspaceId) return;
                       setBuilds((previous) => previous.map((item) => item.id === id ? {
                         ...item,
                         htmlDoc: restored.version.htmlDoc,
@@ -7271,6 +7283,7 @@ Return ONLY valid JSON matching this schema:
                       } : item));
                       showToast(`Restored version ${version} as new version ${restored.build.currentVersion}.`, 'success');
                     } catch (error) {
+                      if (workspaceIdRef.current !== workspaceId) return;
                       showToast(error.message || 'Unable to restore this version.', 'error');
                     }
                   }}
