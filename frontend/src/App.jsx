@@ -6777,7 +6777,7 @@ Return ONLY valid JSON matching this schema:
               showToast('The save response was interrupted, and the server could not confirm its outcome. Reopen My Builds when the connection returns to reconcile the latest version.', 'warning');
             }
           } else {
-            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, syncStatus: 'pending', currentVersion: 1 };
+            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, syncStatus: 'failed', currentVersion: 1 };
             setBuilds((previous) => [localOnlyBuild, ...previous]);
             setSelectedBuildId(localOnlyBuild.id);
             showToast('Build preview created locally, but could not sync to workspace storage.', 'error');
