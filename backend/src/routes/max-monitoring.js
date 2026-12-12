@@ -27,6 +27,7 @@ export function createMaxMonitoringRouter({
   function serialize(row) {
     const hasReport = !!row?.last_findings_hash;
     const acknowledged = hasReport && row.acknowledged_report_hash === row.last_findings_hash;
+    const hasFindings = Array.isArray(row?.last_findings?.findings) && row.last_findings.findings.length > 0;
     return row ? {
       enabled: row.enabled,
       intervalSeconds: row.interval_seconds,
@@ -39,7 +40,7 @@ export function createMaxMonitoringRouter({
       reportAcknowledged: acknowledged,
       acknowledgedAt: acknowledged ? row.acknowledged_at : null,
       hasUnacknowledgedReport: hasReport && !acknowledged,
-      showInAppAlert: hasReport && !acknowledged && row.notifications_enabled !== false
+      showInAppAlert: hasReport && hasFindings && !acknowledged && row.notifications_enabled !== false
     } : {
       enabled: false, intervalSeconds: 21600, lastScannedAt: null,
       nextRunAt: null, lastErrorCode: null, report: null,
