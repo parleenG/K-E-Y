@@ -90,9 +90,7 @@ if (!appUrl || !workerUrl) {
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'user_id', 'SELECT') AS can_claim_job_user,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'workspace_id', 'SELECT') AS can_claim_job_workspace,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'SELECT') AS can_read_job_report,
-          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'SELECT') AS can_read_alert_preferences,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'UPDATE') AS can_write_job_report,
-          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'UPDATE') AS can_write_job_report_hash,
           has_table_privilege(current_user, 'public.max_subscriptions', 'SELECT') AS can_read_max_subscription,
           has_table_privilege(current_user, 'public.provider_usage_events', 'SELECT') AS can_read_usage_events,
           has_table_privilege(current_user, 'public.max_workspace_indexes', 'SELECT') AS can_read_workspace_index,
@@ -120,15 +118,38 @@ if (!appUrl || !workerUrl) {
       assert.equal(permissions.can_update_all_monitoring_jobs, false, 'Worker must not have table-wide UPDATE on monitoring jobs');
       assert.equal(permissions.can_claim_job_id && permissions.can_claim_job_user && permissions.can_claim_job_workspace, true, 'Worker must read only the queue identity fields it needs');
       assert.equal(permissions.can_read_job_report, false, 'Worker must not read stored monitoring reports across workspaces');
-      assert.equal(permissions.can_read_alert_preferences, false, 'Worker must not read member alert preferences');
       assert.equal(permissions.can_write_job_report, true, 'Worker must update the report payload');
-      assert.equal(permissions.can_write_job_report_hash, true, 'Worker must update the report fingerprint');
       assert.equal(permissions.can_read_max_subscription, true, 'Worker must verify MAX Pro entitlement');
       assert.equal(permissions.can_read_usage_events, true, 'Worker must read workspace-scoped provider usage signals');
       assert.equal(permissions.can_read_workspace_index, true, 'Worker must read the member-scoped index row');
       assert.equal(permissions.can_write_workspace_index && permissions.can_update_workspace_index, true, 'Worker must persist the member-scoped index');
       assert.equal(permissions.can_write_usage_events && permissions.can_update_usage_events, true, 'Worker usage ledger grants must remain available');
       const queueProjection = await workerClient.query('SELECT id,user_id,workspace_id,interval_seconds FROM public.max_monitoring_jobs WHERE false FOR UPDATE');
+      assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
+
+      const optionalReportColumns = await workerClient.query(`
+        SELECT column_name
+        FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='max_monitoring_jobs'
+          AND column_name = ANY($1::text[])
+      `, [['last_findings_hash','notifications_enabled','acknowledged_report_hash','acknowledged_at']]);
+      const availableReportColumns = new Set(optionalReportColumns.rows.map((row) => row.column_name));
+      assert.ok(availableReportColumns.size === 0 || availableReportColumns.size === 4, 'MAX alert migration must add its report and preference columns atomically');
+      if (availableReportColumns.size === 4) {
+        const reportColumnAccess = await workerClient.query(`
+          SELECT
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'UPDATE') AS can_write_report_hash,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'SELECT') AS can_read_report_hash,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'SELECT') AS can_read_alert_preferences,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_report_hash', 'SELECT') AS can_read_acknowledgement,
+            has_column_privilege(current_user, 'public.max_monitoring_jobs', 'acknowledged_at', 'SELECT') AS can_read_acknowledged_at
+        `);
+        assert.equal(reportColumnAccess.rows[0].can_write_report_hash, true, 'Worker must update the report fingerprint');
+        assert.equal(reportColumnAccess.rows[0].can_read_report_hash, false, 'Worker must not read report fingerprints');
+        assert.equal(reportColumnAccess.rows[0].can_read_alert_preferences, false, 'Worker must not read member alert preferences');
+        assert.equal(reportColumnAccess.rows[0].can_read_acknowledgement, false, 'Worker must not read member acknowledgements');
+        assert.equal(reportColumnAccess.rows[0].can_read_acknowledged_at, false, 'Worker must not read acknowledgement timestamps');
+      }
       assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
       for (const key of ['can_read_membership','can_read_projects','can_read_agents','can_read_runs','can_read_tasks','can_read_builds','can_read_chat_references','can_read_events']) {
         assert.equal(permissions[key], true, 'Worker must have SELECT on metadata source ' + key);
