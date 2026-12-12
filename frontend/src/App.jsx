@@ -7199,7 +7199,9 @@ Return ONLY valid JSON matching this schema:
                         const pendingBuilds = [
                           ...buildsRef.current.filter((item) => item.localOnly && item.id !== id),
                           build
-                        ].filter((item) => item.workspaceId === workspaceId && (!authUser?.id || item.ownerUserId === authUser.id));
+                        ].filter((item) => authUser?.id
+                          ? item.workspaceId === workspaceId && item.ownerUserId === authUser.id
+                          : !item.ownerUserId);
                         const storageKey = authUser?.id ? `key_builds_v1:${authUser.id}:${workspaceId}` : 'key_builds_v1';
                         localStorage.setItem(storageKey, JSON.stringify(pendingBuilds.slice(0, 40)));
                       } catch {
