@@ -25,12 +25,52 @@ function headersFor(provider,secret) {
   if(provider==='anthropic') return {'Content-Type':'application/json','x-api-key':secret,'anthropic-version':'2023-06-01'};
   return {'Content-Type':'application/json',Authorization:'Bearer '+secret};
 }
+export async function readLimitedResponse(response,maxBytes) {
+  const declaredLengthHeader=response.headers?.get?.('content-length');
+  const declaredLength=declaredLengthHeader===null||declaredLengthHeader===undefined
+    ? null
+    : Number(declaredLengthHeader);
+  if(Number.isFinite(declaredLength)&&declaredLength>maxBytes) {
+    try { await response.body?.cancel(); } catch {}
+    throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
+  }
+
+  if(!response.body?.getReader) {
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(bytes.byteLength>maxBytes) throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
+    return bytes;
+  }
+
+  const reader=response.body.getReader();
+  const chunks=[];
+  let total=0;
+  try {
+    while(true) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      total+=value.byteLength;
+      if(total>maxBytes) {
+        try { await reader.cancel(); } catch {}
+        throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } catch(error) {
+    if(error?.code==='PROVIDER_RESPONSE_TOO_LARGE') throw error;
+    throw providerError();
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks,total);
+}
+
 async function readJson(response) {
-  const length=Number(response.headers.get('content-length')||0);
-  if(length>MAX_RESPONSE_BYTES) throw providerError();
-  const raw=await response.text();
-  if(raw.length>MAX_RESPONSE_BYTES) throw providerError();
-  try { return JSON.parse(raw); } catch { throw providerError(); }
+  const bytes=await readLimitedResponse(response,MAX_RESPONSE_BYTES);
+  try {
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  } catch {
+    throw providerError();
+  }
 }
 function extractText(provider,data) {
   if(provider==='gemini') return (data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('');
