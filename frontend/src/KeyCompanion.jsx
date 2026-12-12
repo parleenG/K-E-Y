@@ -551,7 +551,8 @@ export default function KeyCompanion() {
       const identityResponse = await fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' });
       const identity = await identityResponse.json().catch(() => ({}));
       if (!identityResponse.ok) throw new Error('Sign in to load MAX monitoring settings.');
-      const workspaceId = identity.workspaces?.[0]?.id;
+      const preferredWorkspaceId = localStorage.getItem('key_workspace_id');
+      const workspaceId = identity.workspaces?.find((workspace) => workspace.id === preferredWorkspaceId)?.id || identity.workspaces?.[0]?.id;
       if (!workspaceId) throw new Error('No active workspace is available for monitoring.');
       const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(workspaceId), { credentials: 'include', cache: 'no-store' });
       const body = await response.json().catch(() => ({}));
@@ -565,21 +566,27 @@ export default function KeyCompanion() {
   }, [isMaxPro]);
 
   useEffect(() => {
-    if (!isMaxPro || !monitoringState.enabled || !monitoringState.workspaceId) return undefined;
+    if (!isMaxPro) return undefined;
     let active = true;
     const refresh = async () => {
       try {
-        const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(monitoringState.workspaceId), { credentials: 'include', cache: 'no-store' });
+        const identityResponse = await fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' });
+        const identity = await identityResponse.json().catch(() => ({}));
+        if (!identityResponse.ok) throw new Error('Sign in to load MAX monitoring settings.');
+        const preferredWorkspaceId = localStorage.getItem('key_workspace_id');
+        const workspaceId = identity.workspaces?.find((workspace) => workspace.id === preferredWorkspaceId)?.id || identity.workspaces?.[0]?.id;
+        if (!workspaceId) throw new Error('No active workspace is available for monitoring.');
+        const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(workspaceId), { credentials: 'include', cache: 'no-store' });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body?.error?.message || 'MAX monitoring status is unavailable.');
-        if (active) setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId: current.workspaceId, loading: false, saving: false, error: '' }));
+        if (active) setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId, loading: false, saving: false, error: '' }));
       } catch (error) {
         if (active) setMonitoringState((current) => ({ ...current, error: error.message || 'MAX monitoring status is unavailable.' }));
       }
     };
     const timer = window.setInterval(refresh, 60000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [isMaxPro, monitoringState.enabled, monitoringState.workspaceId]);
+  }, [isMaxPro]);
 
   useEffect(() => {
     setTheme(profile.theme);
