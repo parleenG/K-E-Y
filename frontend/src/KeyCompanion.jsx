@@ -317,7 +317,11 @@ export default function KeyCompanion() {
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
-    if (/(watchtower|monitor workspace|workspace health|provider quota|rate limit alerts)/.test(lower) ? (void startWatchtower(), true) : /(token|usage|consumption).*(report|analyse|analyze|analysis|this week|today|this month)|(report|analyse|analyze|analysis).*(token|usage|consumption)/.test(lower)) {
+    if (/(watchtower|monitor workspace|workspace health|provider quota|rate limit alerts)/.test(lower)) {
+      void startWatchtower();
+      return;
+    }
+    if (/(token|usage|consumption).*(report|analyse|analyze|analysis|this week|today|this month)|(report|analyse|analyze|analysis).*(token|usage|consumption)/.test(lower)) {
       const period = /today|this day|daily/.test(lower) ? 'day' : /this month|monthly|month/.test(lower) ? 'month' : 'week';
       void startTokenReport(period);
       return;
