@@ -5,6 +5,7 @@ import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { normalizeProviderModels, providerModelsUrl } from '../providers/model-catalogue.js';
+import { readProviderJson } from '../providers/http-response.js';
 
 export const PROVIDER_INTEGRATION_LIMITS = Object.freeze({free:2,plus:4,pro:7,team:15,ultimate:null});
 export function getProviderIntegrationLimit(planCode) {
@@ -311,7 +312,7 @@ export function createProviderRouter({
       error.status=response.status>=500||response.status===429?503:422;
       throw error;
     }
-    const data=await response.json();
+    const data=await readProviderJson(response);
     return normalizeProviderModels(provider,data);
   }
 
@@ -335,7 +336,7 @@ export function createProviderRouter({
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
         });
         if(!response.ok) throw upstreamError();
-        data=await response.json();
+        data=await readProviderJson(response);
         text=(data.candidates?.[0]?.content?.parts||[]).map((part)=>part.text||'').join('');
         inputTokens=data.usageMetadata?.promptTokenCount??null;
         outputTokens=data.usageMetadata?.candidatesTokenCount??null;
@@ -345,7 +346,7 @@ export function createProviderRouter({
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
         });
         if(!response.ok) throw upstreamError();
-        data=await response.json();
+        data=await readProviderJson(response);
         text=(data.content||[]).map((part)=>part.text||'').join('');
         inputTokens=data.usage?.input_tokens??null;
         outputTokens=data.usage?.output_tokens??null;
@@ -361,7 +362,7 @@ export function createProviderRouter({
           method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
         });
         if(!response.ok) throw upstreamError();
-        data=await response.json();
+        data=await readProviderJson(response);
         const content=data.choices?.[0]?.message?.content;
         text=typeof content==='string'?content:Array.isArray(content)?content.map((part)=>part.text||'').join(''):'';
         inputTokens=data.usage?.prompt_tokens??null;

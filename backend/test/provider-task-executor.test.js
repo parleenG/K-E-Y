@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProviderTaskExecutor, readLimitedResponse } from '../src/workers/provider-task-executor.js';
+import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
+import { readLimitedResponse, readProviderJson } from '../src/providers/http-response.js';
 
 const rows = {
   'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
@@ -182,4 +183,15 @@ test('provider response reader cancels a stream as soon as received bytes exceed
 test('provider response reader enforces the limit in bytes rather than JavaScript characters',async()=>{
   const response=new Response(new TextEncoder().encode('é'));
   await assert.rejects(readLimitedResponse(response,1),{code:'PROVIDER_RESPONSE_TOO_LARGE'});
+});
+
+
+test('provider JSON reader parses valid JSON within the shared response limit',async()=>{
+  const data=await readProviderJson(new Response(JSON.stringify({models:[{id:'model-1'}]})));
+  assert.equal(data.models[0].id,'model-1');
+});
+
+test('provider JSON reader rejects malformed or invalid UTF-8 responses',async()=>{
+  await assert.rejects(readProviderJson(new Response('{invalid')), {code:'PROVIDER_INVALID_RESPONSE'});
+  await assert.rejects(readProviderJson(new Response(new Uint8Array([0xff,0xfe]))), {code:'PROVIDER_INVALID_RESPONSE'});
 });
