@@ -69,7 +69,13 @@ export function createMaxChatRouter({
     if (req.body?.includeWorkspaceContext === true) {
       const subscription = await readMaxSubscription(databaseContext, req.auth.userId);
       if (!hasMaxProAccess(subscription)) throw apiError(403, 'MAX_PRO_REQUIRED', 'Workspace-aware conversations are available with MAX Pro.');
-      const workspace = req.auth.workspaces?.[0];
+      const requestedWorkspaceId = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : null;
+      const workspace = requestedWorkspaceId
+        ? req.auth.workspaces?.find((item) => item.id === requestedWorkspaceId)
+        : req.auth.workspaces?.[0];
+      if (requestedWorkspaceId && !workspace) {
+        throw apiError(403, 'WORKSPACE_ACCESS_DENIED', 'The selected workspace is not available to this account.');
+      }
       if (workspace?.id) {
         const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspace.id, async (db) => {
           const result = await db.query(
