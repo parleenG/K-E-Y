@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { createMaxChatRouter } from '../src/routes/max-chat.js';
 
-function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = null, indexRows = null, workspaces = null } = {}) {
+function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = null, indexRows = null, workspaces = null, production = false } = {}) {
   const userId = randomUUID(), workspaceId = randomUUID(), secret = 'A'.repeat(64);
   const memberWorkspaces = workspaces || [{ id: workspaceId, name: 'Workspace', role: 'owner' }];
   const db = {
@@ -19,7 +19,7 @@ function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = n
   const databaseContext = { async withUserTransaction(id, operation) { assert.equal(id, userId); return operation(db); }, async withWorkspaceTransaction(id, wid, operation) { assert.equal(id, userId); assert.ok(memberWorkspaces.some((item) => item.id === wid)); const selectedIndex = indexRows?.[wid] ?? indexRow; return operation({ async query(sql) { assert.ok(sql.includes('max_workspace_indexes')); return { rowCount: selectedIndex ? 1 : 0, rows: selectedIndex ? [selectedIndex] : [] }; } }); } };
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/max/chat', createMaxChatRouter({ databaseContext, inferenceAdapter }));
+  app.use('/api/v1/max/chat', createMaxChatRouter({ databaseContext, inferenceAdapter, production }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
   return { app, userId, workspaceId, secret, memberWorkspaces };
 }
@@ -178,10 +178,10 @@ test('MAX Pro workspace-aware conversations require an explicit selected workspa
 
 test('MAX managed inference status is authenticated and never exposes configuration secrets', async () => {
   for (const [adapter, expected] of [[null, false], [{ configured: true, model: 'private-model-name', apiKey: 'server-secret', async generate() { return { text: 'unused' }; } }, true], [{ configured: true }, false]]) {
-    const fx = fixture(adapter);
+    const fx = fixture(adapter, { production: true });
     await withServer(fx, async (base) => {
       const response = await fetch(base + '/status', {
-        headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173' }
+        headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret }
       });
       assert.equal(response.status, 200);
       const body = await response.json();
