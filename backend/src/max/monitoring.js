@@ -8,7 +8,7 @@ function recent(item, cutoff) {
   return Number.isFinite(parsed) && parsed >= cutoff;
 }
 
-export function buildMaxMonitoringFindings({ snapshot = {}, providerUsage = [], now = new Date() } = {}) {
+export function buildMaxMonitoringFindings({ snapshot = {}, providerUsage = [], indexMetadata = null, now = new Date() } = {}) {
   const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
   const oneDayAgo = now.getTime() - 24 * 60 * 60 * 1000;
   const runs = Array.isArray(snapshot.runs) ? snapshot.runs : [];
@@ -60,6 +60,13 @@ export function buildMaxMonitoringFindings({ snapshot = {}, providerUsage = [], 
     generatedAt: now.toISOString(),
     window: { from: new Date(sevenDaysAgo).toISOString(), to: now.toISOString(), days: 7 },
     indexedItems: Number(snapshot.indexedItems || 0),
+    index: indexMetadata ? {
+      lastIndexedAt: indexMetadata.lastIndexedAt || null,
+      sourceWatermarks: indexMetadata.sourceWatermarks || {},
+      counts: indexMetadata.counts || {},
+      completeWithinWindow: indexMetadata.completeWithinWindow === true,
+      atLimitSources: Object.entries(indexMetadata.counts || {}).filter(([, count]) => Number(count) >= 500).map(([source]) => source)
+    } : null,
     findings,
     summary: {
       failedWorkflows: failedRuns.length,
@@ -70,7 +77,7 @@ export function buildMaxMonitoringFindings({ snapshot = {}, providerUsage = [], 
     },
     limitations: [
       'This is a read-only metadata and usage-signal review, not a root-cause analysis.',
-      'The workspace index is bounded to the latest 500 records per source.',
+      'The workspace index is bounded to the latest 500 records per source; source counts at the limit may be incomplete.',
       'Provider quotas and reset times are never inferred from token usage.'
     ]
   };
