@@ -65,7 +65,7 @@ export default function KeyCompanion() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
   const [assistantState, setAssistantState] = useState({ status: 'idle' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
@@ -236,6 +236,41 @@ export default function KeyCompanion() {
       setMonitoringState((current) => ({ ...current, saving: false, error: error.message || 'Monitoring preference could not be saved.' }));
     }
   }, [isMaxPro, monitoringState.enabled, monitoringState.workspaceId, openMaxUpgrade, showBubble]);
+
+  const toggleMaxNotifications = useCallback(async () => {
+    if (!isMaxPro || !monitoringState.workspaceId) return;
+    const notificationsEnabled = !monitoringState.notificationsEnabled;
+    setMonitoringState((current) => ({ ...current, saving: true, error: '' }));
+    try {
+      const response = await fetch('/api/v1/max/monitoring/preferences', {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: monitoringState.workspaceId, notificationsEnabled })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || 'Alert preference could not be saved.');
+      setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId: current.workspaceId, saving: false, error: '' }));
+      showBubble(notificationsEnabled ? 'MAX in-app alerts are enabled.' : 'MAX in-app alerts are muted. Monitoring will continue in the background.');
+    } catch (error) {
+      setMonitoringState((current) => ({ ...current, saving: false, error: error.message || 'Alert preference could not be saved.' }));
+    }
+  }, [isMaxPro, monitoringState.notificationsEnabled, monitoringState.workspaceId, showBubble]);
+
+  const acknowledgeMaxReport = useCallback(async () => {
+    if (!isMaxPro || !monitoringState.workspaceId || !monitoringState.hasUnacknowledgedReport) return;
+    setMonitoringState((current) => ({ ...current, saving: true, error: '' }));
+    try {
+      const response = await fetch('/api/v1/max/monitoring/acknowledge', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: monitoringState.workspaceId })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || 'The report could not be acknowledged.');
+      setMonitoringState((current) => ({ ...current, ...body.monitoring, workspaceId: current.workspaceId, saving: false, error: '' }));
+      showBubble('Monitoring report marked as reviewed. A newer report will appear as new.');
+    } catch (error) {
+      setMonitoringState((current) => ({ ...current, saving: false, error: error.message || 'The report could not be acknowledged.' }));
+    }
+  }, [isMaxPro, monitoringState.hasUnacknowledgedReport, monitoringState.workspaceId, showBubble]);
 
   const startWorkspaceAnalysis = useCallback(async () => {
     if (!isMaxPro) { openMaxUpgrade('Workspace analysis'); return; }
@@ -507,7 +542,7 @@ export default function KeyCompanion() {
 
   useEffect(() => {
     if (!isMaxPro) {
-      setMonitoringState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+      setMonitoringState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
       return undefined;
     }
     let active = true;
@@ -691,6 +726,12 @@ export default function KeyCompanion() {
                   <div className="key-companion-setting-label">Background monitoring</div>
                   <p>MAX checks workspace metadata and recorded provider signals every six hours. You can pause it at any time.</p>
                   <button type="button" className="key-companion-upgrade-button" onClick={toggleMaxMonitoring} disabled={monitoringState.loading || monitoringState.saving}>{monitoringState.loading ? 'Loading monitoring…' : monitoringState.saving ? 'Saving…' : monitoringState.enabled ? 'Pause automatic monitoring' : 'Enable automatic monitoring'}</button>
+                  <div className="key-companion-alert-preference">
+                    <span>In-app alerts</span>
+                    <button type="button" aria-pressed={monitoringState.notificationsEnabled} onClick={toggleMaxNotifications} disabled={monitoringState.loading || monitoringState.saving}>{monitoringState.notificationsEnabled ? 'On' : 'Muted'}</button>
+                  </div>
+                  <small>Muting alerts does not stop scheduled monitoring.</small>
+                  {monitoringState.hasUnacknowledgedReport && <small className="key-companion-alert-new">New monitoring report needs review</small>}
                   {monitoringState.lastScannedAt && <small>Last check: {new Date(monitoringState.lastScannedAt).toLocaleString()}</small>}
                   {monitoringState.nextRunAt && monitoringState.enabled && <small>Next scheduled check: {new Date(monitoringState.nextRunAt).toLocaleString()}</small>}
                   {monitoringState.error && <small role="status">{monitoringState.error}</small>}
@@ -727,6 +768,8 @@ export default function KeyCompanion() {
                   <span>{finding.severity === 'warning' ? '⚠ ' : '• '}{finding.title}</span><small>{finding.detail}</small>
                 </div>
               )) : <p>No findings were recorded in the latest monitoring window.</p>}
+              {monitoringState.hasUnacknowledgedReport && <button type="button" className="key-companion-acknowledge" onClick={acknowledgeMaxReport} disabled={monitoringState.saving}>Mark report as reviewed</button>}
+              {monitoringState.reportAcknowledged && <small className="key-companion-preview-note">You reviewed this exact report. A newer report will be marked as new.</small>}
               <small className="key-companion-preview-note">Read-only signals. MAX does not infer provider quotas or claim root causes.</small>
             </div>
           )}
