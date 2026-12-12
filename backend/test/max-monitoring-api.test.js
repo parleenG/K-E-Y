@@ -15,7 +15,7 @@ function fixture(subscription = { plan_code: 'pro', subscription_status: 'active
       if (sql.includes('FROM public.max_subscriptions')) return { rowCount: subscription ? 1 : 0, rows: subscription ? [subscription] : [] };
       if (sql.includes('FROM public.max_monitoring_jobs')) return { rowCount: saved ? 1 : 0, rows: saved ? [saved] : [] };
       if (sql.includes('INSERT INTO public.max_monitoring_jobs')) {
-        const preferencesOnly = sql.includes('notifications_enabled');
+        const preferencesOnly = sql.includes('next_run_at,notifications_enabled');
         saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: saved?.last_findings ?? {}, notifications_enabled: preferencesOnly ? values[3] : (saved?.notifications_enabled ?? true), last_findings_hash: saved?.last_findings_hash ?? null, acknowledged_report_hash: saved?.acknowledged_report_hash ?? null, acknowledged_at: saved?.acknowledged_at ?? null };
         return { rowCount: 1, rows: [saved] };
       }
