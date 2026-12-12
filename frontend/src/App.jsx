@@ -5222,7 +5222,11 @@ function KEYOSApp() {
             const eligible = previous.filter((build) => build.localOnly &&
               (!build.ownerUserId || build.ownerUserId === authUser.id) &&
               (!build.workspaceId || build.workspaceId === workspaceId));
-            const byId = new Map([...saved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
+            const validSaved = saved.filter((build) =>
+              (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+              (!build.workspaceId || build.workspaceId === workspaceId)
+            );
+            const byId = new Map([...validSaved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
             return [
               ...byId.values(),
               ...previous.filter((build) => !build.localOnly && build.workspaceId === workspaceId)
@@ -5536,7 +5540,7 @@ function KEYOSApp() {
           (!build.workspaceId || build.workspaceId === workspaceId)
         );
         const legacyBuilds = [...new Map(
-          [...eligibleStoredBuilds, ...currentLocalBuilds].map((build) => [build.id, {
+          [...eligibleStoredBuilds, ...currentLocalBuilds].filter((build) => build?.id).map((build) => [build.id, {
             ...build,
             clientBuildId: build.clientBuildId || createBuildIdempotencyKey(),
             ownerUserId: authUser.id,
@@ -6727,7 +6731,7 @@ Return ONLY valid JSON matching this schema:
                 credentials: 'include'
               }).then(readProviderApiResponse);
               const versions = detail.versions || [];
-              const recoveredVersion = versions.find((version) => version.sourceRunId === backendRunId);
+              const recoveredVersion = backendRunId ? versions.find((version) => version.sourceRunId === backendRunId) : null;
               const current = detail.currentVersion || null;
               if (current) {
                 setBuilds((previous) => previous.map((build) => build.id === targetBuild.id ? {
