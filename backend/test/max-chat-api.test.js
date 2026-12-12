@@ -136,3 +136,22 @@ test('MAX rejects a workspace ID that is not in the authenticated membership lis
     assert.equal(inferenceCalled, false);
   });
 });
+
+
+test('MAX Pro workspace-aware conversations fail clearly when the account has no active workspace', async () => {
+  let inferenceCalled = false;
+  const fx = fixture({ configured: true, async generate() { inferenceCalled = true; return { text: 'Should not run.' }; } }, {
+    maxSubscription: { plan_code: 'pro', subscription_status: 'active', current_period_end: new Date(Date.now() + 86400000).toISOString() },
+    workspaces: []
+  });
+  await withServer(fx, async (base) => {
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Summarize my workspace' }], includeWorkspaceContext: true })
+    });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error.code, 'WORKSPACE_REQUIRED');
+    assert.equal(inferenceCalled, false);
+  });
+});
