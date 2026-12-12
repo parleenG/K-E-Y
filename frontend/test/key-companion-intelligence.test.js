@@ -73,9 +73,17 @@ test('MAX computes local day, Monday-based week and month reporting windows',()=
   const day=usagePeriodBounds('day',now);
   const week=usagePeriodBounds('week',now);
   const month=usagePeriodBounds('month',now);
-  assert.equal(new Date(day.from).getUTCHours(),0);
-  assert.equal(new Date(week.from).toISOString().slice(0,10),'2026-12-07');
-  assert.equal(new Date(month.from).toISOString().slice(0,10),'2026-12-01');
+  // Reporting windows use the device's local timezone; assert local calendar boundaries
+  // so this test behaves consistently on UTC CI and non-UTC developer devices.
+  assert.equal(new Date(day.from).getHours(),0);
+  const weekStart = new Date(week.from);
+  assert.equal(weekStart.getFullYear(),2026);
+  assert.equal(weekStart.getMonth(),11);
+  assert.equal(weekStart.getDate(),7);
+  const monthStart = new Date(month.from);
+  assert.equal(monthStart.getFullYear(),2026);
+  assert.equal(monthStart.getMonth(),11);
+  assert.equal(monthStart.getDate(),1);
   assert.throws(()=>usagePeriodBounds('year',now),/Choose day, week or month/);
 });
 
