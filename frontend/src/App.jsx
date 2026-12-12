@@ -2233,6 +2233,10 @@ function UsageCostWorkspace({ runs, workspaceId }) {
   const baselineTokens = hasCompleteUsage(baselineRun) ? baselineRun.inputTokens + baselineRun.outputTokens : null;
   const candidateTokens = hasCompleteUsage(candidateRun) ? candidateRun.inputTokens + candidateRun.outputTokens : null;
   const tokenDelta = baselineTokens !== null && candidateTokens !== null ? baselineTokens - candidateTokens : null;
+  const routeSetsMatch = Boolean(baselineRun && candidateRun
+    && [...(baselineRun.modelRoutes || [])].sort().join('|') === [...(candidateRun.modelRoutes || [])].sort().join('|'));
+  const runShapeMatches = Boolean(baselineRun && candidateRun
+    && baselineRun.taskCount === candidateRun.taskCount && routeSetsMatch);
   const tokenDeltaPercent = tokenDelta !== null && baselineTokens > 0 ? (tokenDelta / baselineTokens) * 100 : null;
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -2333,6 +2337,8 @@ function UsageCostWorkspace({ runs, workspaceId }) {
             ) : baselineRunId && candidateRunId ? (
               baselineTokens === null || candidateTokens === null ? (
                 <p className="text-[11px] text-amber-700">Comparison unavailable: at least one run has missing, partial, or unresolved provider usage. No savings estimate is shown.</p>
+              ) : !runShapeMatches ? (
+                <p className="text-[11px] text-amber-700">Comparison withheld: task counts or provider/model route sets differ. Use runs with matching task counts and routes for a meaningful comparison.</p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 p-3 text-[11px] tabular-nums">
                   <div><div className="text-slate-500">Baseline total</div><div className="mt-1 font-semibold text-slate-900">{baselineTokens.toLocaleString()}</div></div>
