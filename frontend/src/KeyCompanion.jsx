@@ -584,6 +584,12 @@ export default function KeyCompanion() {
         const preferredWorkspaceId = localStorage.getItem('key_workspace_id');
         const workspaceId = identity.workspaces?.find((workspace) => workspace.id === preferredWorkspaceId)?.id || identity.workspaces?.[0]?.id;
         if (!workspaceId) throw new Error('No active workspace is available for monitoring.');
+        if (active) setMonitoringState((current) => current.workspaceId === workspaceId ? current : {
+          loading: true, saving: false, enabled: false, workspaceId, intervalSeconds: 21600,
+          lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, reportHash: null,
+          notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null,
+          hasUnacknowledgedReport: false, showInAppAlert: false, error: ''
+        });
         const response = await fetch('/api/v1/max/monitoring?workspaceId=' + encodeURIComponent(workspaceId), { credentials: 'include', cache: 'no-store' });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body?.error?.message || 'MAX monitoring status is unavailable.');
