@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID(),cancelledRunId=randomUUID(),cancelledTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -253,13 +253,43 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(heartbeatResult.rows[0].status,'completed');
     assert.equal(heartbeatResult.rows[0].lease_token,null);
 
+    // Cancelling a run must abort the active provider execution and discard its result.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[cancelledRunId,workspaceId,userId,'Cancel active execution',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'cancel_active','Active task','ready')",[cancelledTaskId,workspaceId,cancelledRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,cancelledRunId,userId]);
+    let cancellationObserved=false;
+    const cancellationWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      cancellationPollIntervalMs:20,
+      executeTask:async({signal})=>{
+        await admin.query("UPDATE runs SET status='cancelled',completed_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,cancelledRunId]);
+        await admin.query("UPDATE run_tasks SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,cancelledTaskId]);
+        await new Promise((resolve,reject)=>{
+          if(signal.aborted) { cancellationObserved=true; reject(Object.assign(new Error('Cancelled'),{name:'AbortError'})); return; }
+          signal.addEventListener('abort',()=>{cancellationObserved=true;reject(Object.assign(new Error('Cancelled'),{name:'AbortError'}));},{once:true});
+        });
+        return {text:'This result must be discarded.'};
+      }
+    });
+    assert.equal(await cancellationWorker.processCandidate({userId,workspaceId,runId:cancelledRunId}),true);
+    assert.equal(cancellationObserved,true);
+    const cancelledState=await admin.query(
+      'SELECT r.status AS run_status,t.status AS task_status,t.result FROM runs r JOIN run_tasks t ON t.workspace_id=r.workspace_id AND t.run_id=r.id WHERE r.workspace_id=$1 AND r.id=$2',
+      [workspaceId,cancelledRunId]
+    );
+    assert.equal(cancelledState.rows[0].run_status,'cancelled');
+    assert.equal(cancelledState.rows[0].task_status,'cancelled');
+    assert.equal(cancelledState.rows[0].result,null);
+
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
       {code:'WORKSPACE_ACCESS_DENIED'}
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId,cancelledRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
