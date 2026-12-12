@@ -94,3 +94,8 @@
 .key-companion-scan-track i{display:block;width:38%;height:100%;border-radius:8px;background:#0284c7;animation:key-companion-scan 1.1s ease-in-out infinite alternate}
 @keyframes key-companion-scan{from{transform:translateX(0)}to{transform:translateX(165%)}}
 @media(prefers-reduced-motion:reduce){.key-companion-scan-track i{animation:none;width:100%}}
+
+.key-companion-intelligence input[aria-label="Search workspace index"]{display:block;width:100%;margin-top:9px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-size:10px;outline:none}
+.key-companion-intelligence input[aria-label="Search workspace index"]:focus{border-color:#0284c7;box-shadow:0 0 0 2px rgba(2,132,199,.12)}
+.key-companion-index-results{display:grid;gap:5px;margin-top:7px;max-height:160px;overflow:auto}
+.key-companion-index-results>small{color:#64748b;font-size:9px}

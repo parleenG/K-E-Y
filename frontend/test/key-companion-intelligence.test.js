@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, usagePeriodBounds, runTokenUsageReport, tokenUsageReportToCsv } from '../src/key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, usagePeriodBounds, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex } from '../src/key-companion-intelligence.js';
 
 const workspaceId = '11111111-1111-4111-8111-111111111111';
 const responses = {
@@ -121,4 +121,26 @@ test('MAX token report paginates usage, groups providers and exposes evidence ca
 
 test('MAX token report refuses missing authentication and bounds pathological pagination',async()=>{
   await assert.rejects(runTokenUsageReport({fetchImpl:async()=>({ok:false,status:401,async json(){return{error:{code:'UNAUTHENTICATED'}};}})}),/Sign in to K\.E\.Y\./);
+});
+
+test('MAX workspace index uses authenticated metadata endpoint and exposes bounded search', async () => {
+  const calls=[];
+  const fetchImpl=async(path,options)=>{
+    calls.push({path,options});
+    if(path==='/api/v1/auth/me')return{ok:true,status:200,async json(){return{workspaces:[{id:workspaceId,name:'Demo'}]};}};
+    return{ok:true,status:200,async json(){return{index:{workspaceId,snapshot:{projects:[{id:'project-1',name:'Raven workspace'}],agents:[{id:'agent-1',name:'Planner',status:'idle'}],runs:[],tasks:[],builds:[],chatSessions:[],events:[],providers:[]},indexedItems:2,changeTotals:{added:2,updated:0,removed:0}}};}};
+  };
+  const stages=[];
+  const index=await runWorkspaceIndexScan({fetchImpl,onStage:(stage)=>stages.push(stage)});
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].path,'/api/v1/max/index/scan');
+  assert.equal(calls[1].options.credentials,'include');
+  assert.equal(JSON.parse(calls[1].options.body).workspaceId,workspaceId);
+  assert.ok(stages.includes('Crawling workspace metadata'));
+  assert.equal(searchWorkspaceIndex(index,'planner')[0].id,'agent-1');
+  assert.equal(searchWorkspaceIndex(index,'not-found').length,0);
+});
+
+test('MAX workspace index refuses anonymous workspace scans', async () => {
+  await assert.rejects(runWorkspaceIndexScan({fetchImpl:async()=>({ok:false,status:401,async json(){return{error:{code:'UNAUTHENTICATED'}};}})}),/Sign in to K.E.Y./);
 });
