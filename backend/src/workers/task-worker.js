@@ -322,7 +322,7 @@ export function createTaskWorker({
     const timer=setInterval(()=>{void heartbeat();},heartbeatMs);
     timer.unref?.();
     try {
-      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
+      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,projectMemoryResults:task.projectMemoryResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
       outcome={ok:true,result};
     } catch(error) {
       logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
