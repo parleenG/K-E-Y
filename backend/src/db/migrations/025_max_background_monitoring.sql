@@ -104,7 +104,7 @@ CREATE POLICY agents_worker_read
     AND EXISTS (
       SELECT 1 FROM public.workspace_memberships m
       WHERE m.workspace_id = agents.workspace_id
-        AND m.user_id = NULLIF(current_setting('key.user_id',true),'')
+        AND m.user_id = NULLIF(current_setting('key.user_id',true),'')::uuid
         AND m.status = 'active'
     )
   );
