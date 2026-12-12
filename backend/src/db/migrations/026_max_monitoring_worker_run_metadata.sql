@@ -1,6 +1,6 @@
 -- The MAX monitoring worker indexes run and task metadata inside a member-scoped
--- workspace transaction. Keep the worker's database access read-only and ensure
--- its membership lookup can reveal only the authenticated worker context.
+-- workspace transaction. Keep workspace metadata access read-only; queue writes
+-- are limited to operational columns. Membership lookup reveals only the worker context.
 GRANT SELECT ON TABLE public.workspace_memberships, public.runs, public.run_tasks TO key_worker;
 
 REVOKE SELECT, UPDATE ON TABLE public.max_monitoring_jobs FROM key_worker;
