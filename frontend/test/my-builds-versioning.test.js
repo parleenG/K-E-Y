@@ -59,3 +59,29 @@ test('My Builds preserves and displays source-run verification provenance', () =
     'verificationStatus || \'not available\''
   ]) assert.ok(app.includes(fragment), 'missing source verification visibility: ' + fragment);
 });
+
+test('local build recovery persists per user and workspace with a stable retry key', () => {
+  for (const fragment of [
+    'key_builds_v1:${authUser.id}:${workspaceId}',
+    'ownerUserId: authUser.id',
+    'clientBuildId: legacy.clientBuildId',
+    'clientBuildId: extractedBuild.clientBuildId',
+    'scheduleRetry',
+    'if (cancelled) return'
+  ]) assert.ok(app.includes(fragment), 'missing local build recovery behavior: ' + fragment);
+});
+
+test('workspace resource cleanup does not discard pending local build snapshots', () => {
+  const cleanup = app.indexOf("['key_workspace_id','key_projects_v1'");
+  assert.ok(cleanup >= 0);
+  assert.ok(!app.slice(cleanup, app.indexOf('].forEach((key) => localStorage.removeItem(key));', cleanup)).includes("'key_builds_v1'"));
+});
+
+test('uncertain build-version saves reconcile against authoritative server history', () => {
+  for (const fragment of [
+    'const recoveredVersion = backendRunId ? versions.find',
+    '/api/v1/builds/${encodeURIComponent(targetBuild.id)}?workspaceId=',
+    'Update saved and recovered',
+    'The save response was interrupted'
+  ]) assert.ok(app.includes(fragment), 'missing save reconciliation behavior: ' + fragment);
+});
