@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMaxMonitoringWorker } from '../src/workers/max-monitoring-worker.js';
+import { createMaxMonitoringWorker, hashMonitoringReport } from '../src/workers/max-monitoring-worker.js';
 
 test('MAX monitoring worker claims due jobs with a fenced lease and releases the database client', async () => {
   const jobId = '11111111-1111-4111-8111-111111111111';
@@ -33,4 +33,13 @@ test('MAX monitoring worker claims due jobs with a fenced lease and releases the
   assert.ok(jobs[0].lease_token);
   assert.equal(calls.some((call) => call.sql.includes('FOR UPDATE SKIP LOCKED')), true);
   assert.equal(released, true);
+});
+
+
+test('MAX monitoring report acknowledgement hash is deterministic and changes with report content', () => {
+  const report = { generatedAt: '2026-12-12T12:00:00.000Z', findings: [{ type: 'failed_workflows', count: 1 }] };
+  const first = hashMonitoringReport(report);
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.equal(hashMonitoringReport(report), first);
+  assert.notEqual(hashMonitoringReport({ ...report, generatedAt: '2026-12-12T18:00:00.000Z' }), first);
 });
