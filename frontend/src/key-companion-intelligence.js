@@ -279,3 +279,98 @@ export function searchWorkspaceIndex(index, query) {
   }
   return results;
 }
+
+
+export async function runWatchtowerReview({ fetchImpl = fetch, onStage = () => {}, now = new Date() } = {}) {
+  onStage('Checking workspace access');
+  const identity = await readJson(fetchImpl, '/api/v1/auth/me');
+  const workspace = identity.workspaces?.[0];
+  if (!workspace?.id || !UUID.test(workspace.id)) throw new Error('No signed-in workspace is available for Watchtower.');
+
+  onStage('Refreshing workspace signals');
+  const indexResponse = await fetchImpl('/api/v1/max/index/scan', {
+    method: 'POST', credentials: 'include', cache: 'no-store',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId: workspace.id })
+  });
+  let indexBody = {};
+  try { indexBody = await indexResponse.json(); } catch { /* handled below */ }
+  if (!indexResponse.ok || !indexBody.index?.snapshot) {
+    throw new Error(indexBody?.error?.message || 'Workspace metadata is unavailable for Watchtower.');
+  }
+
+  const from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const query = new URLSearchParams({ workspaceId: workspace.id, from, limit: '100' });
+  onStage('Reviewing provider response signals');
+  const usage = await readJson(fetchImpl, '/api/v1/usage-events?' + query.toString());
+  const snapshot = indexBody.index.snapshot;
+  const events = Array.isArray(usage.events) ? usage.events : [];
+  const providers = (snapshot.providers || []).map((item) => {
+    const providerEvents = events.filter((event) => event.provider === item.provider);
+    const rateLimits = providerEvents.filter((event) => Number(event.httpStatus) === 429 ||
+      /RATE_LIMIT|TOO_MANY_REQUESTS|QUOTA_EXCEEDED/i.test(String(event.errorCode || '')));
+    return {
+      id: item.id, provider: item.provider, status: item.status,
+      observedEvents: providerEvents.length, observedRateLimits: rateLimits.length,
+      lastRateLimitAt: rateLimits.reduce((latest, event) => {
+        const time = event.startedAt || event.completedAt;
+        return time && (!latest || Date.parse(time) > Date.parse(latest)) ? time : latest;
+      }, null),
+      quotaVisibility: 'unavailable'
+    };
+  });
+
+  const tasksByAgent = new Map();
+  for (const task of snapshot.tasks || []) {
+    if (!task.assignedAgentId) continue;
+    const previous = tasksByAgent.get(task.assignedAgentId);
+    if (!previous || Date.parse(task.updatedAt || 0) > Date.parse(previous.lastTaskAt || 0)) {
+      tasksByAgent.set(task.assignedAgentId, { lastTaskAt: task.updatedAt || null, taskCount: (previous?.taskCount || 0) + 1 });
+    } else previous.taskCount += 1;
+  }
+  const cutoff = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+  const agents = (snapshot.agents || []).map((agent) => {
+    const activity = tasksByAgent.get(agent.id);
+    const lastTaskAt = activity?.lastTaskAt || null;
+    const recent = lastTaskAt && Number.isFinite(Date.parse(lastTaskAt)) && Date.parse(lastTaskAt) >= cutoff;
+    return { id: agent.id, name: agent.name || agent.role || 'Agent', status: agent.status,
+      lastTaskAt, assignedTasksInIndex: activity?.taskCount || 0,
+      activitySignal: recent ? 'recent' : 'no_recent_activity' };
+  });
+  const failedWorkflows = (snapshot.runs || []).filter((run) => ['failed', 'error'].includes(String(run.status || '').toLowerCase()))
+    .map((run) => ({ id: run.id, status: run.status, updatedAt: run.updatedAt || run.completedAt || run.createdAt || null }));
+  const findings = [];
+  for (const provider of providers.filter((item) => item.observedRateLimits > 0)) {
+    findings.push({ severity: 'warning', type: 'provider_rate_limit',
+      title: provider.provider + ' returned rate-limit responses',
+      detail: provider.observedRateLimits + ' rate-limit signal(s) were recorded in the last seven days. Review provider limits and retry timing.',
+      evidence: provider.lastRateLimitAt || 'HTTP 429 or a rate-limit error code in the usage ledger.' });
+  }
+  if (failedWorkflows.length) findings.push({ severity: 'warning', type: 'failed_workflows',
+    title: 'Failed workflows need review', detail: failedWorkflows.length + ' failed workflow(s) appear in the indexed workspace history.',
+    evidence: failedWorkflows.slice(0, 5).map((run) => run.id).join(', ') });
+  const inactive = agents.filter((agent) => agent.activitySignal === 'no_recent_activity');
+  if (inactive.length) findings.push({ severity: 'info', type: 'agent_activity',
+    title: 'No recent assigned-task activity',
+    detail: inactive.length + ' agent(s) have no assigned task updated in the seven-day window or no assigned task in the indexed sample. This is an activity signal, not proof an agent is unhealthy.',
+    evidence: inactive.slice(0, 8).map((agent) => agent.name).join(', ') });
+  if (!findings.length) findings.push({ severity: 'info', type: 'clear',
+    title: 'No actionable signals found in the available data',
+    detail: 'The indexed workspace and recent usage ledger did not contain failed workflows or observed rate-limit responses.' });
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    period: { from, to: new Date(now).toISOString(), days: 7 },
+    workspace: { id: workspace.id, name: workspace.name || 'Workspace' },
+    sources: { workspaceIndexAt: indexBody.index.lastIndexedAt || null,
+      usageEventsReturned: events.length, usageEventsTotal: usage.summary?.totalEvents ?? null },
+    providers, agents, failedWorkflows, findings,
+    quota: { status: 'unavailable', detail: 'No authoritative remaining-quota or reset data was exposed by the connected provider integrations. K.E.Y. does not infer provider quota from token usage.' },
+    caveats: [
+      'Provider quota and reset information is unavailable unless a provider explicitly supplies authoritative values; token consumption is not remaining quota.',
+      'Rate-limit findings are based only on recorded HTTP 429 responses or explicit rate-limit error codes.',
+      'Agent activity uses assigned-task timestamps in the bounded workspace index; no recent activity does not mean an agent is broken.',
+      'Workflow failures reflect the current indexed run statuses, not a complete lifetime audit.'
+    ]
+  };
+}
