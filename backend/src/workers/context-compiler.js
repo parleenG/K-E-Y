@@ -44,7 +44,7 @@ export function compileDependencyContext({
 }={}) {
   const budgetTokens=Math.max(256,Math.min(MAX_CONTEXT_TOKENS,Math.floor(Number(maxTokens)||DEFAULT_CONTEXT_TOKENS)));
   const budgetChars=budgetTokens*CHARS_PER_TOKEN;
-  const queryWords=[...new Set(words(taskTitle+' '+taskInstructions).filter(word=>!STOP_WORDS.has(word)))];
+  const queryWords=[...new Set(words(taskTitle+' '+taskInstructions).filter(word=>!STOP_WORDS.has(word)))].slice(0,128);
   const grouped=new Map();
   let invalidCount=0;
 
