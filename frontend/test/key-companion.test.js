@@ -67,3 +67,10 @@ test('MAX acknowledgement callback tracks the latest report hash after polling r
   assert.ok(callback, 'acknowledgement callback must remain memoized');
   assert.match(callback[1], /monitoringState\.reportHash/);
 });
+
+
+test('MAX refreshes the latest report immediately when acknowledgement loses a report race', () => {
+  assert.match(source, /response\.status === 409 && body\?\.error\?\.code === 'REPORT_CHANGED'/);
+  assert.match(source, /\/api\/v1\/max\/monitoring\?workspaceId=/);
+  assert.match(source, /A newer monitoring report arrived\. I have loaded it/);
+});
