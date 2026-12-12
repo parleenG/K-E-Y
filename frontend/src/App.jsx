@@ -3365,6 +3365,9 @@ function MyBuildsWorkspace({
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
   };
+  const getBuildSyncStatus = (build) => build.localOnly
+    ? (build.syncStatus === 'syncing' ? 'Syncing' : build.syncStatus === 'failed' ? 'Sync failed' : 'Pending sync')
+    : 'Saved to workspace';
   const formatRelativeDate = (value) => {
     if (!value) return 'Not updated yet';
     const date = new Date(value);
@@ -3568,7 +3571,12 @@ function MyBuildsWorkspace({
                             <span>v{build.currentVersion || 1}</span>
                             {(build.sourceFiles || []).length > 0 && <span>{build.sourceFiles.length} files</span>}
                           </div>
-                          <div className="mt-1.5 text-[10px] text-slate-400">{formatRelativeDate(updated)}</div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
+                            <span className="text-slate-400">{formatRelativeDate(updated)}</span>
+                            <span className={'rounded-full px-1.5 py-0.5 font-medium ' + (build.localOnly
+                              ? build.syncStatus === 'syncing' ? 'bg-blue-50 text-blue-700' : build.syncStatus === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'
+                              : 'bg-emerald-50 text-emerald-700')}>{getBuildSyncStatus(build)}</span>
+                          </div>
                         </button>
                         <button
                           type="button"
@@ -3596,7 +3604,9 @@ function MyBuildsWorkspace({
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="max-w-full truncate text-sm font-semibold tracking-tight text-slate-900">{activeBuild.title}</h2>
                         <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-mono text-slate-600">v{activeBuild.currentVersion || 1}</span>
-                        {activeBuild.localOnly && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">Local snapshot</span>}
+                        <span className={'rounded-md px-2 py-0.5 text-[10px] font-medium ' + (activeBuild.localOnly
+                          ? activeBuild.syncStatus === 'syncing' ? 'bg-blue-50 text-blue-700' : activeBuild.syncStatus === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'
+                          : 'bg-emerald-50 text-emerald-700')}>{getBuildSyncStatus(activeBuild)}</span>
                       </div>
                       <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">{activeBuild.objective || 'No objective description was saved for this build.'}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
@@ -3613,7 +3623,7 @@ function MyBuildsWorkspace({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                        Update build
+                        {activeBuild.localOnly ? 'Retry sync & continue' : 'Update build'}
                       </button>
                     </div>
                   </div>
