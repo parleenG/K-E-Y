@@ -45,6 +45,10 @@ function fixture() {
         const row = builds.get(values[0]);
         return { rowCount: row ? 1 : 0, rows: row ? [row] : [] };
       }
+      if (sql.startsWith('SELECT v.*,r.result AS source_run_result FROM build_artifact_versions') && sql.includes('v.source_run_id=$3')) {
+        const row = (versions.get(values[1]) || []).slice().reverse().find((item) => item.source_run_id === values[2]);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ ...row, source_run_result: row.source_run_id ? runResult : null }] : [] };
+      }
       if (sql.startsWith('SELECT v.*,r.result AS source_run_result FROM build_artifact_versions') && sql.includes('v.version=1')) {
         const row = (versions.get(values[1]) || []).find((item) => item.version === 1);
         return { rowCount: row ? 1 : 0, rows: row ? [{ ...row, source_run_result: row.source_run_id ? runResult : null }] : [] };
@@ -63,7 +67,7 @@ function fixture() {
         const row = builds.get(values[1]);
         return { rowCount: row && row.workspace_id === values[0] && row.status === values[2] ? 1 : 0, rows: row && row.workspace_id === values[0] && row.status === values[2] ? [row] : [] };
       }
-      if (sql.startsWith('SELECT id,created_by,current_version,project_id FROM build_artifacts')) {
+      if (sql.startsWith('SELECT id,workspace_id,project_id,title,objective,created_by,current_version,status,created_at,updated_at FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE')) {
         const row = builds.get(values[1]);
         return { rowCount: row && row.workspace_id === values[0] && row.status === 'active' ? 1 : 0, rows: row && row.workspace_id === values[0] && row.status === 'active' ? [row] : [] };
       }
@@ -279,6 +283,54 @@ test('build API uses optimistic concurrency and restores by appending a new vers
     assert.equal(restoredBody.version.sourceRunId, fx.sourceRunId);
     assert.equal(restoredBody.version.sourceRunVerification.verified, true);
     assert.equal(restoredBody.version.sourceRunVerification.verificationStatus, 'verified');
+  });
+});
+
+test('build version publish safely replays the same source run after an uncertain response', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = authHeaders(fx);
+    const created = await fetch(base, {
+      method: 'POST', headers,
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId }))
+    });
+    assert.equal(created.status, 201);
+    const initial = await created.json();
+    const updatePayload = {
+      ...artifact({
+        workspaceId: fx.workspaceId,
+        projectId: fx.projectId,
+        sourceRunId: fx.sourceRunId,
+        htmlDoc: '<html><body>Version 2</body></html>'
+      }),
+      baseVersion: 1,
+      changeRequest: 'Add a settings panel',
+      changeSummary: 'Added settings panel'
+    };
+
+    const first = await fetch(base + '/' + initial.build.id + '/versions', {
+      method: 'POST', headers, body: JSON.stringify(updatePayload)
+    });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+
+    const replay = await fetch(base + '/' + initial.build.id + '/versions', {
+      method: 'POST', headers, body: JSON.stringify(updatePayload)
+    });
+    assert.equal(replay.status, 200);
+    const replayBody = await replay.json();
+    assert.equal(replayBody.build.currentVersion, 2);
+    assert.equal(replayBody.version.id, firstBody.version.id);
+    assert.equal(replayBody.version.htmlDoc, updatePayload.htmlDoc);
+    assert.equal(fx.versions.get(initial.build.id).length, 2);
+
+    const conflictingReplay = await fetch(base + '/' + initial.build.id + '/versions', {
+      method: 'POST', headers,
+      body: JSON.stringify({ ...updatePayload, htmlDoc: '<html><body>Different content</body></html>' })
+    });
+    assert.equal(conflictingReplay.status, 409);
+    assert.equal((await conflictingReplay.json()).error.code, 'BUILD_VERSION_IDEMPOTENCY_CONFLICT');
+    assert.equal(fx.versions.get(initial.build.id).length, 2);
   });
 });
 
