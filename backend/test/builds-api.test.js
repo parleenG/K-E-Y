@@ -36,9 +36,18 @@ function fixture() {
       }
       if (sql.startsWith('INSERT INTO build_artifacts')) {
         const [id, workspace, project, creator, title, objective] = values;
+        if (builds.has(id)) return { rowCount: 0, rows: [] };
         const row = { id, workspace_id: workspace, project_id: project, created_by: creator, title, objective, current_version: 1, status: 'active', created_at: now(), updated_at: now() };
         builds.set(id, row);
         return { rowCount: 1, rows: [row] };
+      }
+      if (sql.startsWith('SELECT id,workspace_id,project_id,created_by,title,objective,current_version,status,created_at,updated_at FROM build_artifacts WHERE id=$1')) {
+        const row = builds.get(values[0]);
+        return { rowCount: row ? 1 : 0, rows: row ? [row] : [] };
+      }
+      if (sql.startsWith('SELECT v.*,r.result AS source_run_result FROM build_artifact_versions') && sql.includes('v.version=1')) {
+        const row = (versions.get(values[1]) || []).find((item) => item.version === 1);
+        return { rowCount: row ? 1 : 0, rows: row ? [{ ...row, source_run_result: row.source_run_id ? runResult : null }] : [] };
       }
       if (sql.startsWith('INSERT INTO build_artifact_versions')) {
         const [id, workspace, buildId, version, sourceRun, creator, changeRequest, changeSummary, language, htmlDoc, sourceFiles] = values;
@@ -162,6 +171,57 @@ test('build API publishes completed-run artifacts and returns workspace-scoped s
     assert.equal(saved.versions[0].createdAt !== undefined, true);
     assert.equal(saved.versions[0].sourceRunVerification.verified, true);
     assert.equal(saved.currentVersion.sourceRunVerification.verificationStatus, 'verified');
+  });
+});
+
+test('build API retries an uncertain initial publish without creating a duplicate artifact', async () => {
+  const fx = fixture();
+  const clientBuildId = randomUUID();
+  await withServer(fx, async (base) => {
+    const headers = authHeaders(fx);
+    const request = artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId, sourceRunId: fx.sourceRunId, clientBuildId });
+    const first = await fetch(base, { method: 'POST', headers, body: JSON.stringify(request) });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+
+    const update = await fetch(base + '/' + firstBody.build.id + '/versions', {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        ...artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId }),
+        baseVersion: 1,
+        changeRequest: 'Add a settings panel',
+        changeSummary: 'Added settings panel',
+        htmlDoc: '<html><body>Version 2</body></html>'
+      })
+    });
+    assert.equal(update.status, 201);
+    const updatedBody = await update.json();
+
+    const retry = await fetch(base, { method: 'POST', headers, body: JSON.stringify(request) });
+    assert.equal(retry.status, 201);
+    const retryBody = await retry.json();
+    assert.equal(retryBody.build.id, firstBody.build.id);
+    assert.equal(retryBody.version.id, updatedBody.version.id);
+    assert.equal(retryBody.build.currentVersion, 2);
+    assert.equal(fx.builds.size, 1);
+    assert.equal(fx.versions.get(firstBody.build.id).length, 2);
+  });
+});
+
+test('build API rejects reuse of a client build ID for different content', async () => {
+  const fx = fixture();
+  const clientBuildId = randomUUID();
+  await withServer(fx, async (base) => {
+    const headers = authHeaders(fx);
+    const first = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, clientBuildId })) });
+    assert.equal(first.status, 201);
+    const conflicting = await fetch(base, {
+      method: 'POST', headers,
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, clientBuildId, htmlDoc: '<html><body>Different</body></html>' }))
+    });
+    assert.equal(conflicting.status, 409);
+    assert.equal((await conflicting.json()).error.code, 'BUILD_IDEMPOTENCY_CONFLICT');
+    assert.equal(fx.builds.size, 1);
   });
 });
 

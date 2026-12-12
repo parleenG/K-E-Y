@@ -786,6 +786,15 @@ function isBuildIntentObjective(text) {
   );
 }
 
+function createBuildIdempotencyKey() {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => {
+    const value = Math.floor(Math.random() * 16);
+    return (token === 'x' ? value : (value & 0x3) | 0x8).toString(16);
+  });
+}
+
 function extractRunnableBuildArtifact({ objective, runId, projectId, markdownText, taskOutputs = [] }) {
   const combinedSources = [markdownText || '', ...taskOutputs].join('\n\n');
   const { blocks, sourceFiles } = parseArtifactCodeBlocks(combinedSources);
@@ -881,6 +890,7 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 
   return {
     id: 'build-' + Date.now().toString(36),
+    clientBuildId: createBuildIdempotencyKey(),
     runId,
     projectId,
     title,
@@ -5026,6 +5036,7 @@ function KEYOSApp() {
   const buildsRef = useRef(null);
   const workspaceSyncRef = useRef(null);
   const migratingBuildIdsRef = useRef(new Set());
+  const buildsPersistenceReadyRef = useRef(null);
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5194,19 +5205,52 @@ function KEYOSApp() {
   buildsRef.current = builds;
 
   useEffect(() => {
-    if (authUser?.id) return;
     try {
-      localStorage.setItem('key_projects_v1', JSON.stringify(projects));
-      localStorage.setItem('key_providers_v1', JSON.stringify(providers));
-      localStorage.setItem('key_agents_v1', JSON.stringify(agents));
-      localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
-      localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
-      localStorage.setItem('key_memories_v1', JSON.stringify(memories.slice(0, 100)));
-      localStorage.setItem('key_builds_v1', JSON.stringify(builds.filter((build) => build.localOnly).slice(0, 40)));
+      const localBuilds = builds.filter((build) => build.localOnly).slice(0, 40);
+      if (authUser?.id && workspaceId) {
+        const storageKey = `key_builds_v1:${authUser.id}:${workspaceId}`;
+        if (buildsPersistenceReadyRef.current !== storageKey) {
+          buildsPersistenceReadyRef.current = storageKey;
+          let saved = [];
+          try {
+            const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null');
+            if (Array.isArray(parsed)) saved = parsed;
+          } catch {
+            // A malformed cache must not block the current in-memory state.
+          }
+          setBuilds((previous) => {
+            const eligible = previous.filter((build) => build.localOnly &&
+              (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+              (!build.workspaceId || build.workspaceId === workspaceId));
+            const validSaved = saved.filter((build) =>
+              (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+              (!build.workspaceId || build.workspaceId === workspaceId)
+            );
+            const byId = new Map([...validSaved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
+            return [
+              ...byId.values(),
+              ...previous.filter((build) => !build.localOnly && build.workspaceId === workspaceId)
+            ];
+          });
+          return;
+        }
+        const scopedBuilds = localBuilds.filter((build) =>
+          build.ownerUserId === authUser.id && build.workspaceId === workspaceId
+        );
+        localStorage.setItem(storageKey, JSON.stringify(scopedBuilds));
+      } else if (!authUser?.id) {
+        localStorage.setItem('key_projects_v1', JSON.stringify(projects));
+        localStorage.setItem('key_providers_v1', JSON.stringify(providers));
+        localStorage.setItem('key_agents_v1', JSON.stringify(agents));
+        localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
+        localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
+        localStorage.setItem('key_memories_v1', JSON.stringify(memories.slice(0, 100)));
+        localStorage.setItem('key_builds_v1', JSON.stringify(localBuilds.filter((build) => !build.ownerUserId)));
+      }
     } catch {
-      // ignore storage quota errors
+      // Keep in-memory artifacts available if browser storage is unavailable or full.
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceId]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -5429,7 +5473,7 @@ function KEYOSApp() {
         }
         setChatSessions(remoteSessions);
         try {
-          ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
+          ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1'].forEach((key) => localStorage.removeItem(key));
         } catch {
           // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
         }
@@ -5445,6 +5489,14 @@ function KEYOSApp() {
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     let cancelled = false;
+    let retryTimer = null;
+    const scheduleRetry = () => {
+      if (cancelled || retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void loadBuilds();
+      }, 30000);
+    };
     const loadBuilds = async () => {
       try {
         const list = await fetch(`/api/v1/builds?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
@@ -5470,7 +5522,41 @@ function KEYOSApp() {
           };
         }));
         if (cancelled) return;
-        const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
+        const scopedStorageKey = `key_builds_v1:${authUser.id}:${workspaceId}`;
+        let storedLocalBuilds = [];
+        try {
+          const saved = JSON.parse(localStorage.getItem(scopedStorageKey) || 'null');
+          if (Array.isArray(saved)) storedLocalBuilds = saved;
+        } catch {
+          // In-memory snapshots remain eligible for recovery below.
+        }
+        const currentLocalBuilds = buildsRef.current.filter((build) =>
+          build.localOnly &&
+          (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+          (!build.workspaceId || build.workspaceId === workspaceId)
+        );
+        const eligibleStoredBuilds = storedLocalBuilds.filter((build) =>
+          (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+          (!build.workspaceId || build.workspaceId === workspaceId)
+        );
+        const legacyBuilds = [...new Map(
+          [...eligibleStoredBuilds, ...currentLocalBuilds].filter((build) => build?.id).map((build) => [build.id, {
+            ...build,
+            clientBuildId: build.clientBuildId || createBuildIdempotencyKey(),
+            ownerUserId: authUser.id,
+            workspaceId
+          }])
+        ).values()].slice(0, 40);
+        if (legacyBuilds.length) {
+          setBuilds((previous) => {
+            const byId = new Map(previous.map((build) => [build.id, build]));
+            for (const prepared of legacyBuilds) byId.set(prepared.id, { ...byId.get(prepared.id), ...prepared });
+            return [...byId.values()];
+          });
+          try { localStorage.setItem(scopedStorageKey, JSON.stringify(legacyBuilds)); } catch {
+            // Keep pending recovery data in React state when storage is unavailable.
+          }
+        }
         const migratedLegacyIds = new Set();
         for (const legacy of legacyBuilds) {
           if (cancelled) break;
@@ -5482,6 +5568,7 @@ function KEYOSApp() {
               method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 workspaceId,
+                clientBuildId: legacy.clientBuildId,
                 projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '') ? legacy.projectId : null,
                 title: String(legacy.title || 'Imported local build').slice(0, 160),
                 objective: String(legacy.objective || 'Imported local build').slice(0, 10000),
@@ -5506,19 +5593,29 @@ function KEYOSApp() {
         }
         if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
-        setBuilds((previous) => [
-          ...hydrated,
-          ...previous.filter((build) =>
-            (build.localOnly && !migratedLegacyIds.has(build.id)) ||
-            (!build.localOnly && !serverIds.has(build.id))
-          )
-        ]);
+        setBuilds((previous) => {
+          const merged = new Map([...previous, ...legacyBuilds].map((build) => [build.id, build]));
+          return [
+            ...hydrated,
+            ...[...merged.values()].filter((build) =>
+              (build.localOnly && build.ownerUserId === authUser.id && build.workspaceId === workspaceId && !migratedLegacyIds.has(build.id)) ||
+              (!build.localOnly && build.workspaceId === workspaceId && !serverIds.has(build.id))
+            )
+          ];
+        });
+        if (legacyBuilds.some((build) => !migratedLegacyIds.has(build.id))) scheduleRetry();
       } catch (error) {
-        if (!cancelled) showToast(error.message || 'Unable to restore workspace builds.', 'error');
+        if (!cancelled) {
+          showToast(error.message || 'Unable to restore workspace builds.', 'error');
+          scheduleRetry();
+        }
       }
     };
     void loadBuilds();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [backendOnline, authUser?.id, workspaceId, activeProjectId, showToast]);
 
   useEffect(() => {
@@ -6602,6 +6699,7 @@ Return ONLY valid JSON matching this schema:
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 workspaceId,
+                clientBuildId: extractedBuild.clientBuildId,
                 projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
                 title: extractedBuild.title,
                 objective,
@@ -6628,9 +6726,37 @@ Return ONLY valid JSON matching this schema:
           }
         } catch (buildSaveError) {
           if (targetBuild) {
-            showToast(buildSaveError.message || 'The update ran, but the new version could not be saved. The previous version is unchanged.', 'error');
+            try {
+              const detail = await fetch(`/api/v1/builds/${encodeURIComponent(targetBuild.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+                credentials: 'include'
+              }).then(readProviderApiResponse);
+              const versions = detail.versions || [];
+              const recoveredVersion = backendRunId ? versions.find((version) => version.sourceRunId === backendRunId) : null;
+              const current = detail.currentVersion || null;
+              if (current) {
+                setBuilds((previous) => previous.map((build) => build.id === targetBuild.id ? {
+                  ...build,
+                  htmlDoc: current.htmlDoc,
+                  language: current.language,
+                  sourceFiles: current.sourceFiles || [],
+                  currentVersion: detail.build.currentVersion,
+                  sourceRunVerification: current.sourceRunVerification || null,
+                  updatedAt: detail.build.updatedAt,
+                  versions
+                } : build));
+              }
+              if (recoveredVersion) {
+                setSelectedBuildId(targetBuild.id);
+                setBuildUpdateTargetId(null);
+                showToast(`Update saved and recovered · v${detail.build.currentVersion}.`, 'success');
+              } else {
+                showToast(buildSaveError.message || 'The update could not be confirmed. The latest saved version has been reloaded where available.', 'warning');
+              }
+            } catch {
+              showToast('The save response was interrupted, and the server could not confirm its outcome. Reopen My Builds when the connection returns to reconcile the latest version.', 'warning');
+            }
           } else {
-            const localOnlyBuild = { ...extractedBuild, localOnly: true, currentVersion: 1 };
+            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, currentVersion: 1 };
             setBuilds((previous) => [localOnlyBuild, ...previous]);
             setSelectedBuildId(localOnlyBuild.id);
             showToast('Build preview created locally, but could not sync to workspace storage.', 'error');
@@ -7066,6 +7192,21 @@ Return ONLY valid JSON matching this schema:
                     let build = builds.find((item) => item.id === id);
                     if (!build) return;
                     if (build.localOnly) {
+                      const clientBuildId = build.clientBuildId || createBuildIdempotencyKey();
+                      build = { ...build, clientBuildId, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || build.ownerUserId || null };
+                      setBuilds((previous) => previous.map((item) => item.id === id ? build : item));
+                      try {
+                        const pendingBuilds = [
+                          ...buildsRef.current.filter((item) => item.localOnly && item.id !== id),
+                          build
+                        ].filter((item) => authUser?.id
+                          ? item.workspaceId === workspaceId && item.ownerUserId === authUser.id
+                          : !item.ownerUserId);
+                        const storageKey = authUser?.id ? `key_builds_v1:${authUser.id}:${workspaceId}` : 'key_builds_v1';
+                        localStorage.setItem(storageKey, JSON.stringify(pendingBuilds.slice(0, 40)));
+                      } catch {
+                        // Keep the stable idempotency key in component state if storage is unavailable.
+                      }
                       try {
                         const saved = await fetch('/api/v1/builds', {
                           method: 'POST',
@@ -7073,6 +7214,8 @@ Return ONLY valid JSON matching this schema:
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
                             workspaceId,
+                            clientBuildId: build.clientBuildId,
+                            projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(build.projectId || '') ? build.projectId : null,
                             title: build.title,
                             objective: build.objective || 'Imported local build',
                             language: build.language || 'html',
@@ -7082,6 +7225,8 @@ Return ONLY valid JSON matching this schema:
                         }).then(readProviderApiResponse);
                         const migrated = {
                           ...build,
+                          clientBuildId: build.clientBuildId || null,
+                          ownerUserId: authUser?.id || build.ownerUserId || null,
                           id: saved.build.id,
                           workspaceId,
                           localOnly: false,
