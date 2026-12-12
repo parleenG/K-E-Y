@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/KeyCompanion.jsx', import.meta.url), 'utf8');
+const appSource = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const css = await readFile(new URL('../src/key-companion.css', import.meta.url), 'utf8');
 
 test('MAX is the default companion name and users can rename it', () => {
@@ -89,4 +90,13 @@ test('MAX never displays an unapproved default price or enables unavailable chec
   assert.match(source, /disabled={!maxSubscription\.billingAvailable \|\| checkoutLoading}/);
   assert.match(source, /maxSubscription\.product\?\.currency/);
   assert.doesNotMatch(source, /priceMinor\s*:\s*199|priceMinor\s*\?\?\s*199/);
+});
+
+
+test('MAX Pro workspace context is opt-in and uses the active workspace id', () => {
+  assert.match(source, /key_max_workspace_context/);
+  assert.match(source, /includeWorkspaceContext: isMaxPro && workspaceContextEnabled/);
+  assert.match(source, /workspaceId: localStorage.getItem\('key_workspace_id'\)/);
+  assert.match(source, /Workspace context in MAX chats/);
+  assert.match(appSource, /localStorage.setItem\('key_workspace_id', workspaceId\)/);
 });
