@@ -19,7 +19,7 @@ export function hasMaxProAccess(record, now = new Date()) {
 export function maxSubscriptionPayload(record, {
   now = new Date(),
   priceMinor = null,
-  currency = 'USD',
+  currency = null,
   billingAvailable = false
 } = {}) {
   const active = hasMaxProAccess(record, now);
@@ -35,7 +35,7 @@ export function maxSubscriptionPayload(record, {
     product: {
       planCode: 'pro',
       priceMinor: Number.isSafeInteger(priceMinor) && priceMinor > 0 ? priceMinor : null,
-      currency: /^[A-Z]{3}$/.test(String(currency)) ? String(currency) : 'USD',
+      currency: /^[A-Z]{3}$/.test(String(currency)) ? String(currency) : null,
       interval: 'month',
       features: MAX_PRO_FEATURES
     },
