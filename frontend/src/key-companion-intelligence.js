@@ -126,3 +126,106 @@ export function intelligenceReportToCsv(report) {
   rows.push(['usage', 'known estimated cost USD', '', report.usage.knownEstimatedCostUsd ?? 'not available', '']);
   return rows.map((row) => row.map((value) => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\r\n');
 }
+
+
+function isoDateOnly(date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+export function usagePeriodBounds(period, now = new Date()) {
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  if (period === 'week') {
+    const day = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - day);
+  } else if (period === 'month') {
+    start.setDate(1);
+  } else if (period !== 'day') {
+    throw new Error('Choose day, week or month for a usage report.');
+  }
+  return { from: start.toISOString(), to: end.toISOString(), label: period };
+}
+
+export async function runTokenUsageReport({ period = 'week', fetchImpl = fetch, onStage = () => {}, now = new Date() } = {}) {
+  const bounds = usagePeriodBounds(period, now);
+  onStage('Checking workspace access');
+  const identity = await readJson(fetchImpl, '/api/v1/auth/me');
+  const workspace = identity.workspaces?.[0];
+  if (!workspace?.id || !UUID.test(workspace.id)) throw new Error('No signed-in workspace is available for this account.');
+  const query = new URLSearchParams({ workspaceId: workspace.id, from: bounds.from, to: bounds.to, limit: '100' });
+  let path = '/api/v1/usage-events?' + query.toString();
+  let page = 0;
+  const events = [];
+  let summary = null;
+  onStage('Collecting usage events');
+  while (path && page < 100) {
+    const data = await readJson(fetchImpl, path);
+    summary = data.summary || summary;
+    events.push(...(Array.isArray(data.events) ? data.events : []));
+    page += 1;
+    const cursor = data.page?.nextCursor;
+    path = data.page?.hasMore && cursor
+      ? '/api/v1/usage-events?' + query.toString() + '&before=' + encodeURIComponent(cursor)
+      : null;
+  }
+  if (path) throw new Error('Usage history is larger than the safe report page limit. Narrow the reporting period.');
+  onStage('Analyzing provider and model usage');
+  const totals = { inputTokens: 0, outputTokens: 0, totalTokens: 0, reportedTotalTokens: 0, events: events.length, retriedEvents: 0, failedEvents: 0, unknownOutcomeEvents: 0, pricedEvents: 0, unpricedEvents: 0, knownEstimatedCostUsd: 0 };
+  const byProviderModel = new Map();
+  const retryByRun = new Map();
+  for (const event of events) {
+    const input = Number.isFinite(Number(event.inputTokens)) ? Number(event.inputTokens) : 0;
+    const output = Number.isFinite(Number(event.outputTokens)) ? Number(event.outputTokens) : 0;
+    const total = event.providerTotalTokens != null && Number.isFinite(Number(event.providerTotalTokens))
+      ? Number(event.providerTotalTokens) : input + output;
+    totals.inputTokens += input;
+    totals.outputTokens += output;
+    totals.totalTokens += total;
+    if (event.providerTotalTokens != null) totals.reportedTotalTokens += Number(event.providerTotalTokens) || 0;
+    if (Number(event.attemptNumber) > 1) totals.retriedEvents += 1;
+    if (['failed', 'error', 'timeout'].includes(String(event.outcome || '').toLowerCase())) totals.failedEvents += 1;
+    if (!event.outcome || event.outcome === 'unknown') totals.unknownOutcomeEvents += 1;
+    if (event.pricingStatus === 'priced' && Number.isFinite(Number(event.estimatedCost))) {
+      totals.pricedEvents += 1;
+      totals.knownEstimatedCostUsd += Number(event.estimatedCost);
+    } else totals.unpricedEvents += 1;
+    const key = [event.provider || 'unknown provider', event.modelId || 'unknown model'].join(' / ');
+    const item = byProviderModel.get(key) || { provider: event.provider || 'unknown', modelId: event.modelId || 'unknown', events: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, failedEvents: 0, retriedEvents: 0 };
+    item.events += 1; item.inputTokens += input; item.outputTokens += output; item.totalTokens += total;
+    if (['failed', 'error', 'timeout'].includes(String(event.outcome || '').toLowerCase())) item.failedEvents += 1;
+    if (Number(event.attemptNumber) > 1) item.retriedEvents += 1;
+    byProviderModel.set(key, item);
+    if (event.runId) retryByRun.set(event.runId, (retryByRun.get(event.runId) || 0) + (Number(event.attemptNumber) > 1 ? 1 : 0));
+  }
+  const retryTokens = events.filter((event) => Number(event.attemptNumber) > 1)
+    .reduce((sum, event) => sum + (Number(event.inputTokens) || 0) + (Number(event.outputTokens) || 0), 0);
+  const providerModels = [...byProviderModel.values()].sort((a, b) => b.totalTokens - a.totalTokens);
+  const findings = [];
+  if (totals.retriedEvents) findings.push({ type: 'retry', title: 'Retry activity detected', detail: totals.retriedEvents + ' events were recorded as retry attempts, accounting for ' + retryTokens.toLocaleString() + ' input/output tokens. Inspect failure causes before treating these tokens as avoidable.' });
+  if (totals.failedEvents) findings.push({ type: 'failure', title: 'Failed provider calls', detail: totals.failedEvents + ' failed events were recorded. Resolve recurring errors and provider throttling to reduce repeat work.' });
+  if (totals.unpricedEvents) findings.push({ type: 'coverage', title: 'Some usage has no authoritative price', detail: totals.unpricedEvents + ' events are unpriced. The cost subtotal below is not a complete bill.' });
+  if (!events.length) findings.push({ type: 'info', title: 'No usage events in this period', detail: 'No ledger events were returned for this date range.' });
+  if (summary?.missingEvents) findings.push({ type: 'coverage', title: 'Usage telemetry is incomplete', detail: summary.missingEvents + ' events are marked as missing usage data. Token totals may understate actual consumption.' });
+  return {
+    generatedAt: new Date().toISOString(), period: bounds, workspace: { id: workspace.id, name: workspace.name || 'Workspace' },
+    totals: { ...totals, knownEstimatedCostUsd: Number(totals.knownEstimatedCostUsd.toFixed(8)) },
+    ledgerSummary: summary || {}, providerModels, findings,
+    caveats: [
+      'Token totals use provider-reported totals when present; otherwise input plus output tokens are summed.',
+      'Retry attempts are identified from attempt numbers. They are not automatically classified as waste.',
+      'Unpriced events are excluded from the known estimated cost subtotal.',
+      'The report cannot infer unused provider quota unless the provider supplies authoritative quota data.',
+      'Savings opportunities require task-level evidence; this report does not invent a savings percentage.'
+    ],
+    pagesRead: page
+  };
+}
+
+export function tokenUsageReportToCsv(report) {
+  const rows = [['section', 'provider', 'model', 'events', 'input_tokens', 'output_tokens', 'total_tokens', 'failed_events', 'retried_events']];
+  for (const item of report.providerModels) rows.push(['provider_model', item.provider, item.modelId, item.events, item.inputTokens, item.outputTokens, item.totalTokens, item.failedEvents, item.retriedEvents]);
+  rows.push(['total', '', '', report.totals.events, report.totals.inputTokens, report.totals.outputTokens, report.totals.totalTokens, report.totals.failedEvents, report.totals.retriedEvents]);
+  return rows.map((row) => row.map((value) => '"' + String(value ?? '').replace(/"/g, '""') + '"').join(',')).join('\\r\\n');
+}
