@@ -114,7 +114,8 @@ process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
   await credentialBroker.health();
-  process.stdout.write('KEY task worker started.\n');
+  process.stdout.write('KEY task worker and MAX monitoring worker started.\n');
+  void maxMonitoringWorker.start();
   await worker.start();
 } finally {
   await maxMonitoringWorker.stop().catch(()=>{});
