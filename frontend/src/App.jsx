@@ -5223,7 +5223,10 @@ function KEYOSApp() {
               (!build.ownerUserId || build.ownerUserId === authUser.id) &&
               (!build.workspaceId || build.workspaceId === workspaceId));
             const byId = new Map([...saved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
-            return [...byId.values()];
+            return [
+              ...byId.values(),
+              ...previous.filter((build) => !build.localOnly && build.workspaceId === workspaceId)
+            ];
           });
           return;
         }
@@ -5528,8 +5531,12 @@ function KEYOSApp() {
           (!build.ownerUserId || build.ownerUserId === authUser.id) &&
           (!build.workspaceId || build.workspaceId === workspaceId)
         );
+        const eligibleStoredBuilds = storedLocalBuilds.filter((build) =>
+          (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+          (!build.workspaceId || build.workspaceId === workspaceId)
+        );
         const legacyBuilds = [...new Map(
-          [...storedLocalBuilds, ...currentLocalBuilds].map((build) => [build.id, {
+          [...eligibleStoredBuilds, ...currentLocalBuilds].map((build) => [build.id, {
             ...build,
             clientBuildId: build.clientBuildId || createBuildIdempotencyKey(),
             ownerUserId: authUser.id,
@@ -5537,10 +5544,11 @@ function KEYOSApp() {
           }])
         ).values()].slice(0, 40);
         if (legacyBuilds.length) {
-          setBuilds((previous) => previous.map((build) => {
-            const prepared = legacyBuilds.find((item) => item.id === build.id);
-            return prepared ? { ...build, ...prepared } : build;
-          }));
+          setBuilds((previous) => {
+            const byId = new Map(previous.map((build) => [build.id, build]));
+            for (const prepared of legacyBuilds) byId.set(prepared.id, { ...byId.get(prepared.id), ...prepared });
+            return [...byId.values()];
+          });
           try { localStorage.setItem(scopedStorageKey, JSON.stringify(legacyBuilds)); } catch {
             // Keep pending recovery data in React state when storage is unavailable.
           }
@@ -5581,13 +5589,16 @@ function KEYOSApp() {
         }
         if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
-        setBuilds((previous) => [
-          ...hydrated,
-          ...previous.filter((build) =>
-            (build.localOnly && build.ownerUserId === authUser.id && build.workspaceId === workspaceId && !migratedLegacyIds.has(build.id)) ||
-            (!build.localOnly && build.workspaceId === workspaceId && !serverIds.has(build.id))
-          )
-        ]);
+        setBuilds((previous) => {
+          const merged = new Map([...previous, ...legacyBuilds].map((build) => [build.id, build]));
+          return [
+            ...hydrated,
+            ...[...merged.values()].filter((build) =>
+              (build.localOnly && build.ownerUserId === authUser.id && build.workspaceId === workspaceId && !migratedLegacyIds.has(build.id)) ||
+              (!build.localOnly && build.workspaceId === workspaceId && !serverIds.has(build.id))
+            )
+          ];
+        });
         if (legacyBuilds.some((build) => !migratedLegacyIds.has(build.id))) scheduleRetry();
       } catch (error) {
         if (!cancelled) {
@@ -7150,7 +7161,7 @@ Return ONLY valid JSON matching this schema:
                     if (!build) return;
                     if (build.localOnly) {
                       const clientBuildId = build.clientBuildId || createBuildIdempotencyKey();
-                      build = { ...build, clientBuildId, workspaceId, ownerUserId: authUser?.id || build.ownerUserId || null };
+                      build = { ...build, clientBuildId, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || build.ownerUserId || null };
                       setBuilds((previous) => previous.map((item) => item.id === id ? build : item));
                       try {
                         const pendingBuilds = [
