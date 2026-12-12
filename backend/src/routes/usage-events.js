@@ -7,7 +7,7 @@ function apiError(status,code,message){const error=new Error(message);error.stat
 function asyncRoute(fn){return(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);}
 function validateWorkspace(value){if(typeof value!=='string'||!UUID.test(value))throw apiError(400,'INVALID_WORKSPACE','A valid workspaceId is required.');}
 function validCursor(value){if(typeof value!=='string'||value.length>160)return null;const split=value.lastIndexOf('|');if(split<1)return null;const timestamp=value.slice(0,split),id=value.slice(split+1);if(!Number.isFinite(Date.parse(timestamp))||!UUID.test(id))return null;return{timestamp,id};}
-function dateFilter(value,name){if(value===undefined)return null;if(typeof value!=='string'||!value.trim()||!Number.isFinite(Date.parse(value)))throw apiError(400,'INVALID_DATE_FILTER,name+' must be a valid ISO date.');return new Date(value).toISOString();}
+function dateFilter(value,name){if(value===undefined)return null;if(typeof value!=='string'||!value.trim()||!Number.isFinite(Date.parse(value)))throw apiError(400,'INVALID_DATE_FILTER',name+' must be a valid ISO date.');return new Date(value).toISOString();}
 
 export function createUsageEventsRouter({production=false,databaseContext={withWorkspaceTransaction}}){
   const router=Router();
