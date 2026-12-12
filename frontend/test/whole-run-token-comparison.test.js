@@ -9,7 +9,7 @@ test('usage workspace compares whole-run input and output tokens from server agg
   assert.match(app, /Whole-run token comparison/);
   assert.match(app, /baselineRun\.inputTokens \+ baselineRun\.outputTokens/);
   assert.match(app, /candidateRun\.inputTokens \+ candidateRun\.outputTokens/);
-  assert.match(app, /baselineRun\.taskCount === candidateRun\.taskCount && routeSetsMatch/);
+  assert.match(app, /baselineRun\.providerTaskCount === candidateRun\.providerTaskCount && routeSetsMatch/);
   assert.match(app, /Comparison withheld: task counts or provider\/model route sets differ/);
   assert.match(app, /handoff-generation output/);
 });
