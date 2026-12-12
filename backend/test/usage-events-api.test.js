@@ -20,7 +20,7 @@ function fixture(){
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
     if(sql.startsWith('UPDATE sessions'))return{rowCount:1,rows:[]};
     if(sql.includes('COUNT(*) FILTER'))return{rowCount:1,rows:[{total_events:3,reported_events:1,partial_events:1,missing_events:1,unresolved_events:1,priced_events:1,unpriced_events:2,known_estimated_cost_usd:'0.000012'}]};
-    if(sql.includes('FROM provider_usage_events')&&sql.includes('ORDER BY started_at DESC'))return{rowCount:events.length,rows:events.slice(0,values[4])};
+    if(sql.includes('FROM provider_usage_events')&&sql.includes('ORDER BY started_at DESC'))return{rowCount:events.length,rows:events.slice(0,values[6])};
     throw new Error('Unexpected SQL in usage events test: '+sql);
   }};
   const databaseContext={
@@ -69,5 +69,32 @@ test('usage events API rejects anonymous requests and invalid pagination filters
     const badRun=await fetch(base+'?workspaceId='+fx.workspaceId+'&runId=not-a-uuid',{headers});
     assert.equal(badRun.status,400);
     assert.equal((await badRun.json()).error.code,'INVALID_RUN');
+  });
+});
+
+
+test('usage events API applies ISO date range filters to both summary and event pages',async()=>{
+  const fx=fixture();
+  await withServer(fx,async(base)=>{
+    const headers={cookie:'key_session='+fx.userId+'.'+fx.secret};
+    const from='2026-12-01T00:00:00.000Z';
+    const to='2026-12-08T00:00:00.000Z';
+    const response=await fetch(base+'?workspaceId='+fx.workspaceId+'&from='+encodeURIComponent(from)+'&to='+encodeURIComponent(to),{headers});
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.deepEqual(body.filters,{from,to});
+  });
+});
+
+test('usage events API rejects invalid and reversed date ranges',async()=>{
+  const fx=fixture();
+  await withServer(fx,async(base)=>{
+    const headers={cookie:'key_session='+fx.userId+'.'+fx.secret};
+    const invalid=await fetch(base+'?workspaceId='+fx.workspaceId+'&from=not-a-date',{headers});
+    assert.equal(invalid.status,400);
+    assert.equal((await invalid.json()).error.code,'INVALID_DATE_FILTER');
+    const reversed=await fetch(base+'?workspaceId='+fx.workspaceId+'&from=2026-12-08T00:00:00Z&to=2026-12-01T00:00:00Z',{headers});
+    assert.equal(reversed.status,400);
+    assert.equal((await reversed.json()).error.code,'INVALID_DATE_RANGE');
   });
 });
