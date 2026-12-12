@@ -146,7 +146,7 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     });
     if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
     res.setHeader('Cache-Control','no-store');
-    return res.json({build:publicBuild(result.build),versions:result.versions.map(publicVersion),currentVersion:result.currentVersion?publicVersion(result.currentVersion):null});
+    return res.json({build:publicBuild(result.build),versions:result.versions.map(row=>publicVersion(row)),currentVersion:result.currentVersion?publicVersion(result.currentVersion):null});
   }));
 
   router.post('/:id/versions',authenticate,asyncRoute(async(req,res)=>{
