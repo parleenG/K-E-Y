@@ -128,13 +128,7 @@ export function intelligenceReportToCsv(report) {
 }
 
 
-function isoDateOnly(date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
-
 export function usagePeriodBounds(period, now = new Date()) {
-  const end = new Date(now);
-  end.setHours(23, 59, 59, 999);
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   if (period === 'week') {
@@ -145,6 +139,10 @@ export function usagePeriodBounds(period, now = new Date()) {
   } else if (period !== 'day') {
     throw new Error('Choose day, week or month for a usage report.');
   }
+  const end = new Date(start);
+  if (period === 'week') end.setDate(end.getDate() + 7);
+  else if (period === 'month') end.setMonth(end.getMonth() + 1);
+  else end.setDate(end.getDate() + 1);
   return { from: start.toISOString(), to: end.toISOString(), label: period };
 }
 
@@ -187,7 +185,7 @@ export async function runTokenUsageReport({ period = 'week', fetchImpl = fetch, 
     if (Number(event.attemptNumber) > 1) totals.retriedEvents += 1;
     if (['failed', 'error', 'timeout'].includes(String(event.outcome || '').toLowerCase())) totals.failedEvents += 1;
     if (!event.outcome || event.outcome === 'unknown') totals.unknownOutcomeEvents += 1;
-    if (event.pricingStatus === 'priced' && Number.isFinite(Number(event.estimatedCost))) {
+    if (event.pricingStatus === 'priced' && event.estimatedCost != null && Number.isFinite(Number(event.estimatedCost))) {
       totals.pricedEvents += 1;
       totals.knownEstimatedCostUsd += Number(event.estimatedCost);
     } else totals.unpricedEvents += 1;
