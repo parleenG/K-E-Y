@@ -5196,7 +5196,8 @@ function KEYOSApp() {
       const saved = JSON.parse(localStorage.getItem('key_builds_v1') || 'null');
       return Array.isArray(saved) ? saved.map((build) => ({
         ...build,
-        localOnly: build.localOnly || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(build.id || '')
+        localOnly: build.localOnly || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(build.id || ''),
+        syncStatus: build.localOnly && build.syncStatus === 'syncing' ? 'pending' : build.syncStatus
       })) : [];
     } catch {
       return [];
@@ -5238,7 +5239,10 @@ function KEYOSApp() {
             const validSaved = saved.filter((build) =>
               (!build.ownerUserId || build.ownerUserId === authUser.id) &&
               (!build.workspaceId || build.workspaceId === workspaceId)
-            );
+            ).map((build) => ({
+              ...build,
+              syncStatus: build.localOnly && build.syncStatus === 'syncing' ? 'pending' : build.syncStatus
+            }));
             const byId = new Map([...validSaved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
             return [
               ...byId.values(),
