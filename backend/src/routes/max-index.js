@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
-import { withWorkspaceTransaction } from '../db/pool.js';
+import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SOURCE_LIMIT=500;
@@ -30,7 +30,7 @@ function latestTimestamp(items,field='updatedAt'){
   return items.reduce((latest,item)=>{const value=item[field]||item.createdAt;return value&&(!latest||Date.parse(value)>Date.parse(latest))?value:latest;},null);
 }
 
-export function createMaxIndexRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withWorkspaceTransaction}}={}){
+export function createMaxIndexRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction}}={}){
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req){const origin=req.get('origin');if((production&&!origin)||(origin&&origin!==webOrigin))throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');}
