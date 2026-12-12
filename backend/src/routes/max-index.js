@@ -66,11 +66,22 @@ export function createMaxIndexRouter({production=false,webOrigin='http://localho
       const snapshot={};
       for(const [source,sql] of queries){
         const found=await db.query(sql,[workspaceId,SOURCE_LIMIT]);
+        const fields={
+          projects:['id','name','createdAt','updatedAt'],
+          agents:['id','projectId','name','role','modelId','status','updatedAt'],
+          runs:['id','projectId','status','createdAt','updatedAt','startedAt','completedAt'],
+          tasks:['id','runId','taskKey','status','assignedAgentId','attemptCount','updatedAt'],
+          builds:['id','projectId','status','currentVersion','createdAt','updatedAt'],
+          chatSessions:['id','projectId','createdAt','updatedAt'],
+          events:['id','runId','taskId','eventType','createdAt'],
+          providers:['id','provider','status','createdAt','updatedAt']
+        }[source];
         snapshot[source]=found.rows.map((row)=>{
           const item={};
-          for(const [key,value] of Object.entries(row)){
-            const normalized=key.replace(/_([a-z])/g,(_match,char)=>char.toUpperCase());
-            item[normalized]=value instanceof Date?value.toISOString():value;
+          for(const field of fields){
+            const column=field.replace(/[A-Z]/g,(char)=>'_'+char.toLowerCase());
+            const value=row[column];
+            if(value!==undefined)item[field]=value instanceof Date?value.toISOString():value;
           }
           return item;
         });
