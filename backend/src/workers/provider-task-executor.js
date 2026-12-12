@@ -207,7 +207,7 @@ export function createProviderTaskExecutor({
           latencyMs:Date.now()-startedAt,fallbackUsed:route.providerConnectionId!==task.providerConnectionId};
       } catch(error) {
         if(usageLedger&&usageEventId&&!eventFinalized) {
-          const unknownOutcome=!Number.isInteger(responseStatus)||responseStatus>=500;
+          const unknownOutcome=signal?.aborted||!Number.isInteger(responseStatus)||responseStatus>=500;
           const timedOut=error?.name==='TimeoutError'||error?.name==='AbortError';
           try {
             await usageLedger.finishAttempt({
