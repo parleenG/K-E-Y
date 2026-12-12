@@ -166,7 +166,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
       return result.rows.map((row)=>({
         id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata?.category||'discovery',
         title:row.metadata?.title||'Project memory',summary:row.content,source:row.metadata?.source||row.source_type,
-        createdAt:row.created_at,updatedAt:row.updated_at
+        createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata?.authority||'user_curated',verificationStatus:row.metadata?.verificationStatus||'user_curated',sourceRunId:row.metadata?.runId||null,sourceTaskId:row.metadata?.taskId||null
       }));
     });
     res.setHeader('Cache-Control','no-store');return res.json({memories});
@@ -188,7 +188,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
       const row=inserted.rows[0];
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'memory.created','memory_item',row.id,{projectId,category}]);
-      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at};
+      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata.authority||'user_curated',verificationStatus:row.metadata.verificationStatus||'user_curated',sourceRunId:row.metadata.runId||null,sourceTaskId:row.metadata.taskId||null};
     });
     res.setHeader('Cache-Control','no-store');return res.status(201).json({memory});
   }));
@@ -208,7 +208,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'memory.updated','memory_item',req.params.id,{projectId,category}]);
       const row=updated.rows[0];
-      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at};
+      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata.authority||'user_curated',verificationStatus:row.metadata.verificationStatus||'user_curated',sourceRunId:row.metadata.runId||null,sourceTaskId:row.metadata.taskId||null};
     });
     res.setHeader('Cache-Control','no-store');return res.json({memory});
   }));
