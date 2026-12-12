@@ -17,13 +17,13 @@ function inferenceError(status, code, message) {
   return error;
 }
 
-function configuredEndpoint(value) {
+function configuredEndpoint(value, allowLocalHttp = true) {
   if (typeof value !== 'string' || !value.trim()) return null;
   let url;
   try { url = new URL(value); } catch { return null; }
   const local = ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
   if (url.username || url.password || url.search || url.hash) return null;
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+  if (url.protocol !== 'https:' && !(allowLocalHttp && url.protocol === 'http:' && local)) return null;
   return url.toString().replace(/\/+$/, '') + '/chat/completions';
 }
 
@@ -82,12 +82,13 @@ async function readLimitedBody(response, maxBytes = MAX_RESPONSE_BYTES) {
 export function createMaxInferenceAdapter({
   baseUrl = process.env.KEY_MAX_INFERENCE_BASE_URL,
   apiKey = process.env.KEY_MAX_INFERENCE_API_KEY,
+  production = process.env.NODE_ENV === 'production',
   model = process.env.KEY_MAX_INFERENCE_MODEL,
   fetchImpl = fetch,
   timeoutMs = 25000,
   maxOutputTokens = 600
 } = {}) {
-  const endpoint = configuredEndpoint(baseUrl);
+  const endpoint = configuredEndpoint(baseUrl, !production);
   const configured = Boolean(endpoint && typeof apiKey === 'string' && apiKey.trim() && typeof model === 'string' && model.trim());
   return {
     configured,
@@ -102,7 +103,7 @@ export function createMaxInferenceAdapter({
           method: 'POST',
           redirect: 'error',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + apiKey.trim() },
           body: JSON.stringify({
             model: model.trim(),
             messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...conversation],
@@ -120,8 +121,9 @@ export function createMaxInferenceAdapter({
         if (typeof text !== 'string' || !text.trim()) throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_INVALID', 'MAX managed intelligence returned an empty response.');
         return { text: text.trim().slice(0, MAX_REPLY_LENGTH), model: model.trim() };
       } catch (error) {
-        if (error?.name === 'AbortError') throw inferenceError(504, 'MAX_INFERENCE_TIMEOUT', 'MAX managed intelligence took too long to respond.');
-        throw error;
+        if (error?.name === 'AbortError' || error?.name === 'TimeoutError') throw inferenceError(504, 'MAX_INFERENCE_TIMEOUT', 'MAX managed intelligence took too long to respond.');
+        if (Number.isInteger(error?.status)) throw error;
+        throw inferenceError(502, 'MAX_INFERENCE_UPSTREAM_ERROR', 'MAX managed intelligence is temporarily unavailable.');
       } finally {
         clearTimeout(timer);
       }
