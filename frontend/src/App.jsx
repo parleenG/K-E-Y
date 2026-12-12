@@ -6652,11 +6652,23 @@ Return ONLY valid JSON matching this schema:
         ...prev
       ]);
 
+      const verificationStatus = latestSnapshot.result?.verificationStatus || 'not_run';
+      const verificationLabel = verificationStatus === 'verified'
+        ? 'verified'
+        : verificationStatus === 'structural_checks_passed'
+          ? 'structural checks passed; semantic review not performed'
+          : verificationStatus === 'issues_found'
+            ? 'verification found issues; not verified'
+            : verificationStatus.startsWith('model_review_')
+              ? 'model review ' + verificationStatus.replace('model_review_', '').replaceAll('_', ' ') + '; not verified'
+              : verificationStatus === 'unavailable'
+                ? 'verification unavailable; not verified'
+                : 'verification status unavailable';
       emitEvent({
         projectId: activeProjectId,
         type: 'run_completed',
         title: `Orchestration run completed (${backendRunId})`,
-        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
+        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · ${verificationLabel}`
       });
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
