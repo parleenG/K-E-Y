@@ -2,19 +2,16 @@ export const MAX_PRO_FEATURES = Object.freeze([
   'workspace_analysis',
   'workspace_indexing',
   'watchtower',
-  'token_reports',
-  'background_monitoring',
-  'proactive_alerts'
+  'token_reports'
 ]);
 
 export function hasMaxProAccess(record, now = new Date()) {
   if (!record || String(record.plan_code || '').toLowerCase() !== 'pro') return false;
   const status = String(record.subscription_status || '').toLowerCase();
   if (!['active', 'trialing'].includes(status)) return false;
-  if (record.current_period_end) {
-    const end = new Date(record.current_period_end).getTime();
-    if (!Number.isFinite(end) || end <= now.getTime()) return false;
-  }
+  if (!record.current_period_end) return false;
+  const end = new Date(record.current_period_end).getTime();
+  if (!Number.isFinite(end) || end <= now.getTime()) return false;
   return true;
 }
 
