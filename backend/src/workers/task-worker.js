@@ -4,6 +4,11 @@ import { isSafeProjectHandoff } from './context-memory.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
+const MEMORY_SEARCH_STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','but','can','could','does','for','from','have','into','its','may','more','most','not','only','other','our','same','should','some','such','than','that','the','their','them','then','there','these','they','this','those','through','use','using','was','were','what','when','where','which','while','with','would']);
+function memorySearchQuery(value) {
+  return [...new Set((String(value||'').toLowerCase().match(/[a-z0-9_]{3,}/g)||[])
+    .filter(word=>!MEMORY_SEARCH_STOP_WORDS.has(word)))].slice(0,16).join(' | ');
+}
 function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
   const message=code==='CREDENTIAL_SESSION_EXPIRED'
@@ -87,20 +92,21 @@ export function createTaskWorker({
          ORDER BY p.created_at,p.id`,
         [candidate.workspaceId,candidate.runId,task.id]
       );
-      const projectMemories=run.rows[0].project_id?await db.query(
+      const memoryQuery=memorySearchQuery(task.title+' '+task.instructions);
+      const projectMemories=run.rows[0].project_id&&memoryQuery?await db.query(
         `SELECT id,source_type,content,metadata,created_at
          FROM memory_items
          WHERE workspace_id=$1 AND project_id=$2 AND scope='project'
            AND (retention_expires_at IS NULL OR retention_expires_at>now())
            AND COALESCE(metadata->>'status','active')='active'
            AND to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title',''))
-             @@ plainto_tsquery('simple',$3)
+             @@ to_tsquery('simple',$3)
          ORDER BY ts_rank_cd(
            to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title','')),
-           plainto_tsquery('simple',$3)
+           to_tsquery('simple',$3)
          ) DESC,updated_at DESC,id
          LIMIT 12`,
-        [candidate.workspaceId,run.rows[0].project_id,String(task.title+' '+task.instructions).slice(0,2000)]
+        [candidate.workspaceId,run.rows[0].project_id,memoryQuery]
       ): {rows:[]};
       const projectMemoryResults=projectMemories.rows.map(memory=>({
         task_key:'project_memory_'+memory.id,
