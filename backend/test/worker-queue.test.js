@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID(),cancelledRunId=randomUUID(),cancelledTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),expiredFenceRunId=randomUUID(),cancelledRunId=randomUUID(),cancelledTaskId=randomUUID(),projectId=randomUUID(),memoryRunId=randomUUID(),memoryTaskId=randomUUID(),manualMemoryId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -29,6 +29,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     await admin.query('INSERT INTO users (id,email,display_name) VALUES ($1,$2,$3),($4,$5,$6)',[userId,email,'Worker test',otherUserId,otherEmail,'Other user']);
     await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',[workspaceId,'Worker workspace','worker-'+userId.slice(0,8),userId,otherWorkspaceId,'Other workspace','other-'+otherUserId.slice(0,8),otherUserId]);
     await admin.query('INSERT INTO workspace_memberships (workspace_id,user_id,role) VALUES ($1,$2,$3),($4,$5,$6)',[workspaceId,userId,'owner',otherWorkspaceId,otherUserId,'owner']);
+    await admin.query('INSERT INTO projects (id,workspace_id,created_by,name,description) VALUES ($1,$2,$3,$4,$5)',[projectId,workspaceId,userId,'Shared context project','Worker project memory test']);
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[runId,workspaceId,userId,'Worker queue test',{concurrency:2}]);
     const secondTaskId=randomUUID();
     await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,$4,$5,'ready'),($6,$2,$3,$7,$8,'ready')",[taskId,workspaceId,runId,'first','First task',secondTaskId,'second','Second task']);
@@ -283,13 +284,45 @@ test('worker role can lease a queue row once and access only the verified worksp
     assert.equal(cancelledState.rows[0].task_status,'cancelled');
     assert.equal(cancelledState.rows[0].result,null);
 
+    // Project memory is retrieved for matching tasks and compact handoffs persist for later runs.
+    await admin.query("INSERT INTO memory_items (id,workspace_id,project_id,owner_user_id,scope,source_type,content,metadata) VALUES ($1,$2,$3,$4,'project','manual_project_decision',$5,$6)",
+      [manualMemoryId,workspaceId,projectId,userId,'Refresh token rotation is required for JWT authentication.',{title:'JWT authentication decision',category:'decision',source:'User decision'}]);
+    await admin.query("INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,$5,'queued',$6)",
+      [memoryRunId,workspaceId,projectId,userId,'Use shared JWT project context',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status) VALUES ($1,$2,$3,'memory_consumer','Review JWT refresh token rotation','Use the saved project decision when implementing the refresh-token flow.','ready')",
+      [memoryTaskId,workspaceId,memoryRunId]);
+    await admin.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3)',[workspaceId,memoryRunId,userId]);
+    let receivedProjectMemory=[];
+    const memoryWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      executeTask:async({task})=>{
+        receivedProjectMemory=task.projectMemoryResults;
+        return {text:'Implemented the refresh-token flow.',handoff:'Rotate refresh tokens and preserve revocation checks across sessions.'};
+      }
+    });
+    assert.equal(await memoryWorker.processCandidate({userId,workspaceId,runId:memoryRunId}),true);
+    assert.equal(receivedProjectMemory.length,1);
+    assert.equal(receivedProjectMemory[0].source_type,'manual_project_decision');
+    assert.match(receivedProjectMemory[0].output,/Refresh token rotation/);
+    const savedHandoffs=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query("SELECT content,metadata FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND source_type='agent_handoff' AND scope='project'",[workspaceId,projectId]);
+      return result.rows;
+    });
+    assert.equal(savedHandoffs.length,1);
+    assert.match(savedHandoffs[0].content,/revocation checks/);
+    assert.equal(savedHandoffs[0].metadata.authority,'agent_generated');
+    assert.equal(savedHandoffs[0].metadata.verificationStatus,'unverified');
+    assert.equal(savedHandoffs[0].metadata.taskId,memoryTaskId);
+
     await assert.rejects(
       database.withWorkspaceTransaction(userId,otherWorkspaceId,async()=> 'cross-tenant access must fail'),
       {code:'WORKSPACE_ACCESS_DENIED'}
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId,cancelledRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,expiredFenceRunId,cancelledRunId,memoryRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
