@@ -3707,6 +3707,7 @@ function MyBuildsWorkspace({
                             <div className="text-[11px] font-medium text-slate-800">Version {version.version}{version.version === (activeBuild.currentVersion || 1) ? ' · Current' : ''}</div>
                             <div className="truncate text-[10px] text-slate-500">{version.changeSummary || version.changeRequest || 'Saved build version'}</div>
                             {version.createdAt && <div className="mt-0.5 text-[10px] text-slate-400">{formatDate(version.createdAt)}</div>}
+                            {version.sourceRunVerification && <div className="mt-0.5 text-[10px] text-slate-500">Source run: {version.sourceRunVerification.verified ? 'verified' : String(version.sourceRunVerification.verificationStatus || 'not available').replaceAll('_', ' ')}</div>}
                           </div>
                           {version.version !== (activeBuild.currentVersion || 1) && (
                             <button
@@ -5462,6 +5463,7 @@ function KEYOSApp() {
             language: current?.language || 'html',
             sourceFiles: current?.sourceFiles || [],
             currentVersion: build.currentVersion,
+            sourceRunVerification: current?.sourceRunVerification || null,
             versions,
             createdAt: build.createdAt,
             updatedAt: build.updatedAt
@@ -6585,6 +6587,7 @@ Return ONLY valid JSON matching this schema:
                   language: saved.version.language,
                   sourceFiles: saved.version.sourceFiles || nextSourceFiles,
                   currentVersion: saved.build.currentVersion,
+                  sourceRunVerification: saved.version.sourceRunVerification || null,
                   updatedAt: saved.build.updatedAt,
                   versions: [saved.version, ...(build.versions || [])]
                 }
@@ -6615,6 +6618,7 @@ Return ONLY valid JSON matching this schema:
               id: saved.build.id,
               projectId: saved.build.projectId || activeProjectId,
               currentVersion: saved.build.currentVersion,
+              sourceRunVerification: saved.version.sourceRunVerification || null,
               updatedAt: saved.build.updatedAt,
               versions: [saved.version]
             };
@@ -6648,11 +6652,23 @@ Return ONLY valid JSON matching this schema:
         ...prev
       ]);
 
+      const verificationStatus = latestSnapshot.result?.verificationStatus || 'not_run';
+      const verificationLabel = verificationStatus === 'verified'
+        ? 'verified'
+        : verificationStatus === 'structural_checks_passed'
+          ? 'structural checks passed; semantic review not performed'
+          : verificationStatus === 'issues_found'
+            ? 'verification found issues; not verified'
+            : verificationStatus.startsWith('model_review_')
+              ? 'model review ' + verificationStatus.replace('model_review_', '').replaceAll('_', ' ') + '; not verified'
+              : verificationStatus === 'unavailable'
+                ? 'verification unavailable; not verified'
+                : 'verification status unavailable';
       emitEvent({
         projectId: activeProjectId,
         type: 'run_completed',
         title: `Orchestration run completed (${backendRunId})`,
-        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
+        detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · ${verificationLabel}`
       });
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
@@ -7104,6 +7120,7 @@ Return ONLY valid JSON matching this schema:
                         language: restored.version.language,
                         sourceFiles: restored.version.sourceFiles || [],
                         currentVersion: restored.build.currentVersion,
+                        sourceRunVerification: restored.version.sourceRunVerification || null,
                         updatedAt: restored.build.updatedAt,
                         versions: [restored.version, ...(item.versions || [])]
                       } : item));

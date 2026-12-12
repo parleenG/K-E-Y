@@ -61,12 +61,12 @@ async function findCandidates({limit=10,workerId}) {
   } finally { client.release(); }
 }
 
-async function releaseCandidate(candidate) {
+async function releaseCandidate(candidate,workerId) {
   try {
     await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||['completed','failed','cancelled'].includes(run.rows[0].status)) {
-        await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+        await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2 AND leased_by=$3',[candidate.workspaceId,candidate.runId,workerId]);
         return;
       }
       await db.query(
@@ -79,15 +79,15 @@ async function releaseCandidate(candidate) {
              WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='running') THEN now()+interval '5 seconds'
              ELSE now() END,
            lease_until=NULL,leased_by=NULL
-         WHERE q.workspace_id=$1 AND q.run_id=$2`,
-        [candidate.workspaceId,candidate.runId]
+         WHERE q.workspace_id=$1 AND q.run_id=$2 AND q.leased_by=$3`,
+        [candidate.workspaceId,candidate.runId,workerId]
       );
     });
   } catch(error) {
     if(error.code!=='WORKSPACE_ACCESS_DENIED') throw error;
     const client=await workerPool.connect();
     try {
-      await client.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+      await client.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2 AND leased_by=$3',[candidate.workspaceId,candidate.runId,workerId]);
     } finally { client.release(); }
   }
 }
