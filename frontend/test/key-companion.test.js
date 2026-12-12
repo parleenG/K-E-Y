@@ -75,3 +75,11 @@ test('MAX recognizes navigation commands using word boundaries', () => {
   assert.ok(source.includes(String.raw`/\b(connect providers|show agents|open settings)`));
   assert.ok(!source.includes(String.raw`navigate to)\\b`));
 });
+
+
+test('MAX never displays an unapproved default price or enables unavailable checkout', () => {
+  assert.match(source, /MAX Pro pricing will be announced before checkout is enabled/);
+  assert.match(source, /disabled={!maxSubscription\.billingAvailable \|\| checkoutLoading}/);
+  assert.match(source, /maxSubscription\.product\?\.currency/);
+  assert.doesNotMatch(source, /priceMinor\s*:\s*199|priceMinor\s*\?\?\s*199/);
+});
