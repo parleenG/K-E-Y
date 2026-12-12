@@ -12,7 +12,7 @@ function fixture(){
     if(sql.includes('SELECT u.id,u.email,u.display_name'))return{rowCount:1,rows:[{id:userId,email:'user@key.test',display_name:'KEY User',email_verified_at:null,age_attested_at:new Date(),created_at:new Date()}]};
     if(sql.startsWith('UPDATE sessions'))return{rowCount:1,rows:[]};
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
-    if(sql.includes('SELECT snapshot FROM public.max_workspace_indexes'))return{rowCount:saved?1:0,rows:saved?[{snapshot:saved.snapshot}]:[]};
+    if(sql.includes('SELECT snapshot FROM public.max_workspace_indexes')){assert.equal(values[1],userId);return{rowCount:saved?1:0,rows:saved?[{snapshot:saved.snapshot}]:[]};}
     if(sql.includes('FROM public.projects WHERE'))return{rowCount:1,rows:[{id:'project-1',name:projectName,created_at:new Date('2026-12-01T00:00:00Z'),updated_at:new Date('2026-12-02T00:00:00Z')}]};
     if(sql.includes('FROM public.agents WHERE'))return{rowCount:1,rows:[{id:'agent-1',project_id:'project-1',name:'Planner',role:'planner',model_id:'model-a',status:'idle',updated_at:new Date('2026-12-02T00:00:00Z')}]};
     if(sql.includes('FROM public.runs WHERE'))return{rowCount:1,rows:[{id:'run-1',project_id:'project-1',status:'completed',created_at:new Date('2026-12-01T00:00:00Z'),updated_at:new Date('2026-12-02T00:00:00Z'),started_at:null,completed_at:null}]};
@@ -22,8 +22,8 @@ function fixture(){
     if(sql.includes('FROM public.run_events WHERE'))return{rowCount:1,rows:[{id:'1',run_id:'run-1',task_id:'task-1',event_type:'task_completed',created_at:new Date('2026-12-02T00:00:00Z'),message:'must-not-leak',payload:{secret:'must-not-leak'}}]};
     if(sql.includes('FROM public.provider_connections WHERE'))return{rowCount:1,rows:[{id:'provider-1',provider:'openai',status:'connected',created_at:new Date('2026-12-01T00:00:00Z'),updated_at:new Date('2026-12-02T00:00:00Z'),secret_ciphertext:'must-not-leak'}]};
     if(sql.includes('FROM public.memory_items'))return{rowCount:1,rows:[{scope:'project',count:2}]};
-    if(sql.includes('INSERT INTO public.max_workspace_indexes')){saved={snapshot:JSON.parse(values[2]),contentHash:values[3]};return{rowCount:1,rows:[{content_hash:values[3],indexed_items:values[4],source_watermarks:JSON.parse(values[5]),last_indexed_at:new Date('2026-12-12T00:00:00Z')}]};}
-    if(sql.includes('SELECT snapshot,content_hash,indexed_items'))return{rowCount:saved?1:0,rows:saved?[{snapshot:saved.snapshot,content_hash:saved.contentHash,indexed_items:8,source_watermarks:{},last_indexed_at:new Date('2026-12-12T00:00:00Z')}]:[]};
+    if(sql.includes('INSERT INTO public.max_workspace_indexes')){assert.equal(values[1],userId);saved={snapshot:JSON.parse(values[2]),contentHash:values[3]};return{rowCount:1,rows:[{content_hash:values[3],indexed_items:values[4],source_watermarks:JSON.parse(values[5]),last_indexed_at:new Date('2026-12-12T00:00:00Z')}]};}
+    if(sql.includes('SELECT snapshot,content_hash,indexed_items')){assert.equal(values[1],userId);return{rowCount:saved?1:0,rows:saved?[{snapshot:saved.snapshot,content_hash:saved.contentHash,indexed_items:8,source_watermarks:{},last_indexed_at:new Date('2026-12-12T00:00:00Z')}]:[]};}
     throw new Error('Unexpected SQL in MAX index test: '+sql);
   }};
   const databaseContext={
