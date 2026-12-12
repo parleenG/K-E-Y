@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex } from './key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex, runWatchtowerReview } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -59,6 +59,7 @@ export default function KeyCompanion() {
   const [scanState, setScanState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [usageReportState, setUsageReportState] = useState({ status: 'idle', period: 'week', stage: '', report: null, error: '' });
   const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [watchtowerState, setWatchtowerState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -184,6 +185,28 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
 
+  const startWatchtower = useCallback(async () => {
+    if (watchtowerState.status === 'running') return;
+    setWatchtowerState({ status: 'running', stage: 'Starting', report: null, error: '' });
+    const opening = 'I am checking recent provider response signals, workflow failures and agent activity. Provider quota will remain unknown unless an integration reports it directly.';
+    showBubble(opening);
+    speak(opening);
+    try {
+      const report = await runWatchtowerReview({ onStage: (stage) => setWatchtowerState((current) => ({ ...current, stage })) });
+      setWatchtowerState({ status: 'complete', stage: 'Complete', report, error: '' });
+      const warnings = report.findings.filter((item) => item.severity === 'warning').length;
+      const summary = 'Watchtower review complete. ' + warnings + ' warning(s), ' + report.failedWorkflows.length + ' failed workflow(s), and ' + report.providers.reduce((sum, item) => sum + item.observedRateLimits, 0) + ' observed rate-limit signal(s). Provider quota visibility is unavailable where providers do not report it.';
+      setMessages((items) => [...items, { role: 'assistant', text: summary }]);
+      showBubble(summary);
+      speak(summary);
+      setExpression(warnings ? 'caution' : 'celebrate');
+    } catch (error) {
+      setWatchtowerState({ status: 'error', stage: '', report: null, error: error.message || 'Watchtower could not complete the review.' });
+      showBubble(error.message || 'Watchtower could not complete the review.');
+      setExpression('caution');
+    }
+  }, [watchtowerState.status, showBubble, speak, setExpression]);
+
   const startWorkspaceScan = useCallback(async () => {
     if (scanState.status === 'scanning') return;
     setScanState({ status: 'scanning', stage: 'Overview', report: null, error: '' });
@@ -294,6 +317,10 @@ export default function KeyCompanion() {
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
+    if (/(watchtower|monitor workspace|workspace health|provider quota|rate limit alerts)/.test(lower)) {
+      void startWatchtower();
+      return;
+    }
     if (/(token|usage|consumption).*(report|analyse|analyze|analysis|this week|today|this month)|(report|analyse|analyze|analysis).*(token|usage|consumption)/.test(lower)) {
       const period = /today|this day|daily/.test(lower) ? 'day' : /this month|monthly|month/.test(lower) ? 'month' : 'week';
       void startTokenReport(period);
@@ -303,7 +330,7 @@ export default function KeyCompanion() {
     const reply = guided ? 'On it! I will guide you to the right place.' : 'I can help you find K.E.Y. pages and visible controls. Try “open providers”, “show agents” or “prepare a token usage report this week”.';
     setMessages((items) => [...items, { role: 'assistant', text: reply }]);
     speak(reply);
-  }, [findAndGuide, speak, startTokenReport]);
+  }, [findAndGuide, speak, startTokenReport, startWatchtower]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
@@ -478,6 +505,43 @@ export default function KeyCompanion() {
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
             </div>
           )}
+          {watchtowerState.status === 'running' && (
+            <div className="key-companion-intelligence">
+              <strong>MAX Watchtower · workspace review</strong>
+              <p>{watchtowerState.stage || 'Reviewing signals'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {watchtowerState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Watchtower could not finish</strong><p>{watchtowerState.error}</p>
+              <button type="button" onClick={startWatchtower}>Try again</button>
+            </div>
+          )}
+          {watchtowerState.status === 'complete' && watchtowerState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>MAX Watchtower</strong><span>7-day review</span></div>
+              <p>Reviewed {new Date(watchtowerState.report.generatedAt).toLocaleString()} · {watchtowerState.report.sources.usageEventsReturned} recent usage events</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{watchtowerState.report.findings.filter((item) => item.severity === 'warning').length}</strong><small>Warnings</small></div>
+                <div><strong>{watchtowerState.report.failedWorkflows.length}</strong><small>Failed runs</small></div>
+                <div><strong>{watchtowerState.report.providers.reduce((sum, item) => sum + item.observedRateLimits, 0)}</strong><small>429 signals</small></div>
+                <div><strong>{watchtowerState.report.agents.filter((item) => item.activitySignal === 'no_recent_activity').length}</strong><small>No recent activity</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage"><span>Provider quota visibility</span><strong>Unavailable</strong><small>{watchtowerState.report.quota.detail}</small></div>
+              {watchtowerState.report.findings.map((finding, index) => (
+                <div className="key-companion-intelligence-usage" key={finding.type + '-' + index}>
+                  <span>{finding.severity === 'warning' ? '⚠ ' : '• '}{finding.title}</span>
+                  <small>{finding.detail}{finding.evidence ? ' Evidence: ' + finding.evidence : ''}</small>
+                </div>
+              ))}
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={startWatchtower}>Refresh review</button>
+                <button type="button" onClick={() => startTokenReport('week')}>Token report</button>
+              </div>
+              <small className="key-companion-preview-note">Read-only signals. Quota is never estimated from token consumption; agent inactivity is not treated as a health failure.</small>
+            </div>
+          )}
           {usageReportState.status === 'running' && (
             <div className="key-companion-intelligence">
               <strong>MAX · Token usage investigation</strong>
@@ -602,7 +666,7 @@ export default function KeyCompanion() {
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
           <div className="key-companion-shortcuts">
-            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : 'Watchtower'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
