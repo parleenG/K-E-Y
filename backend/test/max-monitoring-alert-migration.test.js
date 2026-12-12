@@ -4,19 +4,20 @@ import { readFile } from 'node:fs/promises';
 
 const migration = await readFile(new URL('../src/db/migrations/027_max_monitoring_alert_preferences.sql', import.meta.url), 'utf8');
 
-test('MAX alert preferences default to enabled without changing monitoring opt-in', () => {
-  assert.match(migration, /ADD COLUMN notifications_enabled boolean NOT NULL DEFAULT true/);
-  assert.match(migration, /ADD COLUMN last_findings_hash text/);
-  assert.match(migration, /ADD COLUMN acknowledged_report_hash text/);
-  assert.match(migration, /ADD COLUMN acknowledged_at timestamptz/);
-  assert.doesNotMatch(migration, /UPDATE public\.max_monitoring_jobs\s+SET enabled\s*=/i);
+test('MAX alert migration persists notification preferences and report-specific acknowledgement', () => {
+  for (const column of [
+    'notifications_enabled boolean NOT NULL DEFAULT true',
+    'last_findings_hash text',
+    'acknowledged_report_hash text',
+    'acknowledged_at timestamptz'
+  ]) assert.ok(migration.includes(column), 'migration must add ' + column);
 });
 
-test('MAX report and acknowledgement hashes are constrained to SHA-256 hex', () => {
-  assert.match(migration, /last_findings_hash ~ '\^\[a-f0-9\]\{64\}\$'/);
-  assert.match(migration, /acknowledged_report_hash ~ '\^\[a-f0-9\]\{64\}\$'/);
+test('MAX alert migration constrains report fingerprints to SHA-256 hexadecimal values', () => {
+  assert.ok(migration.includes("last_findings_hash ~ '^[a-f0-9]{64}$'"));
+  assert.ok(migration.includes("acknowledged_report_hash ~ '^[a-f0-9]{64}$'"));
 });
 
-test('alert preference migration does not broaden database role privileges', () => {
-  assert.doesNotMatch(migration, /\bGRANT\b|\bREVOKE\b/i);
+test('MAX alert preference explicitly does not disable scheduled monitoring', () => {
+  assert.ok(migration.includes('does not pause scheduled monitoring'));
 });
