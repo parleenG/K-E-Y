@@ -40,6 +40,24 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
            AND ($4::timestamptz IS NULL OR started_at < $4)`,
         [workspaceId,runId||null,from,to]
       );
+      const runSummaries=await db.query(
+        `SELECT run_id,COUNT(*)::int AS provider_calls,
+          COUNT(DISTINCT task_id)::int AS provider_task_count,
+          COUNT(*) FILTER (WHERE usage_status='reported')::int AS reported_events,
+          COUNT(*) FILTER (WHERE usage_status='partial')::int AS partial_events,
+          COUNT(*) FILTER (WHERE usage_status='missing')::int AS missing_events,
+          COUNT(*) FILTER (WHERE outcome='unknown')::int AS unresolved_events,
+          SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens,
+          SUM(cached_input_tokens) AS cached_input_tokens,
+          MAX(started_at) AS last_activity,
+          ARRAY_AGG(DISTINCT provider||'/'||model_id ORDER BY provider||'/'||model_id) AS model_routes
+         FROM provider_usage_events
+         WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2)
+           AND ($3::timestamptz IS NULL OR started_at >= $3)
+           AND ($4::timestamptz IS NULL OR started_at < $4)
+         GROUP BY run_id ORDER BY MAX(started_at) DESC LIMIT 20`,
+        [workspaceId,runId||null,from,to]
+      );
       const events=await db.query(
         `SELECT id,run_id,task_id,attempt_number,route_index,provider_connection_id,
           provider,model_id,outcome,usage_status,input_tokens,output_tokens,
@@ -55,7 +73,7 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
          ORDER BY started_at DESC,id DESC LIMIT $7`,
         [workspaceId,runId||null,from,to,cursor?.timestamp||null,cursor?.id||null,limitRaw+1]
       );
-      return{summary:summary.rows[0],events:events.rows};
+      return{summary:summary.rows[0],runSummaries:runSummaries.rows,events:events.rows};
     });
     const hasMore=result.events.length>limitRaw;
     const rows=result.events.slice(0,limitRaw);
@@ -74,6 +92,15 @@ export function createUsageEventsRouter({production=false,databaseContext={withW
         knownEstimatedCostUsd:result.summary.known_estimated_cost_usd==null?null:Number(result.summary.known_estimated_cost_usd),
         pricingCurrency:'USD'
       },
+      runSummaries:result.runSummaries.map(row=>({
+        runId:row.run_id,providerCalls:row.provider_calls,providerTaskCount:row.provider_task_count,
+        reportedEvents:row.reported_events,partialEvents:row.partial_events,
+        missingEvents:row.missing_events,unresolvedEvents:row.unresolved_events,
+        inputTokens:row.input_tokens===null?null:Number(row.input_tokens),
+        outputTokens:row.output_tokens===null?null:Number(row.output_tokens),
+        cachedInputTokens:row.cached_input_tokens===null?null:Number(row.cached_input_tokens),
+        lastActivity:row.last_activity,modelRoutes:row.model_routes||[]
+      })),
       events:rows.map(row=>({
         id:row.id,runId:row.run_id,taskId:row.task_id,attemptNumber:row.attempt_number,
         routeIndex:row.route_index,providerConnectionId:row.provider_connection_id,
