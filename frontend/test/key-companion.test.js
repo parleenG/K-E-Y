@@ -59,6 +59,8 @@ test('MAX monitoring follows the active authenticated workspace selection', () =
   assert.match(source, /localStorage\.getItem\('key_workspace_id'\)/);
   assert.match(source, /identity\.workspaces\?\.find\(\(workspace\) => workspace\.id === preferredWorkspaceId\)/);
   assert.match(source, /window\.setInterval\(refresh, 60000\)/);
+  assert.match(source, /current\.workspaceId === workspaceId \? current :/);
+  assert.match(source, /showInAppAlert: false/);
 });
 
 
