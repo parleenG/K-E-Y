@@ -65,7 +65,7 @@ export default function KeyCompanion() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, reportHash: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
+  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, reportHash: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, showInAppAlert: false, error: '' });
   const [assistantState, setAssistantState] = useState({ status: 'idle' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
@@ -731,7 +731,7 @@ export default function KeyCompanion() {
                     <button type="button" aria-pressed={monitoringState.notificationsEnabled} onClick={toggleMaxNotifications} disabled={monitoringState.loading || monitoringState.saving}>{monitoringState.notificationsEnabled ? 'On' : 'Muted'}</button>
                   </div>
                   <small>Muting alerts does not stop scheduled monitoring.</small>
-                  {monitoringState.hasUnacknowledgedReport && <small className="key-companion-alert-new">New monitoring report needs review</small>}
+                  {monitoringState.showInAppAlert && <small className="key-companion-alert-new">New monitoring report needs review</small>}
                   {monitoringState.lastScannedAt && <small>Last check: {new Date(monitoringState.lastScannedAt).toLocaleString()}</small>}
                   {monitoringState.nextRunAt && monitoringState.enabled && <small>Next scheduled check: {new Date(monitoringState.nextRunAt).toLocaleString()}</small>}
                   {monitoringState.error && <small role="status">{monitoringState.error}</small>}
