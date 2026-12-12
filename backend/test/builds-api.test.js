@@ -15,6 +15,7 @@ function fixture() {
   const versions = new Map();
   const now = () => new Date();
   let runResult = { verified: true, verificationStatus: 'verified', verification: { semanticVerification: 'passed', verifiedAt: now().toISOString() } };
+  let runProjectId = projectId;
 
   const db = {
     async query(sql, values = []) {
@@ -29,9 +30,9 @@ function fixture() {
       if (sql.startsWith('SELECT id FROM projects')) {
         return { rowCount: values[1] === projectId ? 1 : 0, rows: values[1] === projectId ? [{ id: projectId }] : [] };
       }
-      if (sql.startsWith('SELECT id,result FROM runs')) {
+      if (sql.startsWith('SELECT id,result,project_id FROM runs')) {
         const found = values[1] === sourceRunId && runStatus === 'completed';
-        return { rowCount: found ? 1 : 0, rows: found ? [{ id: sourceRunId, result: runResult }] : [] };
+        return { rowCount: found ? 1 : 0, rows: found ? [{ id: sourceRunId, result: runResult, project_id: runProjectId }] : [] };
       }
       if (sql.startsWith('INSERT INTO build_artifacts')) {
         const [id, workspace, project, creator, title, objective] = values;
@@ -53,7 +54,7 @@ function fixture() {
         const row = builds.get(values[1]);
         return { rowCount: row && row.workspace_id === values[0] && row.status === values[2] ? 1 : 0, rows: row && row.workspace_id === values[0] && row.status === values[2] ? [row] : [] };
       }
-      if (sql.startsWith('SELECT id,created_by,current_version FROM build_artifacts')) {
+      if (sql.startsWith('SELECT id,created_by,current_version,project_id FROM build_artifacts')) {
         const row = builds.get(values[1]);
         return { rowCount: row && row.workspace_id === values[0] && row.status === 'active' ? 1 : 0, rows: row && row.workspace_id === values[0] && row.status === 'active' ? [row] : [] };
       }
@@ -106,7 +107,7 @@ function fixture() {
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/v1/builds', createBuildRouter({ databaseContext }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
-  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; }, setRunResult(value) { runResult = value; }, setMembershipRole(value) { membershipRole = value; } };
+  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; }, setRunResult(value) { runResult = value; }, setRunProjectId(value) { runProjectId = value; }, setMembershipRole(value) { membershipRole = value; } };
 }
 
 async function withServer(fx, callback) {
@@ -171,7 +172,7 @@ test('build API preserves unverified source-run status without blocking a comple
     const created = await fetch(base, {
       method: 'POST',
       headers: authHeaders(fx),
-      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId }))
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId, sourceRunId: fx.sourceRunId }))
     });
     assert.equal(created.status, 201);
     const body = await created.json();
@@ -190,7 +191,7 @@ test('build API uses optimistic concurrency and restores by appending a new vers
   const fx = fixture();
   await withServer(fx, async (base) => {
     const headers = authHeaders(fx);
-    const created = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId })) });
+    const created = await fetch(base, { method: 'POST', headers, body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId, sourceRunId: fx.sourceRunId })) });
     const initial = await created.json();
     const updated = await fetch(base + '/' + initial.build.id + '/versions', {
       method: 'POST', headers,
@@ -218,6 +219,38 @@ test('build API uses optimistic concurrency and restores by appending a new vers
     assert.equal(restoredBody.version.sourceRunId, fx.sourceRunId);
     assert.equal(restoredBody.version.sourceRunVerification.verified, true);
     assert.equal(restoredBody.version.sourceRunVerification.verificationStatus, 'verified');
+  });
+});
+
+test('build API rejects source runs associated with a different project', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = authHeaders(fx);
+    fx.setRunProjectId(randomUUID());
+    const created = await fetch(base, {
+      method: 'POST', headers,
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId, sourceRunId: fx.sourceRunId }))
+    });
+    assert.equal(created.status, 409);
+    assert.equal((await created.json()).error.code, 'SOURCE_RUN_PROJECT_MISMATCH');
+
+    fx.setRunProjectId(fx.projectId);
+    const build = await fetch(base, {
+      method: 'POST', headers,
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId }))
+    });
+    const saved = await build.json();
+    fx.setRunProjectId(randomUUID());
+    const update = await fetch(base + '/' + saved.build.id + '/versions', {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        ...artifact({ workspaceId: fx.workspaceId, projectId: fx.projectId, sourceRunId: fx.sourceRunId }),
+        baseVersion: 1,
+        changeRequest: 'Attach a run from another project'
+      })
+    });
+    assert.equal(update.status, 409);
+    assert.equal((await update.json()).error.code, 'SOURCE_RUN_PROJECT_MISMATCH');
   });
 });
 
