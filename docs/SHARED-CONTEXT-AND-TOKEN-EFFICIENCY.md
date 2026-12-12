@@ -87,6 +87,21 @@ Retrieval must apply workspace/project authorization before ranking. A memory fr
 - Do not summarize everything on every turn. Summarization itself costs tokens; consolidate at task completion and reuse the result.
 - Never silently drop a dependency or imply a partial excerpt is complete.
 
+## Whole-run token benchmark
+
+The usage API now aggregates provider-reported input and output tokens by run, including every recorded attempt and fallback route. The Usage & Cost Intelligence workspace can compare two runs only when both have complete provider usage records. Handoff-generation output is included automatically because it is part of the provider's reported output tokens.
+
+A comparison is a measurement, not proof of savings or quality. Before interpreting a lower token count, manually confirm that both runs use:
+
+- The same objective and project snapshot.
+- Equivalent task graphs, dependencies, and acceptance criteria.
+- The same provider/model routing and comparable generation settings.
+- Equivalent completed deliverables and verification outcomes.
+
+The comparison is withheld when any provider attempt has missing or partial usage, or an unresolved outcome. Failed attempts with fully reported usage remain included because they consumed tokens. A run with incomplete telemetry must not be treated as a cheaper run.
+
+For a valid benchmark, compare multiple matched pairs and report input tokens, output tokens, total tokens, task count, provider-call count, model routes, and output-quality/verification results. Report median and range across pairs; do not publish a savings percentage from a single unmatched run. This first implementation supplies run-level actual usage and a guarded two-run comparison; it does not yet automate task-graph equivalence or quality scoring.
+
 ## Open-source projects reviewed
 
 These projects are useful references, not dependencies selected for K.E.Y.:
