@@ -71,7 +71,7 @@ test('MAX keeps conversation requests within backend message and total-context l
 
 
 test('MAX recognizes navigation commands using word boundaries', () => {
-  assert.ok(source.includes(String.raw\`navigate to)\\b\`));
-  assert.ok(source.includes(String.raw\`/\\b(connect providers|show agents|open settings)\`));
-  assert.ok(!source.includes(String.raw\`navigate to)\\\\b\`));
+  assert.ok(source.includes(String.raw`navigate to)\b`));
+  assert.ok(source.includes(String.raw`/\b(connect providers|show agents|open settings)`));
+  assert.ok(!source.includes(String.raw`navigate to)\\b`));
 });
