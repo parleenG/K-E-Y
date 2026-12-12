@@ -60,3 +60,10 @@ test('MAX monitoring follows the active authenticated workspace selection', () =
   assert.match(source, /identity\.workspaces\?\.find\(\(workspace\) => workspace\.id === preferredWorkspaceId\)/);
   assert.match(source, /window\.setInterval\(refresh, 60000\)/);
 });
+
+
+test('MAX acknowledgement callback tracks the latest report hash after polling refreshes', () => {
+  const callback = source.match(/const acknowledgeMaxReport = useCallback\([\s\S]*?\n  \}, \[([^\]]+)\]\);/);
+  assert.ok(callback, 'acknowledgement callback must remain memoized');
+  assert.match(callback[1], /monitoringState\.reportHash/);
+});
