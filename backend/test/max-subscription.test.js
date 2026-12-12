@@ -38,10 +38,10 @@ async function withServer(fx, callback) {
 }
 
 test('MAX Free is independent from the K.E.Y. workspace plan and has no Pro access', () => {
-  const payload = maxSubscriptionPayload(null, { priceMinor: 199, currency: 'USD' });
+  const payload = maxSubscriptionPayload(null, { priceMinor: null, currency: 'USD' });
   assert.equal(payload.subscription.planCode, 'free');
   assert.equal(payload.subscription.hasProAccess, false);
-  assert.equal(payload.product.priceMinor, 199);
+  assert.equal(payload.product.priceMinor, null);
   assert.equal(payload.product.interval, 'month');
 });
 
@@ -63,7 +63,7 @@ test('MAX subscription endpoint returns private account entitlement and configur
     const body = await response.json();
     assert.equal(body.subscription.planCode, 'free');
     assert.equal(body.billingAvailable, false);
-    assert.equal(body.product.priceMinor, 199);
+    assert.equal(body.product.priceMinor, null);
   });
 });
 
@@ -93,7 +93,7 @@ test('MAX checkout delegates only server-authenticated account and fixed product
     assert.equal((await response.json()).checkoutUrl, 'https://billing.example/checkout/session');
     assert.equal(received.userId, fx.userId);
     assert.equal(received.planCode, 'pro');
-    assert.equal(received.amountMinor, 199);
+    assert.equal(received.amountMinor, Number(process.env.KEY_MAX_PRO_PRICE_MINOR || 199));
     assert.equal(received.interval, 'month');
   });
 });
