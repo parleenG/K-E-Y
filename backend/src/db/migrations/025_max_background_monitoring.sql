@@ -12,7 +12,7 @@ CREATE TABLE public.max_monitoring_jobs (
   lease_token uuid,
   attempt_count integer NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
   last_scanned_at timestamptz,
-  last_findings jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(last_findings) = 'object'),
+  last_findings jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(last_findings) = 'object'),
   last_error_code text CHECK (last_error_code IS NULL OR last_error_code ~ '^[A-Z0-9_]{1,64}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -91,7 +91,7 @@ CREATE POLICY projects_worker_read
     AND EXISTS (
       SELECT 1 FROM public.workspace_memberships m
       WHERE m.workspace_id = projects.workspace_id
-        AND m.user_id = NULLIF(current_setting('key.user_id',true),'')
+        AND m.user_id = NULLIF(current_setting('key.user_id',true),'')::uuid
         AND m.status = 'active'
     )
   );
