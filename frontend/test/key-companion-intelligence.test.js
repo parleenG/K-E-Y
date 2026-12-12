@@ -107,12 +107,12 @@ test('MAX token report paginates usage, groups providers and exposes evidence ca
   assert.equal(report.totals.events,2);
   assert.equal(report.totals.inputTokens,220);
   assert.equal(report.totals.outputTokens,30);
-  assert.equal(report.totals.totalTokens,240);
+  assert.equal(report.totals.totalTokens,250);
   assert.equal(report.totals.retriedEvents,1);
   assert.equal(report.totals.failedEvents,1);
   assert.equal(report.totals.knownEstimatedCostUsd,0.004);
   assert.equal(report.providerModels.length,1);
-  assert.equal(report.providerModels[0].totalTokens,240);
+  assert.equal(report.providerModels[0].totalTokens,250);
   assert.ok(report.findings.some((item)=>item.type==='retry'));
   assert.ok(report.caveats.some((item)=>item.includes('not automatically classified as waste')));
   assert.equal(calls.length,3);
