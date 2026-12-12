@@ -17,7 +17,7 @@ MAX remains the guide and analyst. It can explain, summarize and recommend. It c
 - Maximum 12 messages, 4,000 characters per message, 12,000 characters total, 600 output tokens by default (bounded to 1,200), 25-second timeout and 128 KiB upstream response limit.
 - Requests are authenticated, same-origin checked and limited to 20 per user/IP per minute.
 
-The frontend keeps deterministic fast paths for navigation and structured workspace reports. General questions are sent to the managed MAX endpoint. If the server-side endpoint is not configured, the API returns `MAX_INFERENCE_NOT_CONFIGURED`; the UI explains that managed reasoning is unavailable and continues to offer navigation and existing report tools. It never silently falls back to a user's BYOK key.
+The frontend keeps deterministic fast paths for navigation and structured workspace reports. General questions are sent to the managed MAX endpoint. If the server-side endpoint is not configured, the API returns `MAX_INFERENCE_NOT_CONFIGURED`; MAX answers a limited set of known K.E.Y. product questions from a deterministic local help catalogue, while unsupported questions clearly explain that managed reasoning is unavailable. It never silently falls back to a user's BYOK key.
 
 ## Activation status
 
@@ -27,7 +27,7 @@ Before activation, select the managed provider/model, configure platform-owned s
 
 ## Data boundary
 
-The current chat endpoint sends only the recent MAX conversation messages. It does not attach workspace snapshots, task instructions, provider credentials, chat history from K.E.Y. sessions, generated source or usage ledger rows. Workspace analysis remains a separate evidence-based workflow.
+By default, the chat endpoint sends only the recent MAX conversation messages. Workspace metadata is not attached unless a MAX Pro user explicitly enables **Workspace context in MAX chats** in Companion settings. The preference is off by default and can be switched off again at any time. Workspace context never includes task instructions, provider credentials, chat contents, generated source or usage ledger rows. Workspace analysis remains a separate evidence-based workflow.
 
 ## Workspace-aware MAX Pro conversations
 
@@ -35,4 +35,4 @@ When the authenticated MAX Pro client requests workspace context, the chat API l
 
 The inference request may include a compact allowlisted summary of project names, agent roles/status/model IDs, recent run/task metadata, build status/version and provider connection status. Chat-session rows, event contents, prompts, task instructions, provider credentials, usage-ledger rows and generated source are not included. Context is bounded to a small recent sample and carries the index timestamp and 500-record coverage caveat. If no index exists, MAX is explicitly told that workspace-specific claims cannot be made and the API reports `not-indexed`.
 
-MAX Free conversations remain independent of workspace index data. MAX Pro workspace context is read-only and never triggers indexing, retries, builds or other mutations.
+MAX Free conversations remain independent of workspace index data. MAX Pro workspace context is opt-in, read-only and never triggers indexing, retries, builds or other mutations.
