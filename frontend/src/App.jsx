@@ -6763,7 +6763,7 @@ Return ONLY valid JSON matching this schema:
               showToast('The save response was interrupted, and the server could not confirm its outcome. Reopen My Builds when the connection returns to reconcile the latest version.', 'warning');
             }
           } else {
-            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, currentVersion: 1 };
+            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, syncStatus: 'pending', currentVersion: 1 };
             setBuilds((previous) => [localOnlyBuild, ...previous]);
             setSelectedBuildId(localOnlyBuild.id);
             showToast('Build preview created locally, but could not sync to workspace storage.', 'error');
@@ -7202,7 +7202,7 @@ Return ONLY valid JSON matching this schema:
                     if (!build) return;
                     if (build.localOnly) {
                       const clientBuildId = build.clientBuildId || createBuildIdempotencyKey();
-                      build = { ...build, clientBuildId, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || build.ownerUserId || null };
+                      build = { ...build, clientBuildId, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || build.ownerUserId || null, syncStatus: 'syncing' };
                       setBuilds((previous) => previous.map((item) => item.id === id ? build : item));
                       try {
                         const pendingBuilds = [
@@ -7240,6 +7240,7 @@ Return ONLY valid JSON matching this schema:
                           id: saved.build.id,
                           workspaceId,
                           localOnly: false,
+                          syncStatus: 'synced',
                           sourceFiles: saved.version.sourceFiles || build.sourceFiles || [],
                           currentVersion: saved.build.currentVersion,
                           updatedAt: saved.build.updatedAt,
@@ -7249,6 +7250,7 @@ Return ONLY valid JSON matching this schema:
                         build = migrated;
                       } catch (error) {
                         if (workspaceIdRef.current !== workspaceId) return;
+                        setBuilds((previous) => previous.map((item) => item.id === id ? { ...item, syncStatus: 'failed' } : item));
                         showToast(error.message || 'Unable to move this local build into workspace storage.', 'error');
                         return;
                       }
