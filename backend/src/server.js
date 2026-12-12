@@ -13,6 +13,7 @@ import { createRunRouter } from './routes/runs.js';
 import { createUsageEventsRouter } from './routes/usage-events.js';
 import { createMaxIndexRouter } from './routes/max-index.js';
 import { createMaxSubscriptionRouter } from './routes/max-subscription.js';
+import { createMaxMonitoringRouter } from './routes/max-monitoring.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
@@ -48,6 +49,7 @@ app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOri
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}));
 app.use('/api/v1/max/subscription',createMaxSubscriptionRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/max/monitoring',createMaxMonitoringRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/max/index',createMaxIndexRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
