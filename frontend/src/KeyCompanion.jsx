@@ -66,6 +66,7 @@ export default function KeyCompanion() {
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+  const [assistantState, setAssistantState] = useState({ status: 'idle' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -401,9 +402,35 @@ export default function KeyCompanion() {
     URL.revokeObjectURL(url);
   }, [scanState.report]);
 
+  const requestMaxAssistantReply = useCallback(async (query) => {
+    setAssistantState({ status: 'running' });
+    try {
+      const history = [...messages.slice(-10).map((message) => ({ role: message.role, content: message.text })), { role: 'user', content: query }];
+      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(body?.error?.message || 'MAX could not complete this response.');
+        error.code = body?.error?.code;
+        throw error;
+      }
+      const reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+      if (!reply) throw new Error('MAX returned an empty response.');
+      setMessages((items) => [...items, { role: 'assistant', text: reply }]);
+      speak(reply);
+    } catch (error) {
+      const message = error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
+        ? 'My independent reasoning service is not connected yet. I can still guide you around K.E.Y. and run the available workspace tools.'
+        : error.message || 'I could not complete that response. Please try again.';
+      setMessages((items) => [...items, { role: 'assistant', text: message }]);
+      showBubble(message);
+    } finally {
+      setAssistantState({ status: 'idle' });
+    }
+  }, [messages, showBubble, speak]);
+
   const sendMessage = useCallback((text) => {
     const query = String(text || '').trim();
-    if (!query) return;
+    if (!query || assistantState.status === 'running') return;
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
@@ -420,11 +447,18 @@ export default function KeyCompanion() {
       void startTokenReport(period);
       return;
     }
-    const guided = findAndGuide(query);
-    const reply = guided ? 'On it! I will guide you to the right place.' : 'I can help you find K.E.Y. pages and visible controls. Try “open providers”, “show agents” or “prepare a token usage report this week”.';
-    setMessages((items) => [...items, { role: 'assistant', text: reply }]);
-    speak(reply);
-  }, [findAndGuide, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
+    const navigationIntent = /^(open|show|go to|take me to|find|where is|navigate to)\\b/.test(lower) || /\\b(connect providers|show agents|open settings)\\b/.test(lower);
+    if (navigationIntent) {
+      const guided = findAndGuide(query);
+      if (guided) {
+        const reply = 'On it! I will guide you to the right place.';
+        setMessages((items) => [...items, { role: 'assistant', text: reply }]);
+        speak(reply);
+        return;
+      }
+    }
+    void requestMaxAssistantReply(query);
+  }, [assistantState.status, findAndGuide, requestMaxAssistantReply, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
@@ -903,14 +937,15 @@ export default function KeyCompanion() {
               <small className="key-companion-preview-note">Metadata only. A record leaving the 500-item window may be deleted or simply older than the indexed window. No prompts, instructions, chat titles or contents, credentials, or generated source files are indexed.</small>
             </div>
           )}
-          <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
+          <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}{assistantState.status === 'running' && <div className="key-companion-message assistant key-companion-thinking">MAX is thinking…</div>}</div>
+          <small className="key-companion-managed-note">When available, MAX replies use K.E.Y.'s managed assistant service, not your connected provider accounts or their quotas.</small>
           <div className="key-companion-shortcuts">
             <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : isMaxPro ? 'Analyze workspace' : 'Analyze · Pro'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : isMaxPro ? 'Index workspace' : 'Index · Pro'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : isMaxPro ? 'Watchtower' : 'Watchtower · Pro'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>{isMaxPro ? 'Token report' : 'Token report · Pro'}</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
-            <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={'Ask ' + profile.name + ' for help…'} aria-label="Message companion" />
-            <button type="submit" disabled={!draft.trim()}>Send</button>
+            <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={'Ask ' + profile.name + ' for help…'} aria-label="Message companion" disabled={assistantState.status === 'running'} />
+            <button type="submit" disabled={!draft.trim() || assistantState.status === 'running'}>Send</button>
           </form>
         </section>
       )}

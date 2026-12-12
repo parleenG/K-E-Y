@@ -14,6 +14,8 @@ import { createUsageEventsRouter } from './routes/usage-events.js';
 import { createMaxIndexRouter } from './routes/max-index.js';
 import { createMaxSubscriptionRouter } from './routes/max-subscription.js';
 import { createMaxMonitoringRouter } from './routes/max-monitoring.js';
+import { createMaxChatRouter } from './routes/max-chat.js';
+import { createMaxInferenceAdapter } from './max/inference.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
@@ -22,6 +24,7 @@ import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const credentialBroker=getEnvironmentCredentialBroker();
+const maxInferenceAdapter=createMaxInferenceAdapter();
 const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
   ? (options)=>createRedisRateLimiter({credentialBroker,...options})
   : undefined;
@@ -50,6 +53,7 @@ app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowe
 app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}));
 app.use('/api/v1/max/subscription',createMaxSubscriptionRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/max/monitoring',createMaxMonitoringRouter({production:isProduction,webOrigin:allowedOrigin}));
+app.use('/api/v1/max/chat',createMaxChatRouter({production:isProduction,webOrigin:allowedOrigin,inferenceAdapter:maxInferenceAdapter,rateLimitFactory}));
 app.use('/api/v1/max/index',createMaxIndexRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));

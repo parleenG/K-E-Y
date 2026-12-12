@@ -25,3 +25,10 @@ test('companion includes reduced-motion and small-screen support', () => {
   assert.match(css, /prefers-reduced-motion/);
   assert.match(css, /max-width:520px/);
 });
+
+test('MAX uses a separate managed inference service for general conversation', () => {
+  assert.match(source, /fetch\('\/api\/v1\/max\/chat'/);
+  assert.match(source, /key-companion-managed-note/);
+  assert.match(source, /independent reasoning service is not connected yet/);
+  assert.match(source, /JSON\.stringify\(\{ messages: history \}\)/);
+});

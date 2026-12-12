@@ -1,0 +1,30 @@
+# MAX managed intelligence runtime
+
+## Product boundary
+
+MAX's conversational reasoning service is independent from customer BYOK integrations. It uses a platform-owned inference endpoint and secret configured only on the K.E.Y. server. It does not select, borrow, proxy, or consume a user's connected provider accounts or quotas.
+
+MAX remains the guide and analyst. It can explain, summarize and recommend. It cannot claim to execute builds, change settings, connect providers, retry tasks or modify workspace state; those actions belong to the Orchestrator.
+
+## Runtime
+
+- Adapter: `backend/src/max/inference.js`
+- API: `POST /api/v1/max/chat`
+- Protocol: server-configured OpenAI-compatible `/chat/completions` endpoint.
+- Server-only configuration: `KEY_MAX_INFERENCE_BASE_URL`, `KEY_MAX_INFERENCE_API_KEY`, `KEY_MAX_INFERENCE_MODEL`.
+- Production endpoints must use HTTPS. Plain HTTP is accepted only for localhost development.
+- The client can submit only recent user/assistant text. System messages, model, endpoint, provider key, output token limit and return URL cannot be selected by the client.
+- Maximum 12 messages, 4,000 characters per message, 12,000 characters total, 600 output tokens by default (bounded to 1,200), 25-second timeout and 128 KiB upstream response limit.
+- Requests are authenticated, same-origin checked and limited to 20 per user/IP per minute.
+
+The frontend keeps deterministic fast paths for navigation and structured workspace reports. General questions are sent to the managed MAX endpoint. If the server-side endpoint is not configured, the API returns `MAX_INFERENCE_NOT_CONFIGURED`; the UI explains that managed reasoning is unavailable and continues to offer navigation and existing report tools. It never silently falls back to a user's BYOK key.
+
+## Activation status
+
+The adapter, API, request validation, rate limit, frontend integration and tests are implemented. **No managed model provider, endpoint, model or platform API credential has been selected or configured.** Therefore no external inference request or paid model usage is active yet.
+
+Before activation, select the managed provider/model, configure platform-owned secrets, establish the provider's privacy and data-processing terms, and disclose that conversation messages are processed by the managed service. Do not put the platform secret in frontend code, database rows, logs or customer provider connections.
+
+## Data boundary
+
+The current chat endpoint sends only the recent MAX conversation messages. It does not attach workspace snapshots, task instructions, provider credentials, chat history from K.E.Y. sessions, generated source or usage ledger rows. Workspace analysis remains a separate evidence-based workflow.
