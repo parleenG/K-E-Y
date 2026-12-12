@@ -31,7 +31,7 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /fetch\('\/api\/v1\/max\/chat'/);
   assert.match(source, /key-companion-managed-note/);
   assert.match(source, /independent reasoning service is not connected yet/);
-  assert.match(source, /JSON\\.stringify\\(\\{ messages: history, includeWorkspaceContext: isMaxPro, workspaceId: localStorage\\.getItem\\('key_workspace_id'\\)/);
+  assert.match(source, /JSON\\.stringify\\(\\{ messages: history, includeWorkspaceContext: isMaxPro && workspaceContextEnabled, workspaceId: localStorage\\.getItem\\('key_workspace_id'\\)/);
 });
 
 
@@ -43,4 +43,14 @@ test('MAX sends the active workspace selection with Pro workspace context reques
 test('K.E.Y. persists the authenticated active workspace ID for MAX', () => {
   assert.match(appSource, /localStorage\.setItem\('key_workspace_id', workspaceId\)/);
   assert.match(appSource, /\}, \[workspaceId\]\)/);
+});
+
+
+test('MAX Pro workspace context requires an explicit, persistent user preference', () => {
+  assert.match(source, /localStorage\.getItem\('key_max_workspace_context'\) === 'enabled'/);
+  assert.match(source, /localStorage\.setItem\('key_max_workspace_context'/);
+  assert.match(source, /Workspace context in MAX chats/);
+  assert.match(source, /aria-pressed=\{workspaceContextEnabled\}/);
+  assert.match(source, /Prompts, chat contents, credentials and generated source are excluded/);
+  assert.match(css, /key-companion-context-preference/);
 });
