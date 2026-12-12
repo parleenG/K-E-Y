@@ -115,3 +115,18 @@ test('late My Builds mutations cannot overwrite a newly selected workspace', () 
   const restoreFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', restoreResponse);
   assert.ok(restoreHandler >= 0 && restoreResponse > restoreHandler && restoreFence > restoreResponse);
 });
+
+
+test('My Builds communicates pending, syncing, failed, and confirmed sync states', () => {
+  for (const fragment of [
+    "syncStatus: 'pending'",
+    "syncStatus: 'syncing'",
+    "syncStatus: 'synced'",
+    "syncStatus: 'failed'",
+    "syncStatus: build.localOnly && build.syncStatus === 'syncing' ? 'pending' : build.syncStatus",
+    "build.syncStatus === 'syncing' ? 'Syncing'",
+    "build.syncStatus === 'failed' ? 'Sync failed' : 'Pending sync'",
+    "'Saved to workspace'",
+    "activeBuild.localOnly ? 'Retry sync & continue' : 'Update build'"
+  ]) assert.ok(app.includes(fragment), 'missing sync status behavior: ' + fragment);
+});
