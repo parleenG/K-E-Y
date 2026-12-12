@@ -84,6 +84,15 @@ if (!appUrl || !workerUrl) {
           has_table_privilege(current_user, 'public.run_queue', 'SELECT') AS can_claim_queue,
           has_table_privilege(current_user, 'public.run_queue', 'UPDATE') AS can_lease_queue,
           has_table_privilege(current_user, 'public.provider_connections', 'SELECT') AS can_read_provider_connections,
+          has_table_privilege(current_user, 'public.max_monitoring_jobs', 'SELECT') AS can_read_all_monitoring_jobs,
+          has_table_privilege(current_user, 'public.max_monitoring_jobs', 'UPDATE') AS can_update_all_monitoring_jobs,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'id', 'SELECT') AS can_claim_job_id,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'user_id', 'SELECT') AS can_claim_job_user,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'workspace_id', 'SELECT') AS can_claim_job_workspace,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'SELECT') AS can_read_job_report,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'SELECT') AS can_read_alert_preferences,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'UPDATE') AS can_write_job_report,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'UPDATE') AS can_write_job_report_hash
           has_table_privilege(current_user, 'public.workspace_memberships', 'SELECT') AS can_read_membership,
           has_table_privilege(current_user, 'public.projects', 'SELECT') AS can_read_projects,
           has_table_privilege(current_user, 'public.agents', 'SELECT') AS can_read_agents,
@@ -100,6 +109,13 @@ if (!appUrl || !workerUrl) {
       assert.equal(permissions.can_claim_queue, true, 'Worker must claim queued runs');
       assert.equal(permissions.can_lease_queue, true, 'Worker must lease queued runs');
       assert.equal(permissions.can_read_provider_connections, true, 'Worker must read provider connection metadata; credentials remain in the credential broker');
+      assert.equal(permissions.can_read_all_monitoring_jobs, false, 'Worker must not have table-wide SELECT on monitoring jobs');
+      assert.equal(permissions.can_update_all_monitoring_jobs, false, 'Worker must not have table-wide UPDATE on monitoring jobs');
+      assert.equal(permissions.can_claim_job_id && permissions.can_claim_job_user && permissions.can_claim_job_workspace, true, 'Worker must read only the queue identity fields it needs');
+      assert.equal(permissions.can_read_job_report, false, 'Worker must not read stored monitoring reports across workspaces');
+      assert.equal(permissions.can_read_alert_preferences, false, 'Worker must not read member alert preferences');
+      assert.equal(permissions.can_write_job_report, true, 'Worker must update the report payload');
+      assert.equal(permissions.can_write_job_report_hash, true, 'Worker must update the report fingerprint');
       for (const key of ['can_read_membership','can_read_projects','can_read_agents','can_read_runs','can_read_tasks','can_read_builds','can_read_chat_references','can_read_events']) {
         assert.equal(permissions[key], true, 'Worker must have SELECT on metadata source ' + key);
       }
