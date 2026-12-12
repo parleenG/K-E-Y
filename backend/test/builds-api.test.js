@@ -184,13 +184,27 @@ test('build API retries an uncertain initial publish without creating a duplicat
     assert.equal(first.status, 201);
     const firstBody = await first.json();
 
+    const update = await fetch(base + '/' + firstBody.build.id + '/versions', {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        ...artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId }),
+        baseVersion: 1,
+        changeRequest: 'Add a settings panel',
+        changeSummary: 'Added settings panel',
+        htmlDoc: '<html><body>Version 2</body></html>'
+      })
+    });
+    assert.equal(update.status, 201);
+    const updatedBody = await update.json();
+
     const retry = await fetch(base, { method: 'POST', headers, body: JSON.stringify(request) });
     assert.equal(retry.status, 201);
     const retryBody = await retry.json();
     assert.equal(retryBody.build.id, firstBody.build.id);
-    assert.equal(retryBody.version.id, firstBody.version.id);
+    assert.equal(retryBody.version.id, updatedBody.version.id);
+    assert.equal(retryBody.build.currentVersion, 2);
     assert.equal(fx.builds.size, 1);
-    assert.equal(fx.versions.get(firstBody.build.id).length, 1);
+    assert.equal(fx.versions.get(firstBody.build.id).length, 2);
   });
 });
 
