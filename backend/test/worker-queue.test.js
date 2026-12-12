@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID(),verificationHeartbeatRunId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -166,6 +166,29 @@ test('worker role can lease a queue row once and access only the verified worksp
     const preservedSynthesis=await admin.query('SELECT result FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,reviewSynthesisId]);
     assert.equal(preservedSynthesis.rows[0].result.text,'The requested deliverable is complete.');
 
+    // Verification must renew the run-queue lease during a long independent review.
+    const verificationWorkerId='verification-heartbeat-worker';
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'verifying',$5)",[verificationHeartbeatRunId,workspaceId,userId,'Verification queue heartbeat',{concurrency:1}]);
+    await admin.query("INSERT INTO run_queue (workspace_id,run_id,user_id,leased_by,lease_until) VALUES ($1,$2,$3,$4,now()+interval '1 second')",[workspaceId,verificationHeartbeatRunId,userId,verificationWorkerId]);
+    const queueHeartbeatWorker=createTaskWorker({
+      databaseContext:database,
+      findCandidates:async()=>[],
+      releaseCandidate:async()=>{},
+      workerId:verificationWorkerId,
+      candidateLeaseDurationMs:2000,
+      candidateHeartbeatIntervalMs:400,
+      executeTask:async()=>({text:'unused'}),
+      verifyRun:async()=>{
+        await new Promise(resolve=>setTimeout(resolve,450));
+        const lease=await admin.query("SELECT lease_until>now()+interval '1 second' AS renewed FROM run_queue WHERE workspace_id=$1 AND run_id=$2",[workspaceId,verificationHeartbeatRunId]);
+        assert.equal(lease.rows[0].renewed,true);
+        return {verified:false,verificationStatus:'structural_checks_passed',checks:[],findings:[]};
+      }
+    });
+    assert.equal(await queueHeartbeatWorker.processCandidate({userId,workspaceId,runId:verificationHeartbeatRunId}),true);
+    const finalizedHeartbeatRun=await admin.query("SELECT status FROM runs WHERE workspace_id=$1 AND id=$2",[workspaceId,verificationHeartbeatRunId]);
+    assert.equal(finalizedHeartbeatRun.rows[0].status,'completed');
+
     // A stale attempt must not overwrite a result after another worker has taken ownership.
     const fencedTaskId=randomUUID(),replacementToken=randomUUID();
     await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input) VALUES ($1,$2,$3,$4,'queued',$5)",[fencedRunId,workspaceId,userId,'Lease fencing test',{concurrency:1}]);
@@ -239,7 +262,7 @@ test('worker role can lease a queue row once and access only the verified worksp
     );
   } finally {
     if(workerPool) await workerPool.end();
-    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId]]);
+    await admin.query('DELETE FROM runs WHERE workspace_id=$1 AND id=ANY($2::uuid[])',[workspaceId,[runId,fencedRunId,heartbeatRunId,expiredRunId,verificationRunId,reviewUnavailableRunId,verificationHeartbeatRunId]]);
     await admin.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])',[[workspaceId,otherWorkspaceId]]);
     await admin.query('DELETE FROM users WHERE id=ANY($1::uuid[])',[[userId,otherUserId]]);
     await admin.end();
