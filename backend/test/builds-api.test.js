@@ -91,7 +91,12 @@ function fixture() {
     async withUserTransaction(id, fn) { assert.equal(id, userId); return fn(db); },
     async withWorkspaceTransaction(id, workspace, fn) {
       assert.equal(id, userId);
-      assert.equal(workspace, workspaceId);
+      if (workspace !== workspaceId) {
+        const error = new Error('The authenticated user does not have active access to this workspace.');
+        error.status = 403;
+        error.code = 'WORKSPACE_ACCESS_DENIED';
+        throw error;
+      }
       return fn(db, { role: membershipRole });
     }
   };
@@ -245,5 +250,18 @@ test('build API rejects anonymous and invalid session credentials', async () => 
       headers: { cookie: 'key_session=' + fx.userId + '.' + 'B'.repeat(64) }
     });
     assert.equal(invalid.status, 401);
+  });
+});
+
+
+test('build API denies access to another workspace before reading artifacts', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const foreignWorkspaceId = randomUUID();
+    const response = await fetch(base + '?workspaceId=' + foreignWorkspaceId, {
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret }
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, 'WORKSPACE_ACCESS_DENIED');
   });
 });
