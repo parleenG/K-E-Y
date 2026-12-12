@@ -112,6 +112,8 @@ export function createProviderTaskExecutor({
       maxTokens:Number.isInteger(requestedContextTokens)?requestedContextTokens:defaultContextTokens
     });
     const dependencyContext=contextPack.text;
+    const omittedTaskKeys=contextPack.omittedTaskKeys.slice(0,12).join(', ')||'none listed';
+    const contextCoverage='Shared context coverage: '+contextPack.includedCount+' included, '+contextPack.omittedCount+' omitted, '+contextPack.truncatedCount+' partial. Omitted dependency keys: '+omittedTaskKeys+'. If a needed source is omitted or partial, state that limitation instead of guessing.';
     if(String(task.instructions||'').length>50000) {
       const error=new Error('Task instructions exceed the execution limit.');
       error.code='TASK_INPUT_TOO_LARGE';throw error;
@@ -120,7 +122,8 @@ export function createProviderTaskExecutor({
       'Task: '+task.title,
       'Instructions: '+String(task.instructions||'Follow the task title and supplied input.'),
       'Task input (JSON): '+JSON.stringify(executionInput),
-      'Compiled shared dependency context (JSON; partial=true means the source output is incomplete): '+dependencyContext
+      'Compiled shared dependency context (JSON; partial=true means the source output is incomplete): '+dependencyContext,
+      contextCoverage
     ].join('\n\n');
     if(userPrompt.length>100000) {
       const error=new Error('Task prompt exceeds the execution limit.');
