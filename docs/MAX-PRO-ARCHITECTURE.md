@@ -9,6 +9,10 @@ MAX is K.E.Y.'s built-in companion assistant. It is not another Orchestrator age
 - MAX intelligence is provided and operated by K.E.Y. It must not call the user's connected provider chat endpoints or consume the user's BYOK quota.
 - Orchestrator is responsible for executing work. It automatically chooses suitable connected models and agents based on task requirements, capability, quality, context, availability, rate limits and cost. Users do not need to select a model or agent for normal execution. Manual overrides may be offered as an advanced option.
 
+## Independent MAX subscription
+
+MAX Pro is an optional account-level add-on, separate from the K.E.Y. workspace plan and provider integration limits. A user may have K.E.Y. Free with MAX Pro, or a paid K.E.Y. plan with MAX Free. MAX uses the same account and authentication, but a separate `max_subscriptions` entitlement. Upgrade and subscription status are managed inside MAX. The proposed launch price is configurable ($1.99/month default); no payment provider or live billing is activated until its adapter and verified webhook lifecycle are implemented. See `docs/MAX-SUBSCRIPTIONS.md`.
+
 ## MAX Pro investigation experience
 
 A user can ask MAX for a daily, weekly, monthly or custom-period report. MAX should:
@@ -35,6 +39,6 @@ The crawler and indexer are background services. Visual navigation is a presenta
 
 ## Current implementation boundary
 
-The merged workspace intelligence preview is a read-only snapshot. The usage-events API now supports optional ISO-8601 `from` and `to` filters so future reports can query a precise period. This does not yet implement the crawler, indexer, autonomous UI tour, provider quota integrations, or a K.E.Y.-managed conversational model. Those are separate milestones and must not be represented as already available.
+The merged workspace intelligence preview is a read-only snapshot. The usage-events API now supports optional ISO-8601 `from` and `to` filters so future reports can query a precise period. This does not yet implement scheduled background monitoring, proactive notifications, autonomous UI tour, provider quota integrations, or a K.E.Y.-managed conversational model. MAX Pro subscription entitlements and an in-companion upgrade surface are implemented, but checkout remains unavailable until a billing provider is configured. Those are separate milestones and must not be represented as already available.
 
 No MAX-specific billing price, checkout, provider spend, or production infrastructure is activated by this architecture document.

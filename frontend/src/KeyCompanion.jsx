@@ -61,6 +61,10 @@ export default function KeyCompanion() {
   const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [watchtowerState, setWatchtowerState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [analysisState, setAnalysisState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [maxSubscription, setMaxSubscription] = useState({ loading: true, subscription: { planCode: 'free', hasProAccess: false }, product: { priceMinor: 199, currency: 'USD', interval: 'month' }, billingAvailable: false, error: '' });
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [checkoutMessage, setCheckoutMessage] = useState('');
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -185,8 +189,38 @@ export default function KeyCompanion() {
 
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
+  const isMaxPro = maxSubscription.subscription?.hasProAccess === true;
+  const maxPriceLabel = new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product?.currency || 'USD' }).format((maxSubscription.product?.priceMinor ?? 199) / 100);
+
+  const openMaxUpgrade = useCallback((feature) => {
+    setChatOpen(true);
+    setSettingsOpen(false);
+    setUpgradeOpen(true);
+    const message = (feature || 'This feature') + ' is part of MAX Pro. MAX Free remains available, and MAX Pro is an optional add-on independent of your K.E.Y. plan.';
+    setMessages((items) => [...items, { role: 'assistant', text: message }]);
+    showBubble(message);
+  }, [showBubble]);
+
+  const requestMaxCheckout = useCallback(async () => {
+    setCheckoutMessage('');
+    setCheckoutLoading(true);
+    try {
+      const response = await fetch('/api/v1/max/subscription/checkout', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body?.error?.message || 'MAX Pro checkout is not available yet.');
+      if (typeof body.checkoutUrl !== 'string' || !/^https:\/\//i.test(body.checkoutUrl)) throw new Error('The checkout provider did not return a secure URL.');
+      window.location.assign(body.checkoutUrl);
+    } catch (error) {
+      const message = error.message || 'MAX Pro checkout could not be started.';
+      setCheckoutMessage(message);
+      showBubble(message);
+    } finally {
+      setCheckoutLoading(false);
+    }
+  }, [showBubble]);
 
   const startWorkspaceAnalysis = useCallback(async () => {
+    if (!isMaxPro) { openMaxUpgrade('Workspace analysis'); return; }
     if (analysisState.status === 'running') return;
     setAnalysisState({ status: 'running', stage: 'Starting', report: null, error: '' });
     const opening = 'I am refreshing your workspace index and reviewing project activity, workflow health, task retries, builds and usage evidence. This is read-only.';
@@ -206,7 +240,7 @@ export default function KeyCompanion() {
       speak(error.message || 'Workspace analysis could not be completed.');
       setExpression('caution');
     }
-  }, [analysisState.status, showBubble, speak, setExpression]);
+  }, [analysisState.status, isMaxPro, openMaxUpgrade, showBubble, speak, setExpression]);
 
   const exportWorkspaceAnalysis = useCallback(() => {
     if (!analysisState.report) return;
@@ -222,6 +256,7 @@ export default function KeyCompanion() {
   }, [analysisState.report]);
 
   const startWatchtower = useCallback(async () => {
+    if (!isMaxPro) { openMaxUpgrade('Watchtower monitoring'); return; }
     if (watchtowerState.status === 'running') return;
     setWatchtowerState({ status: 'running', stage: 'Starting', report: null, error: '' });
     const opening = 'I am checking recent provider response signals, workflow failures and agent activity. Provider quota will remain unknown unless an integration reports it directly.';
@@ -241,7 +276,7 @@ export default function KeyCompanion() {
       showBubble(error.message || 'Watchtower could not complete the review.');
       setExpression('caution');
     }
-  }, [watchtowerState.status, showBubble, speak, setExpression]);
+  }, [watchtowerState.status, isMaxPro, openMaxUpgrade, showBubble, speak, setExpression]);
 
   const startWorkspaceScan = useCallback(async () => {
     if (scanState.status === 'scanning') return;
@@ -263,6 +298,7 @@ export default function KeyCompanion() {
   }, [scanState.status, showBubble, setExpression]);
 
   const startWorkspaceIndex = useCallback(async () => {
+    if (!isMaxPro) { openMaxUpgrade('Workspace indexing'); return; }
     if (indexState.status === 'scanning') return;
     setIndexState({ status: 'scanning', stage: 'Starting', report: null, error: '' });
     const opening = 'I will securely index workspace metadata, compare it with the previous snapshot, and show what changed.';
@@ -284,9 +320,10 @@ export default function KeyCompanion() {
       showBubble(error.message || 'I could not update the workspace index. Please try again.');
       setExpression('caution');
     }
-  }, [indexState.status, showBubble, speak, setExpression]);
+  }, [indexState.status, isMaxPro, openMaxUpgrade, showBubble, speak, setExpression]);
 
   const startTokenReport = useCallback(async (period = 'week') => {
+    if (!isMaxPro) { openMaxUpgrade('Token usage reports'); return; }
     if (usageReportState.status === 'running') return;
     setUsageReportState({ status: 'running', period, stage: 'Starting', report: null, error: '' });
     const periodLabel = period === 'day' ? 'today' : period === 'month' ? 'this month' : 'this week';
@@ -309,7 +346,7 @@ export default function KeyCompanion() {
       showBubble(message);
       speak(message);
     }
-  }, [usageReportState.status, showBubble, speak]);
+  }, [usageReportState.status, isMaxPro, openMaxUpgrade, showBubble, speak]);
 
   const exportTokenReport = useCallback(() => {
     if (!usageReportState.report) return;
@@ -402,6 +439,20 @@ export default function KeyCompanion() {
     showBubble('Thank you for the ' + gift.label + '! That was thoughtful. 💙');
     speak('Thank you for the ' + gift.label + '!');
   }, [profile, saveProfile, setExpression, showBubble, speak]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/max/subscription', { credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body?.error?.message || 'MAX subscription status is unavailable.');
+        if (active) setMaxSubscription({ ...body, loading: false, error: '' });
+      })
+      .catch((error) => {
+        if (active) setMaxSubscription((current) => ({ ...current, loading: false, error: error.message || 'MAX subscription status is unavailable.' }));
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setTheme(profile.theme);
@@ -535,7 +586,26 @@ export default function KeyCompanion() {
               <div className="key-companion-options"><button type="button" onClick={() => setTheme('ocean')}>🌊 Ocean</button><button type="button" onClick={() => setTheme('nebula')}>🌌 Nebula</button><button type="button" onClick={() => setTheme('solar')}>☀️ Solar</button></div>
               <div className="key-companion-setting-label">Accessories</div>
               <div className="key-companion-options"><button type="button" aria-pressed={profile.accessories.shades} onClick={() => toggleAccessory('shades')}>🕶️ Shades</button><button type="button" aria-pressed={profile.accessories.headphones} onClick={() => toggleAccessory('headphones')}>🎧 Headphones</button><button type="button" aria-pressed={profile.accessories.crown} onClick={() => toggleAccessory('crown')}>👑 Crown</button></div>
+              <div className="key-companion-subscription">
+                <div className="key-companion-setting-label">MAX subscription</div>
+                <div className="key-companion-subscription-row"><strong>{maxSubscription.loading ? 'Checking plan…' : maxSubscription.error ? 'Status unavailable' : isMaxPro ? 'MAX Pro' : 'MAX Free'}</strong><span>{isMaxPro ? 'Active' : 'Optional upgrade'}</span></div>
+                {!isMaxPro && <><p>Unlock workspace analysis, indexing, Watchtower, token reports and proactive monitoring.</p><strong>{maxPriceLabel} / month</strong><button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button></>}
+                {isMaxPro && <p>Your MAX Pro access is active independently of your K.E.Y. workspace plan.</p>}
+                {checkoutMessage && <small role="status">{checkoutMessage}</small>}
+                {maxSubscription.error && <small role="status">{maxSubscription.error}</small>}
+              </div>
               <button type="button" className="key-companion-subtle" onClick={() => setSettingsOpen(false)}>Done</button>
+            </div>
+          )}
+          {upgradeOpen && !isMaxPro && (
+            <div className="key-companion-max-upgrade">
+              <div className="key-companion-intelligence-heading"><strong>Unlock MAX Pro</strong><span>Optional add-on</span></div>
+              <p>Get deeper workspace intelligence, automatic indexing, Watchtower reviews, token reports and proactive monitoring. Your K.E.Y. subscription stays separate.</p>
+              <div className="key-companion-upgrade-price"><strong>{maxPriceLabel}</strong><span>/ month</span></div>
+              <button type="button" className="key-companion-upgrade-button" onClick={requestMaxCheckout} disabled={checkoutLoading}>{checkoutLoading ? 'Opening checkout…' : 'Upgrade to MAX Pro'}</button>
+              <small>{maxSubscription.billingAvailable ? 'Checkout will open securely with the billing provider.' : 'Checkout is not connected yet. No payment will be taken.'}</small>
+              {checkoutMessage && <small role="status">{checkoutMessage}</small>}
+              <button type="button" className="key-companion-subtle" onClick={() => setUpgradeOpen(false)}>Maybe later</button>
             </div>
           )}
           {giftOpen && (
@@ -754,7 +824,7 @@ export default function KeyCompanion() {
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
           <div className="key-companion-shortcuts">
-            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : 'Analyze workspace'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : 'Watchtower'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : isMaxPro ? 'Analyze workspace' : 'Analyze · Pro'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : isMaxPro ? 'Index workspace' : 'Index · Pro'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : isMaxPro ? 'Watchtower' : 'Watchtower · Pro'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>{isMaxPro ? 'Token report' : 'Token report · Pro'}</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>

@@ -101,3 +101,16 @@
 .key-companion-index-results>small{color:#64748b;font-size:9px}
 
 .key-companion-intelligence-usage small{display:block;line-height:1.45;overflow-wrap:anywhere}
+
+.key-companion-subscription{margin-top:12px;padding:10px;border:1px solid #dbeafe;border-radius:11px;background:#fff}
+.key-companion-subscription-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#0f172a}
+.key-companion-subscription-row span{padding:3px 7px;border-radius:7px;background:#f1f5f9;color:#475569;font-size:9px;font-weight:750}
+.key-companion-subscription p,.key-companion-max-upgrade p{margin:6px 0;font-size:10px;line-height:1.5;color:#64748b}
+.key-companion-subscription>strong{display:block;margin:6px 0;color:#0f172a;font-size:12px}
+.key-companion-max-upgrade{padding:12px;border-bottom:1px solid #dbeafe;background:#f8fafc;color:#0f172a}
+.key-companion-upgrade-price{display:flex;align-items:baseline;gap:5px;margin:9px 0}
+.key-companion-upgrade-price strong{font-size:21px;color:#0f172a}
+.key-companion-upgrade-price span{font-size:10px;color:#64748b}
+.key-companion-upgrade-button{width:100%;padding:8px 10px;border:1px solid #1d4ed8;border-radius:9px;background:#1d4ed8;color:#fff;font-size:10px;font-weight:800}
+.key-companion-upgrade-button:disabled{opacity:.5;cursor:wait}
+.key-companion-max-upgrade>small,.key-companion-subscription>small{display:block;margin-top:6px;font-size:9px;line-height:1.45;color:#64748b}
