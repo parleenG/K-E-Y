@@ -3,6 +3,10 @@ import { hasMaxProAccess, readMaxSubscription } from '../max/subscription.js';
 import { indexWorkspaceMetadata } from '../max/indexer.js';
 import { buildMaxMonitoringFindings } from '../max/monitoring.js';
 
+export function hashMonitoringReport(report) {
+  return createHash('sha256').update(JSON.stringify(report)).digest('hex');
+}
+
 function safeCode(error) {
   const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'MAX_MONITORING_FAILED';
   return code;
@@ -97,7 +101,7 @@ export function createMaxMonitoringWorker({
       providerUsage: result.usage,
       now: now()
     });
-    const reportHash = createHash('sha256').update(JSON.stringify(report)).digest('hex');
+    const reportHash = hashMonitoringReport(report);
     await updateJob(job,
       `UPDATE public.max_monitoring_jobs
        SET last_scanned_at=now(),
