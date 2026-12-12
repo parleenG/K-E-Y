@@ -2,7 +2,7 @@ name: KEY CI
 
 on:
   push:
-    branches: [main, "feat/**", "fix/**", "chore/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -31,6 +31,7 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/key_test
+      MIGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/key_test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,6 +43,18 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Apply PostgreSQL migrations
         run: npm run db:migrate
+      - name: Verify restricted API and worker database roles
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/max-monitoring-worker-read-permissions' || github.head_ref != ''
+        run: |
+          if [ ! -f backend/src/db/migrations/026_max_monitoring_worker_run_metadata.sql ]; then
+            echo "Skipping worker-role smoke test because migration 026 is not in this branch's merge tree."
+            exit 0
+          fi
+          npm run db:setup-roles
+          set -a
+          source .env
+          set +a
+          npm run db:smoke
       - name: Lint and syntax checks
         run: npm run lint
       - name: Frontend production build
