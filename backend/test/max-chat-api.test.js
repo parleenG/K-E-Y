@@ -10,7 +10,8 @@ function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = n
     async query(sql) {
       if (sql.includes('SELECT u.id,u.email,u.display_name')) return { rowCount: 1, rows: [{ id: userId, email: 'max-chat@key.test', display_name: 'MAX User', email_verified_at: null, age_attested_at: new Date(), created_at: new Date() }] };
       if (sql.startsWith('UPDATE sessions')) return { rowCount: 1, rows: [] };
-      if (sql.includes('SELECT w.id,w.name,m.role')) return { rowCount: 1, rows: [{ id: workspaceId, name: 'Workspace', role: 'owner' }] };\n      if (sql.includes('FROM public.max_subscriptions')) return { rowCount: maxSubscription ? 1 : 0, rows: maxSubscription ? [maxSubscription] : [] };
+      if (sql.includes('SELECT w.id,w.name,m.role')) return { rowCount: 1, rows: [{ id: workspaceId, name: 'Workspace', role: 'owner' }] };
+      if (sql.includes('FROM public.max_subscriptions')) return { rowCount: maxSubscription ? 1 : 0, rows: maxSubscription ? [maxSubscription] : [] };
       throw new Error('Unexpected SQL in MAX chat test: ' + sql);
     }
   };
