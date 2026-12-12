@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { hasMaxProAccess, readMaxSubscription } from '../max/subscription.js';
 import { indexWorkspaceMetadata } from '../max/indexer.js';
 import { buildMaxMonitoringFindings } from '../max/monitoring.js';
@@ -97,14 +97,15 @@ export function createMaxMonitoringWorker({
       providerUsage: result.usage,
       now: now()
     });
+    const reportHash = createHash('sha256').update(JSON.stringify(report)).digest('hex');
     await updateJob(job,
       `UPDATE public.max_monitoring_jobs
        SET last_scanned_at=now(),
            next_run_at=now() + (interval_seconds * interval '1 second'),
-           last_findings=$3::jsonb,last_error_code=NULL,attempt_count=0,
+           last_findings=$3::jsonb,last_findings_hash=$4,last_error_code=NULL,attempt_count=0,
            lease_until=NULL,leased_by=NULL,lease_token=NULL,updated_at=now()
        WHERE id=$1 AND lease_token=$2 AND enabled=true`,
-      [job.id, job.lease_token, JSON.stringify(report)]);
+      [job.id, job.lease_token, JSON.stringify(report), reportHash]);
   }
 
   async function failCandidate(job, error) {
