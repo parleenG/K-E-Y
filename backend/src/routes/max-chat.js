@@ -57,7 +57,7 @@ export function createMaxChatRouter({
     ? rateLimitFactory({ scope: 'max-chat', windowMs: 60000, limit: 20, keyGenerator: (req) => req.auth?.userId || req.ip || 'unknown' })
     : rateLimit({ windowMs: 60000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false });
 
-  router.get('/status', authenticate, asyncRoute(async (req, res) => {
+  router.get('/status', authenticate, limiter, asyncRoute(async (req, res) => {
     if (!req.auth?.userId) return res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to check MAX service status.' } });
     const origin = req.get('origin');
     if (origin && origin !== webOrigin) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
