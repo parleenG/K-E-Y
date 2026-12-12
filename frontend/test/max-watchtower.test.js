@@ -43,7 +43,7 @@ test('MAX Watchtower does not invent rate limits or warnings when telemetry is a
   const fetchImpl=async(path)=>{
     if(path==='/api/v1/auth/me') return {ok:true,status:200,async json(){return{workspaces:[{id:workspaceId}]};}};
     if(path==='/api/v1/max/index/scan') return {ok:true,status:200,async json(){return{index:{snapshot:{providers:[],agents:[],tasks:[],runs:[]}}};}};
-    return {ok:true,status:200,async json(){return{events:[],summary:{totalEvents:0}}};};
+    return {ok:true,status:200,async json(){return{events:[],summary:{totalEvents:0}};}};
   };
   const report=await runWatchtowerReview({fetchImpl,now:new Date('2026-12-12T12:00:00Z')});
   assert.equal(report.findings.filter((item)=>item.severity==='warning').length,0);
