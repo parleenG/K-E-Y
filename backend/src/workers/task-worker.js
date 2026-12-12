@@ -98,7 +98,7 @@ export function createTaskWorker({
          FROM memory_items
          WHERE workspace_id=$1 AND project_id=$2 AND scope='project'
            AND (retention_expires_at IS NULL OR retention_expires_at>now())
-           AND COALESCE(metadata->>'status','active')='active'
+           AND COALESCE(metadata->>'status','active') IN ('active','accepted')
            AND to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title',''))
              @@ to_tsquery('simple',$3)
          ORDER BY ts_rank_cd(
@@ -140,8 +140,12 @@ export function createTaskWorker({
   async function saveProjectHandoff(db,candidate,task,result,projectId) {
     const handoff=typeof result?.handoff==='string'?result.handoff.trim():'';
     if(!projectId||!isSafeProjectHandoff(handoff)) return;
+    await db.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('key:project-memory:'||$1||':'||$2||':'||md5($3),0))",
+      [candidate.workspaceId,projectId,handoff]
+    );
     const duplicate=await db.query(
-      "SELECT id FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND scope='project' AND source_type='agent_handoff' AND content=$3 LIMIT 1",
+      "SELECT id FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND scope='project' AND source_type='agent_handoff' AND content=$3 AND (retention_expires_at IS NULL OR retention_expires_at>now()) LIMIT 1",
       [candidate.workspaceId,projectId,handoff]
     );
     if(duplicate.rowCount) return;
