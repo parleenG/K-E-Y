@@ -6,7 +6,7 @@ const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDE
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
 const MEMORY_SEARCH_STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','but','can','could','does','for','from','have','into','its','may','more','most','not','only','other','our','same','should','some','such','than','that','the','their','them','then','there','these','they','this','those','through','use','using','was','were','what','when','where','which','while','with','would']);
 function memorySearchQuery(value) {
-  return [...new Set((String(value||'').toLowerCase().match(/[a-z0-9_]{3,}/g)||[])
+  return [...new Set((String(value||'').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)||[])
     .filter(word=>!MEMORY_SEARCH_STOP_WORDS.has(word)))].slice(0,16).join(' | ');
 }
 function failure(error) {
