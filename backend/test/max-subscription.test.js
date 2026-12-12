@@ -5,7 +5,7 @@ import express from 'express';
 import { createMaxSubscriptionRouter } from '../src/routes/max-subscription.js';
 import { hasMaxProAccess, maxSubscriptionPayload } from '../src/max/subscription.js';
 
-function fixture(record = null, billingProvider = null) {
+function fixture(record = null, billingProvider = null, priceMinor = null, currency = null) {
   const userId = randomUUID();
   const secret = 'A'.repeat(64);
   const db = {
@@ -25,7 +25,7 @@ function fixture(record = null, billingProvider = null) {
   };
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider }));
+  app.use('/api/v1/max/subscription', createMaxSubscriptionRouter({ databaseContext, billingProvider, priceMinor, currency }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
   return { app, userId, secret };
 }
@@ -38,10 +38,11 @@ async function withServer(fx, callback) {
 }
 
 test('MAX Free is independent from the K.E.Y. workspace plan and has no Pro access', () => {
-  const payload = maxSubscriptionPayload(null, { priceMinor: 199, currency: 'USD' });
+  const payload = maxSubscriptionPayload(null, { priceMinor: null, currency: null });
   assert.equal(payload.subscription.planCode, 'free');
   assert.equal(payload.subscription.hasProAccess, false);
-  assert.equal(payload.product.priceMinor, 199);
+  assert.equal(payload.product.priceMinor, null);
+  assert.equal(payload.product.currency, null);
   assert.equal(payload.product.interval, 'month');
 });
 
@@ -63,7 +64,8 @@ test('MAX subscription endpoint returns private account entitlement and configur
     const body = await response.json();
     assert.equal(body.subscription.planCode, 'free');
     assert.equal(body.billingAvailable, false);
-    assert.equal(body.product.priceMinor, 199);
+    assert.equal(body.product.priceMinor, null);
+    assert.equal(body.product.currency, null);
   });
 });
 
@@ -80,9 +82,27 @@ test('MAX checkout fails closed when no billing provider is configured', async (
   });
 });
 
+test('MAX checkout stays disabled until both amount and currency are configured', async () => {
+  const fx = fixture(null, { async createCheckoutSession() { throw new Error('Checkout must remain disabled'); } }, 199, null);
+  await withServer(fx, async (base) => {
+    const status = await fetch(base, { headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret } });
+    const body = await status.json();
+    assert.equal(body.billingAvailable, false);
+    assert.equal(body.product.priceMinor, 199);
+    assert.equal(body.product.currency, null);
+    const checkout = await fetch(base + '/checkout', {
+      method: 'POST',
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(checkout.status, 503);
+    assert.equal((await checkout.json()).error.code, 'MAX_BILLING_NOT_CONFIGURED');
+  });
+});
+
 test('MAX checkout delegates only server-authenticated account and fixed product details', async () => {
   let received;
-  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } });
+  const fx = fixture(null, { async createCheckoutSession(input) { received = input; return { url: 'https://billing.example/checkout/session' }; } }, 199, 'USD');
   await withServer(fx, async (base) => {
     const response = await fetch(base + '/checkout', {
       method: 'POST',
