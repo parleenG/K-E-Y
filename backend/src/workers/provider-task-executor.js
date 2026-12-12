@@ -1,6 +1,7 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { normalizeProviderUsage } from './provider-usage-ledger.js';
+import { readProviderJson } from '../providers/http-response.js';
 
 const PROVIDER_ENDPOINTS = Object.freeze({
   openai:'https://api.openai.com/v1',
@@ -13,7 +14,6 @@ const PROVIDER_ENDPOINTS = Object.freeze({
   xai:'https://api.x.ai/v1',
   perplexity:'https://api.perplexity.ai'
 });
-const MAX_RESPONSE_BYTES=1024*1024;
 
 function providerError(code='PROVIDER_UPSTREAM_ERROR') {
   const error=new Error('The configured AI provider could not complete this task.');
@@ -24,53 +24,6 @@ function headersFor(provider,secret) {
   if(provider==='gemini') return {'Content-Type':'application/json','x-goog-api-key':secret};
   if(provider==='anthropic') return {'Content-Type':'application/json','x-api-key':secret,'anthropic-version':'2023-06-01'};
   return {'Content-Type':'application/json',Authorization:'Bearer '+secret};
-}
-export async function readLimitedResponse(response,maxBytes) {
-  const declaredLengthHeader=response.headers?.get?.('content-length');
-  const declaredLength=declaredLengthHeader===null||declaredLengthHeader===undefined
-    ? null
-    : Number(declaredLengthHeader);
-  if(Number.isFinite(declaredLength)&&declaredLength>maxBytes) {
-    try { await response.body?.cancel(); } catch {}
-    throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
-  }
-
-  if(!response.body?.getReader) {
-    const bytes=Buffer.from(await response.arrayBuffer());
-    if(bytes.byteLength>maxBytes) throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
-    return bytes;
-  }
-
-  const reader=response.body.getReader();
-  const chunks=[];
-  let total=0;
-  try {
-    while(true) {
-      const {done,value}=await reader.read();
-      if(done) break;
-      total+=value.byteLength;
-      if(total>maxBytes) {
-        try { await reader.cancel(); } catch {}
-        throw providerError('PROVIDER_RESPONSE_TOO_LARGE');
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } catch(error) {
-    if(error?.code==='PROVIDER_RESPONSE_TOO_LARGE') throw error;
-    throw providerError();
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks,total);
-}
-
-async function readJson(response) {
-  const bytes=await readLimitedResponse(response,MAX_RESPONSE_BYTES);
-  try {
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-  } catch {
-    throw providerError();
-  }
 }
 function extractText(provider,data) {
   if(provider==='gemini') return (data.candidates?.[0]?.content?.parts||[]).map(part=>part.text||'').join('');
@@ -206,7 +159,7 @@ export function createProviderTaskExecutor({
         const response=await fetchImpl(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
         responseStatus=response.status;
         let data=null;
-        try { data=await readJson(response); } catch {}
+        try { data=await readProviderJson(response); } catch {}
         const usage=normalizeProviderUsage(provider,data);
         const text=data?extractText(provider,data):'';
         const responseError=!response.ok
