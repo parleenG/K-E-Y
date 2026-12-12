@@ -27,7 +27,7 @@ For each task it:
 5. Marks excerpts as partial when either the database handoff or the compiler had to limit the source.
 6. Returns context statistics: estimated tokens, budget, included/omitted items, and partial items.
 
-Defaults are 6,000 estimated tokens for normal tasks and 1,500 for final verification. A task may request a different budget, clamped to 256–12,000. The estimate uses a conservative three-characters-per-token approximation; tokenization differs by provider and language. Provider-reported input usage remains the authoritative measurement and must never be replaced by this estimate.
+Defaults are 6,000 estimated tokens for normal tasks and 1,500 for final verification. A task may request a different shared-context budget using maxSharedContextTokens (the older maxContextTokens input remains accepted), clamped to 256–12,000. This budget covers dependency outputs and retrieved project memories—not the full provider request, task instructions, or stable system prompt. The estimate uses a conservative three-characters-per-token approximation; tokenization differs by provider and language. Provider-reported input usage remains the authoritative measurement and must never be replaced by this estimate.
 
 A partial item is not a complete source. The agent is explicitly told not to treat it as complete. The full task result remains stored in the run record; this compiler only controls what is sent to the next model call.
 
@@ -44,7 +44,7 @@ K.E.Y. already had a tenant-scoped memory_items table and project-memory API for
 - Worker access is restricted to project-scope SELECT and agent_handoff INSERT through a new RLS policy. The existing API role and user-facing project-memory endpoints remain separate.
 - Editing a project memory preserves its source/provenance metadata.
 
-This gives agents a durable, searchable project memory across runs without replaying entire transcripts or adding another inference call just to summarize completed work.
+This gives agents a durable, searchable project memory across runs without replaying entire transcripts or adding another inference call just to summarize completed work. The handoff block does consume some output tokens, so net savings must be measured across the entire multi-task run; it is not assumed to be free.
 
 ### Trust and memory lifecycle
 
@@ -83,6 +83,7 @@ Retrieval must apply workspace/project authorization before ranking. A memory fr
 - Prefer compact structured handoffs and artifact references over copied file contents.
 - Give each task an explicit context budget and reserve space for its own instructions and expected answer.
 - Record actual provider input tokens, output tokens, model, and route. Compare runs at equivalent task outcomes before claiming savings.
+- Benchmark the whole run, not just one prompt: include the handoff-generation output tokens and all later input-token reductions. Compare equivalent task graphs, model routes, and deliverable quality.
 - Do not summarize everything on every turn. Summarization itself costs tokens; consolidate at task completion and reuse the result.
 - Never silently drop a dependency or imply a partial excerpt is complete.
 
@@ -103,4 +104,4 @@ Do not install a new memory server or copy a repository wholesale. K.E.Y. alread
 
 ## Validation status
 
-The compiler, project-memory bridge, and regression tests have been added, but they have not been executed in this environment. Token savings are not yet claimed. The next validation step is to run the unit tests and compare actual provider-reported input tokens on matched tasks, with identical outputs and model settings.
+The compiler, project-memory bridge, and regression tests have been added, but they have not been executed in this environment. Token savings are not yet claimed; provider-reported usage must be compared across matched runs before quantifying any improvement. The next validation step is to run the unit tests and compare actual provider-reported input tokens on matched tasks, with identical outputs and model settings.
