@@ -153,3 +153,35 @@ test('provider executor does not fail over on a non-retryable model rejection',a
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}}}),{code:'PROVIDER_REQUEST_REJECTED'});
   assert.equal(calls,1);
 });
+
+
+import { readLimitedResponse } from '../src/workers/provider-task-executor.js';
+
+test('provider response reader accepts a body exactly at the byte limit',async()=>{
+  const response=new Response(new Uint8Array([1,2,3,4]));
+  const bytes=await readLimitedResponse(response,4);
+  assert.deepEqual([...bytes],[1,2,3,4]);
+});
+
+test('provider response reader rejects an oversized declared content length',async()=>{
+  const response=new Response(new Uint8Array([1,2,3]),{headers:{'content-length':'3'}});
+  await assert.rejects(readLimitedResponse(response,2),{code:'PROVIDER_RESPONSE_TOO_LARGE'});
+});
+
+test('provider response reader cancels a stream as soon as received bytes exceed the limit',async()=>{
+  let cancelled=false;
+  const stream=new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1,2,3,4]));
+      controller.enqueue(new Uint8Array([5,6,7,8]));
+    },
+    cancel() { cancelled=true; }
+  });
+  await assert.rejects(readLimitedResponse(new Response(stream),6),{code:'PROVIDER_RESPONSE_TOO_LARGE'});
+  assert.equal(cancelled,true);
+});
+
+test('provider response reader enforces the limit in bytes rather than JavaScript characters',async()=>{
+  const response=new Response(new TextEncoder().encode('é'));
+  await assert.rejects(readLimitedResponse(response,1),{code:'PROVIDER_RESPONSE_TOO_LARGE'});
+});
