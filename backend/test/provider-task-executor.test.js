@@ -86,6 +86,7 @@ test('provider executor compiles dependency context within a task-specific budge
   const prompt=request.messages[1].content;
   assert.ok(prompt.indexOf('Authentication security findings')<prompt.indexOf('UI layout'));
   assert.match(prompt,/auth_duplicate/);
+  assert.match(prompt,/Shared context coverage: 2 included, 0 omitted, 0 partial/);
   assert.ok(result.context.estimatedTokens<=result.context.budgetTokens);
   assert.equal(result.context.includedItems,2);
   assert.equal(result.context.omittedItems,0);
