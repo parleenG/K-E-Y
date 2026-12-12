@@ -468,7 +468,7 @@ export default function KeyCompanion() {
           {usageReportState.status === 'complete' && usageReportState.report && (
             <div className="key-companion-intelligence">
               <div className="key-companion-intelligence-heading"><strong>Token usage report</strong><span>{usageReportState.period}</span></div>
-              <p>{new Date(usageReportState.report.period.from).toLocaleDateString()} – {new Date(usageReportState.report.period.to).toLocaleDateString()} · {usageReportState.report.pagesRead} page(s) read</p>
+              <p>{new Date(usageReportState.report.period.from).toLocaleDateString()} – {new Date(new Date(usageReportState.report.period.to).getTime() - 1).toLocaleDateString()} · {usageReportState.report.pagesRead} page(s) read</p>
               <div className="key-companion-intelligence-grid">
                 <div><strong>{usageReportState.report.totals.totalTokens.toLocaleString()}</strong><small>Total tokens</small></div>
                 <div><strong>{usageReportState.report.totals.events.toLocaleString()}</strong><small>Events</small></div>
