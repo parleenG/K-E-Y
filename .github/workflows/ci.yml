@@ -44,8 +44,12 @@ jobs:
       - name: Apply PostgreSQL migrations
         run: npm run db:migrate
       - name: Verify restricted API and worker database roles
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/max-monitoring-worker-read-permissions' || github.head_ref == 'fix/max-monitoring-worker-read-permissions'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/max-monitoring-worker-read-permissions' || github.head_ref != ''
         run: |
+          if [ ! -f backend/src/db/migrations/026_max_monitoring_worker_run_metadata.sql ]; then
+            echo "Skipping worker-role smoke test because migration 026 is not in this branch's merge tree."
+            exit 0
+          fi
           npm run db:setup-roles
           set -a
           source .env
