@@ -10,6 +10,7 @@ function fixture() {
   const projectId = randomUUID();
   const sourceRunId = randomUUID();
   const secret = 'A'.repeat(64);
+  const tokenHash = createHash('sha256').update(secret, 'utf8').digest();
   const builds = new Map();
   const versions = new Map();
   const now = () => new Date();
@@ -17,12 +18,13 @@ function fixture() {
   const db = {
     async query(sql, values = []) {
       if (sql.includes('SELECT u.id,u.email,u.display_name')) {
-        return { rowCount: 1, rows: [{ id: userId, email: 'user@key.test', display_name: 'KEY User', email_verified_at: null, age_attested_at: now(), created_at: now() }] };
+        const validSession = Buffer.isBuffer(values[1]) && values[1].equals(tokenHash);
+        return { rowCount: validSession ? 1 : 0, rows: validSession ? [{ id: userId, email: 'user@key.test', display_name: 'KEY User', email_verified_at: null, age_attested_at: now(), created_at: now() }] : [] };
       }
       if (sql.includes('SELECT w.id,w.name,m.role')) {
         return { rowCount: 1, rows: [{ id: workspaceId, name: 'Test Workspace', role: 'owner' }] };
       }
-      if (sql.startsWith('UPDATE sessions')) return { rowCount: 1, rows: [] };
+      if (sql.startsWith('UPDATE sessions')) return { rowCount: Buffer.isBuffer(values[1]) && values[1].equals(tokenHash) ? 1 : 0, rows: [] };
       if (sql.startsWith('SELECT id FROM projects')) {
         return { rowCount: values[1] === projectId ? 1 : 0, rows: values[1] === projectId ? [{ id: projectId }] : [] };
       }
@@ -229,5 +231,19 @@ test('build API blocks non-creators without workspace admin permissions', async 
     });
     assert.equal(archive.status, 403);
     assert.equal((await archive.json()).error.code, 'FORBIDDEN');
+  });
+});
+
+
+test('build API rejects anonymous and invalid session credentials', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const anonymous = await fetch(base + '?workspaceId=' + fx.workspaceId);
+    assert.equal(anonymous.status, 401);
+
+    const invalid = await fetch(base + '?workspaceId=' + fx.workspaceId, {
+      headers: { cookie: 'key_session=' + fx.userId + '.' + 'B'.repeat(64) }
+    });
+    assert.equal(invalid.status, 401);
   });
 });
