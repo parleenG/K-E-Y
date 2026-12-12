@@ -33,7 +33,7 @@ const usageLedger=createProviderUsageLedger({databaseContext});
 const maxMonitoringWorker=createMaxMonitoringWorker({
   workerPool,databaseContext,
   pollIntervalMs:Number(process.env.KEY_MAX_MONITOR_POLL_MS||30000),
-  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\\n');}}
+  logger:{error(message,details){process.stderr.write(JSON.stringify({level:'error',message,...details})+'\n');}}
 });
 
 async function findCandidates({limit=10,workerId}) {
