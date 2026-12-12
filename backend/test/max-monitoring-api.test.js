@@ -15,7 +15,14 @@ function fixture(subscription = { plan_code: 'pro', subscription_status: 'active
       if (sql.includes('FROM public.max_subscriptions')) return { rowCount: subscription ? 1 : 0, rows: subscription ? [subscription] : [] };
       if (sql.includes('FROM public.max_monitoring_jobs')) return { rowCount: saved ? 1 : 0, rows: saved ? [saved] : [] };
       if (sql.includes('INSERT INTO public.max_monitoring_jobs')) {
-        saved = { enabled: values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {} };
+        const preferencesOnly = sql.includes('notifications_enabled');
+        saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {}, notifications_enabled: preferencesOnly ? values[3] : true, last_findings_hash: null, acknowledged_report_hash: null, acknowledged_at: null };
+        return { rowCount: 1, rows: [saved] };
+      }
+      if (sql.includes('UPDATE public.max_monitoring_jobs')) {
+        if (!saved?.last_findings_hash) return { rowCount: 0, rows: [] };
+        saved.acknowledged_report_hash = saved.last_findings_hash;
+        saved.acknowledged_at = new Date();
         return { rowCount: 1, rows: [saved] };
       }
       throw new Error('Unexpected SQL in MAX monitoring API test: ' + sql);
@@ -61,5 +68,42 @@ test('MAX Free cannot enable background monitoring', async () => {
     assert.equal(response.status, 403);
     assert.equal((await response.json()).error.code, 'MAX_PRO_REQUIRED');
     assert.equal(fx.getSaved(), null);
+  });
+});
+
+
+test('MAX Pro can independently control in-app alert visibility and acknowledge the exact report', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    const preference = await fetch(base + '/preferences', { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, notificationsEnabled: false }) });
+    assert.equal(preference.status, 200);
+    assert.equal((await preference.json()).monitoring.notificationsEnabled, false);
+    assert.equal(fx.getSaved().enabled, false, 'notification preference must not enable or pause monitoring');
+
+    fx.getSaved().last_findings = { generatedAt: '2026-12-12T12:00:00.000Z', findings: [{ type: 'failed_workflows' }] };
+    fx.getSaved().last_findings_hash = 'a'.repeat(64);
+    const acknowledged = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId }) });
+    assert.equal(acknowledged.status, 200);
+    const body = await acknowledged.json();
+    assert.equal(body.monitoring.reportAcknowledged, true);
+    assert.equal(body.monitoring.hasUnacknowledgedReport, false);
+    assert.equal(fx.getSaved().acknowledged_report_hash, 'a'.repeat(64));
+
+    fx.getSaved().last_findings_hash = 'b'.repeat(64);
+    const refreshed = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
+    assert.equal(refreshed.status, 200);
+    assert.equal((await refreshed.json()).monitoring.reportAcknowledged, false, 'a new report hash must require a fresh acknowledgement');
+  });
+});
+
+test('MAX monitoring acknowledgement requires an existing report', async () => {
+  const fx = fixture();
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    const response = await fetch(base + '/acknowledge', { method: 'POST', headers, body: JSON.stringify({ workspaceId: fx.workspaceId }) });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error.code, 'NO_REPORT_TO_ACKNOWLEDGE');
   });
 });
