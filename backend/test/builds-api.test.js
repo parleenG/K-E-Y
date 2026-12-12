@@ -14,6 +14,7 @@ function fixture() {
   const builds = new Map();
   const versions = new Map();
   const now = () => new Date();
+  let runResult = { verified: true, verificationStatus: 'verified', verification: { semanticVerification: 'passed', verifiedAt: now().toISOString() } };
 
   const db = {
     async query(sql, values = []) {
@@ -28,9 +29,9 @@ function fixture() {
       if (sql.startsWith('SELECT id FROM projects')) {
         return { rowCount: values[1] === projectId ? 1 : 0, rows: values[1] === projectId ? [{ id: projectId }] : [] };
       }
-      if (sql.startsWith('SELECT id FROM runs')) {
+      if (sql.startsWith('SELECT id,result FROM runs')) {
         const found = values[1] === sourceRunId && runStatus === 'completed';
-        return { rowCount: found ? 1 : 0, rows: found ? [{ id: sourceRunId }] : [] };
+        return { rowCount: found ? 1 : 0, rows: found ? [{ id: sourceRunId, result: runResult }] : [] };
       }
       if (sql.startsWith('INSERT INTO build_artifacts')) {
         const [id, workspace, project, creator, title, objective] = values;
@@ -60,13 +61,14 @@ function fixture() {
         const row = builds.get(values[1]);
         return { rowCount: row && row.workspace_id === values[0] && row.status === 'active' ? 1 : 0, rows: row && row.workspace_id === values[0] && row.status === 'active' ? [row] : [] };
       }
-      if (sql.startsWith('SELECT id,build_id,version,source_run_id,change_request,change_summary,language,created_at FROM build_artifact_versions')) {
-        const rows = (versions.get(values[1]) || []).slice().sort((a, b) => b.version - a.version).slice(0, 50);
+      if (sql.startsWith('SELECT v.id,v.build_id,v.version,v.source_run_id,v.change_request,v.change_summary,v.language,v.created_at,r.result AS source_run_result FROM build_artifact_versions')) {
+        const rows = (versions.get(values[1]) || []).slice().sort((a, b) => b.version - a.version).slice(0, 50)
+          .map((row) => ({ ...row, source_run_result: row.source_run_id ? runResult : null }));
         return { rowCount: rows.length, rows };
       }
-      if (sql.startsWith('SELECT * FROM build_artifact_versions')) {
+      if (sql.startsWith('SELECT v.*,r.result AS source_run_result FROM build_artifact_versions')) {
         const row = (versions.get(values[1]) || []).find((item) => item.version === values[2]);
-        return { rowCount: row ? 1 : 0, rows: row ? [row] : [] };
+        return { rowCount: row ? 1 : 0, rows: row ? [{ ...row, source_run_result: row.source_run_id ? runResult : null }] : [] };
       }
       if (sql.startsWith('UPDATE build_artifacts SET current_version=$3')) {
         const row = builds.get(values[1]);
@@ -104,7 +106,7 @@ function fixture() {
   app.use(express.json({ limit: '2mb' }));
   app.use('/api/v1/builds', createBuildRouter({ databaseContext }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
-  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; }, setMembershipRole(value) { membershipRole = value; } };
+  return { app, userId, workspaceId, projectId, sourceRunId, secret, builds, versions, setRunStatus(value) { runStatus = value; }, setRunResult(value) { runResult = value; }, setMembershipRole(value) { membershipRole = value; } };
 }
 
 async function withServer(fx, callback) {
@@ -141,6 +143,9 @@ test('build API publishes completed-run artifacts and returns workspace-scoped s
     const body = await created.json();
     assert.equal(body.build.currentVersion, 1);
     assert.equal(body.version.sourceRunId, fx.sourceRunId);
+    assert.equal(body.version.sourceRunVerification.verified, true);
+    assert.equal(body.version.sourceRunVerification.verificationStatus, 'verified');
+    assert.equal(body.version.sourceRunVerification.semanticVerification, 'passed');
     assert.equal(body.version.sourceFiles[0].path, 'src/App.jsx');
 
     const listed = await fetch(base + '?workspaceId=' + fx.workspaceId, { headers });
@@ -152,6 +157,32 @@ test('build API publishes completed-run artifacts and returns workspace-scoped s
     const saved = await detail.json();
     assert.equal(saved.currentVersion.htmlDoc, artifact({ workspaceId: fx.workspaceId }).htmlDoc);
     assert.equal(saved.versions.length, 1);
+    assert.equal(saved.versions[0].changeSummary, 'Initial version');
+    assert.equal(saved.versions[0].createdAt !== undefined, true);
+    assert.equal(saved.versions[0].sourceRunVerification.verified, true);
+    assert.equal(saved.currentVersion.sourceRunVerification.verificationStatus, 'verified');
+  });
+});
+
+test('build API preserves unverified source-run status without blocking a completed deliverable', async () => {
+  const fx = fixture();
+  fx.setRunResult({ verified: false, verificationStatus: 'model_review_unavailable', verification: { semanticVerification: 'unavailable' } });
+  await withServer(fx, async (base) => {
+    const created = await fetch(base, {
+      method: 'POST',
+      headers: authHeaders(fx),
+      body: JSON.stringify(artifact({ workspaceId: fx.workspaceId, sourceRunId: fx.sourceRunId }))
+    });
+    assert.equal(created.status, 201);
+    const body = await created.json();
+    assert.equal(body.version.sourceRunVerification.verified, false);
+    assert.equal(body.version.sourceRunVerification.verificationStatus, 'model_review_unavailable');
+    assert.equal(body.version.sourceRunVerification.semanticVerification, 'unavailable');
+
+    const detail = await fetch(base + '/' + body.build.id + '?workspaceId=' + fx.workspaceId, { headers: authHeaders(fx) });
+    const saved = await detail.json();
+    assert.equal(saved.currentVersion.sourceRunVerification.verified, false);
+    assert.equal(saved.versions[0].sourceRunVerification.verificationStatus, 'model_review_unavailable');
   });
 });
 
