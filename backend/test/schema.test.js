@@ -77,6 +77,20 @@ test('tiered pricing catalogue enforces token bands and records verified Gemini 
   assert.match(sql, /ON CONFLICT \(provider,model_id,effective_from,input_tokens_min\) DO NOTHING/);
 });
 
+const projectHandoffMigrationUrl = new URL('../src/db/migrations/028_project_agent_handoff_memory.sql', import.meta.url);
+test('project handoff memory is workspace-scoped and available only to the worker role', async () => {
+  const sql = await readFile(projectHandoffMigrationUrl, 'utf8');
+  assert.match(sql, /GRANT SELECT, INSERT ON public\\.memory_items TO key_worker/);
+  assert.match(sql, /CREATE POLICY worker_project_memory_select ON public\\.memory_items/);
+  assert.match(sql, /CREATE POLICY worker_project_memory_insert ON public\\.memory_items/);
+  assert.match(sql, /scope='project'/);
+  assert.match(sql, /source_type='agent_handoff'/);
+  assert.match(sql, /workspace_memberships/);
+  assert.match(sql, /status='active'/);
+  assert.match(sql, /CREATE INDEX IF NOT EXISTS memory_items_project_fts_idx/);
+  assert.doesNotMatch(sql, /GRANT ALL|BYPASSRLS|DISABLE ROW LEVEL SECURITY/i);
+});
+
 const maxIndexMigrationUrl = new URL('../src/db/migrations/023_max_workspace_index.sql', import.meta.url);
 test('MAX workspace index stores only tenant-scoped metadata with restricted runtime access', async () => {
   const sql = await readFile(maxIndexMigrationUrl, 'utf8');
