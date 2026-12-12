@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -55,6 +56,7 @@ export default function KeyCompanion() {
   const [bubble, setBubble] = useState({ text: 'Hi! I am ' + readProfile().name + '. Need a hand finding something?', action: null, actionLabel: '' });
   const [docked, setDocked] = useState(false);
   const [listening, setListening] = useState(false);
+  const [scanState, setScanState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
   const bubbleTimer = useRef(null);
@@ -178,6 +180,48 @@ export default function KeyCompanion() {
 
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
+
+  const startWorkspaceScan = useCallback(async () => {
+    if (scanState.status === 'scanning') return;
+    setScanState({ status: 'scanning', stage: 'Overview', report: null, error: '' });
+    showBubble('I am reviewing your workspace using secure, read-only data sources.');
+    try {
+      const report = await runWorkspaceIntelligenceScan({
+        onStage: (stage) => setScanState((current) => ({ ...current, stage }))
+      });
+      setScanState({ status: 'complete', stage: 'Complete', report, error: '' });
+      setExpression('celebrate');
+      showBubble('Your workspace report is ready. It contains verified workspace metadata and usage totals.');
+      setMessages((items) => [...items, { role: 'assistant', text: 'Workspace scan complete. I found ' + report.summary.providers + ' provider connections, ' + report.summary.agents + ' agents, ' + report.summary.workflows + ' workflows and ' + report.summary.builds + ' builds. Review or export the report below.' }]);
+    } catch (error) {
+      setScanState({ status: 'error', stage: '', report: null, error: error.message || 'Workspace scan could not be completed.' });
+      showBubble(error.message || 'I could not complete the workspace scan. Please try again.');
+      setExpression('caution');
+    }
+  }, [scanState.status, showBubble, setExpression]);
+
+  const copyWorkspaceReport = useCallback(async () => {
+    if (!scanState.report) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(scanState.report, null, 2));
+      showBubble('Workspace report copied as JSON.');
+    } catch {
+      showBubble('Clipboard access is unavailable. You can export the CSV report instead.');
+    }
+  }, [scanState.report, showBubble]);
+
+  const exportWorkspaceReport = useCallback(() => {
+    if (!scanState.report) return;
+    const blob = new Blob([intelligenceReportToCsv(scanState.report)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'key-workspace-intelligence-' + new Date(scanState.report.generatedAt).toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, [scanState.report]);
 
   const sendMessage = useCallback((text) => {
     const query = String(text || '').trim();
@@ -363,9 +407,44 @@ export default function KeyCompanion() {
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
             </div>
           )}
+          {scanState.status === 'scanning' && (
+            <div className="key-companion-intelligence">
+              <strong>Workspace scan · read only</strong>
+              <p>Reviewing {scanState.stage || 'workspace'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {scanState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Scan could not finish</strong><p>{scanState.error}</p>
+              <button type="button" onClick={startWorkspaceScan}>Try again</button>
+            </div>
+          )}
+          {scanState.status === 'complete' && scanState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>Workspace intelligence</strong><span>Preview</span></div>
+              <p>Verified snapshot · {new Date(scanState.report.generatedAt).toLocaleString()}</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{scanState.report.summary.providers}</strong><small>Providers</small></div>
+                <div><strong>{scanState.report.summary.agents}</strong><small>Agents</small></div>
+                <div><strong>{scanState.report.summary.workflows}</strong><small>Workflows</small></div>
+                <div><strong>{scanState.report.summary.builds}</strong><small>Builds</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage">
+                <span>Known estimated cost</span><strong>{scanState.report.usage.knownEstimatedCostUsd === null ? 'Not available' : '$' + scanState.report.usage.knownEstimatedCostUsd.toFixed(6)}</strong>
+                <small>{scanState.report.usage.pricedEvents} priced · {scanState.report.usage.unpricedEvents} unpriced usage events</small>
+              </div>
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={copyWorkspaceReport}>Copy JSON</button>
+                <button type="button" onClick={exportWorkspaceReport}>Export CSV</button>
+                <button type="button" onClick={startWorkspaceScan}>Refresh</button>
+              </div>
+              <small className="key-companion-preview-note">Early preview: MAX Pro billing and subscription checks are not active. No charge is made.</small>
+            </div>
+          )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
           <div className="key-companion-shortcuts">
-            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => sendMessage('show token usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => sendMessage('show token usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
