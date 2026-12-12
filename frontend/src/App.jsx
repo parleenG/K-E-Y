@@ -7129,6 +7129,19 @@ Return ONLY valid JSON matching this schema:
                     let build = builds.find((item) => item.id === id);
                     if (!build) return;
                     if (build.localOnly) {
+                      const clientBuildId = build.clientBuildId || createBuildIdempotencyKey();
+                      build = { ...build, clientBuildId, workspaceId, ownerUserId: authUser?.id || build.ownerUserId || null };
+                      setBuilds((previous) => previous.map((item) => item.id === id ? build : item));
+                      try {
+                        const pendingBuilds = [
+                          ...buildsRef.current.filter((item) => item.localOnly && item.id !== id),
+                          build
+                        ].filter((item) => item.workspaceId === workspaceId && (!authUser?.id || item.ownerUserId === authUser.id));
+                        const storageKey = authUser?.id ? `key_builds_v1:${authUser.id}:${workspaceId}` : 'key_builds_v1';
+                        localStorage.setItem(storageKey, JSON.stringify(pendingBuilds.slice(0, 40)));
+                      } catch {
+                        // Keep the stable idempotency key in component state if storage is unavailable.
+                      }
                       try {
                         const saved = await fetch('/api/v1/builds', {
                           method: 'POST',
@@ -7136,7 +7149,7 @@ Return ONLY valid JSON matching this schema:
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({
                             workspaceId,
-                            clientBuildId: build.clientBuildId || createBuildIdempotencyKey(),
+                            clientBuildId: build.clientBuildId,
                             projectId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(build.projectId || '') ? build.projectId : null,
                             title: build.title,
                             objective: build.objective || 'Imported local build',
