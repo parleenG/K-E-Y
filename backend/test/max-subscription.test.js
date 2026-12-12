@@ -51,6 +51,7 @@ test('MAX Pro access requires a valid active subscription period', () => {
   assert.equal(hasMaxProAccess({ plan_code: 'pro', subscription_status: 'past_due', current_period_end: '2026-12-13T00:00:00.000Z' }, now), false);
   assert.equal(hasMaxProAccess({ plan_code: 'pro', subscription_status: 'active', current_period_end: '2026-12-11T00:00:00.000Z' }, now), false);
   assert.equal(hasMaxProAccess({ plan_code: 'free', subscription_status: 'active' }, now), false);
+  assert.equal(hasMaxProAccess({ plan_code: 'pro', subscription_status: 'active' }, now), false);
 });
 
 test('MAX subscription endpoint returns private account entitlement and configured product price', async () => {
