@@ -722,6 +722,9 @@ export default function KeyCompanion() {
             <div className="key-companion-intelligence">
               <div className="key-companion-intelligence-heading"><strong>MAX Background Monitoring</strong><span>Scheduled review</span></div>
               <p>Last checked {new Date(monitoringState.report.generatedAt).toLocaleString()} · {monitoringState.report.indexedItems} indexed metadata records</p>
+              {monitoringState.report.index?.lastIndexedAt && <small>Index refreshed: {new Date(monitoringState.report.index.lastIndexedAt).toLocaleString()}</small>}
+              {monitoringState.report.index?.atLimitSources?.length > 0 && <small role="status">Coverage is bounded: {monitoringState.report.index.atLimitSources.join(', ')} reached the 500-record per-source limit. Some older records may not be included.</small>}
+              {monitoringState.report.index && monitoringState.report.index.completeWithinWindow === false && !monitoringState.report.index.atLimitSources?.length && <small role="status">Index coverage could not be confirmed as complete.</small>}
               {monitoringState.report.findings?.length ? monitoringState.report.findings.map((finding) => (
                 <div className="key-companion-intelligence-usage" key={finding.id}>
                   <span>{finding.severity === 'warning' ? '⚠ ' : '• '}{finding.title}</span><small>{finding.detail}</small>
