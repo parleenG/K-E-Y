@@ -11,6 +11,7 @@ function fixture(){
   const db={async query(sql,values=[]){
     if(sql.includes('SELECT u.id,u.email,u.display_name'))return{rowCount:1,rows:[{id:userId,email:'user@key.test',display_name:'KEY User',email_verified_at:null,age_attested_at:new Date(),created_at:new Date()}]};
     if(sql.startsWith('UPDATE sessions'))return{rowCount:1,rows:[]};
+    if(sql.includes('FROM public.max_subscriptions'))return{rowCount:1,rows:[{plan_code:'pro',subscription_status:'active',current_period_end:new Date(Date.now()+86400000)}]};
     if(sql.includes('SELECT w.id,w.name,m.role'))return{rowCount:1,rows:[{id:workspaceId,name:'Test Workspace',role:'owner'}]};
     if(sql.includes('SELECT snapshot FROM public.max_workspace_indexes')){assert.equal(values[1],userId);return{rowCount:saved?1:0,rows:saved?[{snapshot:saved.snapshot}]:[]};}
     if(sql.includes('FROM public.projects WHERE'))return{rowCount:1,rows:[{id:'project-1',name:projectName,created_at:new Date('2026-12-01T00:00:00Z'),updated_at:new Date('2026-12-02T00:00:00Z')}]};
