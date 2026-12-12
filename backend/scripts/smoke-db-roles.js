@@ -128,10 +128,11 @@ if (!appUrl || !workerUrl) {
       assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
 
       const optionalReportColumns = await workerClient.query(`
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema='public' AND table_name='max_monitoring_jobs'
-          AND column_name = ANY($1::text[])
+        SELECT a.attname AS column_name
+        FROM pg_catalog.pg_attribute a
+        WHERE a.attrelid='public.max_monitoring_jobs'::regclass
+          AND a.attnum > 0 AND NOT a.attisdropped
+          AND a.attname = ANY($1::text[])
       `, [['last_findings_hash','notifications_enabled','acknowledged_report_hash','acknowledged_at']]);
       const availableReportColumns = new Set(optionalReportColumns.rows.map((row) => row.column_name));
       assert.ok(availableReportColumns.size === 0 || availableReportColumns.size === 4, 'MAX alert migration must add its report and preference columns atomically');
