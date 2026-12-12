@@ -20,7 +20,7 @@ function fixture(subscription = { plan_code: 'pro', subscription_status: 'active
         return { rowCount: 1, rows: [saved] };
       }
       if (sql.includes('UPDATE public.max_monitoring_jobs')) {
-        if (!saved?.last_findings_hash) return { rowCount: 0, rows: [] };
+        if (!saved?.last_findings_hash || saved.last_findings_hash !== values[2]) return { rowCount: 0, rows: [] };
         saved.acknowledged_report_hash = saved.last_findings_hash;
         saved.acknowledged_at = new Date();
         return { rowCount: 1, rows: [saved] };
