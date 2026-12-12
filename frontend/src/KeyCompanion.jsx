@@ -65,7 +65,7 @@ export default function KeyCompanion() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
+  const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, reportHash: null, notificationsEnabled: true, reportAcknowledged: false, acknowledgedAt: null, hasUnacknowledgedReport: false, error: '' });
   const [assistantState, setAssistantState] = useState({ status: 'idle' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
@@ -261,7 +261,7 @@ export default function KeyCompanion() {
     try {
       const response = await fetch('/api/v1/max/monitoring/acknowledge', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId: monitoringState.workspaceId })
+        body: JSON.stringify({ workspaceId: monitoringState.workspaceId, reportHash: monitoringState.reportHash })
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body?.error?.message || 'The report could not be acknowledged.');
