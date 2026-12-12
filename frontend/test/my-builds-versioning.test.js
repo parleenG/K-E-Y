@@ -123,6 +123,7 @@ test('My Builds communicates pending, syncing, failed, and confirmed sync states
     "syncStatus: 'syncing'",
     "syncStatus: 'synced'",
     "syncStatus: 'failed'",
+    "syncStatus: build.localOnly && build.syncStatus === 'syncing' ? 'pending' : build.syncStatus",
     "build.syncStatus === 'syncing' ? 'Syncing'",
     "build.syncStatus === 'failed' ? 'Sync failed' : 'Pending sync'",
     "'Saved to workspace'",
