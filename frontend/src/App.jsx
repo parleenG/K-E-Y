@@ -5472,6 +5472,13 @@ function KEYOSApp() {
       const inputTokens = usageReported ? result.inputTokens : null;
       const outputTokens = usageReported ? result.outputTokens : null;
       const estimatedCost = null; // Cost is sourced from immutable server usage-event pricing only.
+      const context = result.context && typeof result.context === 'object' ? {
+        estimatedTokens: Number.isFinite(result.context.estimatedTokens) ? result.context.estimatedTokens : null,
+        budgetTokens: Number.isFinite(result.context.budgetTokens) ? result.context.budgetTokens : null,
+        includedItems: Number.isFinite(result.context.includedItems) ? result.context.includedItems : null,
+        omittedItems: Number.isFinite(result.context.omittedItems) ? result.context.omittedItems : null,
+        truncatedItems: Number.isFinite(result.context.truncatedItems) ? result.context.truncatedItems : null
+      } : null;
       const prior = existingTasks.find((task) => task.id === row.task_key);
       return {
         ...(prior || {}),
@@ -5488,6 +5495,7 @@ function KEYOSApp() {
         inputTokens,
         outputTokens,
         usageReported,
+        context,
         latencyMs: Number(result.latencyMs) || null,
         estimatedCost,
         retries: Math.max(0, (Number(row.attempt_count) || 0) - 1),
@@ -7333,6 +7341,20 @@ Return ONLY valid JSON matching this schema:
               <div className="text-[11px] font-semibold text-slate-500 uppercase mb-1">Task Objective</div>
               <p className="text-slate-700 leading-relaxed">{inspectedTask.description}</p>
             </div>
+
+            {inspectedTask.context && (
+              <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="text-[11px] font-semibold uppercase text-slate-600">Shared context</div>
+                <div className="grid grid-cols-2 gap-3 text-[11px]">
+                  <div><div className="text-slate-500">Estimated tokens</div><div className="mt-0.5 font-semibold tabular-nums text-slate-900">{inspectedTask.context.estimatedTokens == null ? '—' : inspectedTask.context.estimatedTokens.toLocaleString()}</div></div>
+                  <div><div className="text-slate-500">Context budget</div><div className="mt-0.5 font-semibold tabular-nums text-slate-900">{inspectedTask.context.budgetTokens == null ? '—' : inspectedTask.context.budgetTokens.toLocaleString()}</div></div>
+                  <div><div className="text-slate-500">Included sources</div><div className="mt-0.5 font-semibold tabular-nums text-slate-900">{inspectedTask.context.includedItems ?? '—'}</div></div>
+                  <div><div className="text-slate-500">Omitted sources</div><div className="mt-0.5 font-semibold tabular-nums text-slate-900">{inspectedTask.context.omittedItems ?? '—'}</div></div>
+                  <div><div className="text-slate-500">Partial sources</div><div className="mt-0.5 font-semibold tabular-nums text-slate-900">{inspectedTask.context.truncatedItems ?? '—'}</div></div>
+                </div>
+                <p className="text-[10px] leading-4 text-slate-500">Context tokens are estimates for shared dependency and project-memory content only. Provider-reported input tokens are the authoritative usage measure.</p>
+              </section>
+            )}
 
             <div>
               <div className="text-[11px] font-semibold text-slate-500 uppercase mb-1">Execution Output</div>
