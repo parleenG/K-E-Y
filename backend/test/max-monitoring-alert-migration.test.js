@@ -21,3 +21,9 @@ test('MAX alert migration constrains report fingerprints to SHA-256 hexadecimal 
 test('MAX alert preference explicitly does not disable scheduled monitoring', () => {
   assert.ok(migration.includes('does not pause scheduled monitoring'));
 });
+
+test('MAX report hash worker privilege is column-scoped and write-only', () => {
+  assert.ok(migration.includes('GRANT UPDATE (last_findings_hash) ON TABLE public.max_monitoring_jobs TO key_worker;'));
+  assert.doesNotMatch(migration, /GRANT SELECT ON TABLE public\\.max_monitoring_jobs TO key_worker/);
+  assert.doesNotMatch(migration, /GRANT UPDATE ON TABLE public\\.max_monitoring_jobs TO key_worker/);
+});
