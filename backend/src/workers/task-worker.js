@@ -77,9 +77,9 @@ export function createTaskWorker({
       const task=selected.rows[0];
       const dependencies=await db.query(
         `SELECT p.task_key,p.title,
-                LEFT(COALESCE(p.result->>'text',p.result->>'output',''),
+                LEFT(COALESCE(p.result->>'handoff',p.result->>'text',p.result->>'output',''),
                   CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 6000 ELSE 20000 END) AS output,
-                (LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>
+                (LENGTH(COALESCE(p.result->>'handoff',p.result->>'text',p.result->>'output',''))>
                   CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 6000 ELSE 20000 END) AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
@@ -148,7 +148,7 @@ export function createTaskWorker({
       verificationStatus:'unverified',
       runId:candidate.runId,
       taskId:task.id,
-      taskKey:task.key,
+      taskKey:task.task_key,
       agentId:task.assigned_agent_id||null,
       provider:result.provider||null,
       model:result.model||null
