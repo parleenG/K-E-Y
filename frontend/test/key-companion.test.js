@@ -32,3 +32,9 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /independent reasoning service is not connected yet/);
   assert.match(source, /JSON\.stringify\(\{ messages: history \}\)/);
 });
+
+test('MAX recognizes navigation commands using word boundaries', () => {
+  assert.ok(source.includes(String.raw`navigate to)\b`));
+  assert.ok(source.includes(String.raw`/\b(connect providers|show agents|open settings)`));
+  assert.ok(!source.includes(String.raw`navigate to)\\b`));
+});
