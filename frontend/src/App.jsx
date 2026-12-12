@@ -2046,10 +2046,12 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] uppercase">{memory.category}</span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${memory.authority === 'agent_generated' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{memory.authority === 'agent_generated' ? 'Agent-generated' : 'User-curated'}</span>
+                  {memory.verificationStatus === 'unverified' && <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-medium">Unverified</span>}
                   <h3 className="text-xs font-semibold text-slate-900">{memory.title}</h3>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">{memory.summary}</p>
-                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</p>
+                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}{memory.sourceRunId ? ` · run ${String(memory.sourceRunId).slice(0, 8)}` : ''}{memory.sourceTaskId ? ` · task ${String(memory.sourceTaskId).slice(0, 8)}` : ''}</p>
               </div>
               <div className="flex shrink-0 gap-1.5">
                 <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${memory.title}`}>Edit</button>
@@ -5300,7 +5302,10 @@ function KEYOSApp() {
         setMemories(synchronizedMemories.map((memory) => ({
           id: memory.id, projectId: memory.projectId, category: memory.category,
           title: memory.title, summary: memory.summary, source: memory.source,
-          createdAt: memory.createdAt, updatedAt: memory.updatedAt
+          createdAt: memory.createdAt, updatedAt: memory.updatedAt,
+          authority: memory.authority || 'user_curated',
+          verificationStatus: memory.verificationStatus || 'user_curated',
+          sourceRunId: memory.sourceRunId || null, sourceTaskId: memory.sourceTaskId || null
         })));
         if (serverProjects.length) {
           setProjects(serverProjects.map((project) => ({ id: project.id, name: project.name, description: project.description, createdAt: project.createdAt, updatedAt: project.updatedAt })));
