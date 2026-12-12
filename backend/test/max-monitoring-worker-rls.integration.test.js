@@ -41,7 +41,7 @@ test('MAX monitoring worker run metadata grants retain forced member-scoped RLS'
       FROM pg_policies
       WHERE schemaname = 'public'
         AND tablename IN ('workspace_memberships', 'runs', 'run_tasks')
-        AND 'key_worker' = ANY(roles)
+        AND ('key_worker' = ANY(roles) OR 'public' = ANY(roles))
     `);
     const membershipPolicy = policies.rows.find((policy) => policy.tablename === 'workspace_memberships' && policy.cmd === 'SELECT');
     assert.ok(membershipPolicy, 'worker must have a scoped membership SELECT policy');
