@@ -194,17 +194,33 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     const artifact=normalizeArtifact(req.body);
     let sourceRunResult=null;
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
-      const build=await db.query('SELECT id,created_by,current_version,project_id FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE',[workspaceId,req.params.id,'active']);
+      const build=await db.query('SELECT id,workspace_id,project_id,title,objective,created_by,current_version,status,created_at,updated_at FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE',[workspaceId,req.params.id,'active']);
       if(!build.rowCount) return null;
       const current=build.rows[0];
       if(current.created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the build creator or a workspace administrator can update this build.');
-      if(current.current_version!==baseVersion) throw apiError(409,'BUILD_VERSION_CONFLICT','This build changed while the update was running. Reload the latest version and retry.');
       if(sourceRunId) {
         const run=await db.query("SELECT id,result,project_id FROM runs WHERE workspace_id=$1 AND id=$2 AND status='completed'",[workspaceId,sourceRunId]);
         if(!run.rowCount) throw apiError(409,'SOURCE_RUN_NOT_COMPLETED','An update can only be published from a completed run in this workspace.');
         if(run.rows[0].project_id!==current.project_id) throw apiError(409,'SOURCE_RUN_PROJECT_MISMATCH','The source run must belong to the same project as this build.');
         sourceRunResult=run.rows[0].result;
+        const prior=await db.query(
+          'SELECT v.*,r.result AS source_run_result FROM build_artifact_versions v LEFT JOIN runs r ON r.workspace_id=v.workspace_id AND r.id=v.source_run_id WHERE v.workspace_id=$1 AND v.build_id=$2 AND v.source_run_id=$3 ORDER BY v.version DESC LIMIT 1',
+          [workspaceId,req.params.id,sourceRunId]
+        );
+        if(prior.rowCount) {
+          const saved=prior.rows[0];
+          const sameMutation=saved.change_request===changeRequest&&saved.change_summary===changeSummary&&
+            saved.language===artifact.language&&saved.html_doc===artifact.htmlDoc&&
+            sameSourceFiles(saved.source_files||[],artifact.sourceFiles);
+          if(!sameMutation) throw apiError(409,'BUILD_VERSION_IDEMPOTENCY_CONFLICT','This run was already used to publish different build content.');
+          const latestVersion=current.current_version===saved.version?saved:(await db.query(
+            'SELECT v.*,r.result AS source_run_result FROM build_artifact_versions v LEFT JOIN runs r ON r.workspace_id=v.workspace_id AND r.id=v.source_run_id WHERE v.workspace_id=$1 AND v.build_id=$2 AND v.version=$3',
+            [workspaceId,req.params.id,current.current_version]
+          )).rows[0];
+          return {build:current,version:latestVersion,sourceRunResult:latestVersion?.source_run_result,replayed:true};
+        }
       }
+      if(current.current_version!==baseVersion) throw apiError(409,'BUILD_VERSION_CONFLICT','This build changed while the update was running. Reload the latest version and retry.');
       const nextVersion=current.current_version+1;
       const version=await db.query(
         'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING *',
@@ -218,7 +234,7 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     });
     if(!result) return res.status(404).json({error:{code:'BUILD_NOT_FOUND',message:'Build not found.'}});
     res.setHeader('Cache-Control','no-store');
-    return res.status(201).json({build:publicBuild(result.build),version:publicVersion(result.version,result.sourceRunResult)});
+    return res.status(result.replayed?200:201).json({build:publicBuild(result.build),version:publicVersion(result.version,result.sourceRunResult)});
   }));
 
   router.post('/:id/restore',authenticate,asyncRoute(async(req,res)=>{
