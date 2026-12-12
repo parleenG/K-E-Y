@@ -76,3 +76,12 @@ test('workspace resource cleanup does not discard pending local build snapshots'
   assert.ok(cleanup >= 0);
   assert.ok(!app.slice(cleanup, app.indexOf('].forEach((key) => localStorage.removeItem(key));', cleanup)).includes("'key_builds_v1'"));
 });
+
+test('uncertain build-version saves reconcile against authoritative server history', () => {
+  for (const fragment of [
+    'const recoveredVersion = backendRunId ? versions.find',
+    '/api/v1/builds/${encodeURIComponent(targetBuild.id)}?workspaceId=',
+    'Update saved and recovered',
+    'The save response was interrupted'
+  ]) assert.ok(app.includes(fragment), 'missing save reconciliation behavior: ' + fragment);
+});
