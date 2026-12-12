@@ -54,3 +54,10 @@ test('MAX Pro workspace context requires an explicit, persistent user preference
   assert.match(source, /Prompts, chat contents, credentials and generated source are excluded/);
   assert.match(css, /key-companion-context-preference/);
 });
+
+
+test('MAX uses deterministic product help when managed inference is not configured', () => {
+  assert.match(source, /getOfflineMaxReply\(query\)/);
+  assert.match(source, /error\.code === 'MAX_INFERENCE_NOT_CONFIGURED'/);
+  assert.match(source, /run the available workspace reports/);
+});
