@@ -377,3 +377,106 @@ export async function runWatchtowerReview({ fetchImpl = fetch, onStage = () => {
     ]
   };
 }
+
+
+export async function runWorkspaceAnalysis({ fetchImpl = fetch, onStage = () => {}, now = new Date() } = {}) {
+  onStage('Refreshing workspace index');
+  const index = await runWorkspaceIndexScan({ fetchImpl, onStage: (stage) => onStage(stage) });
+  if (!index.snapshot) throw new Error('The workspace index returned no usable snapshot.');
+  onStage('Reviewing usage and project activity');
+  const usage = await runTokenUsageReport({ period: 'month', fetchImpl, now, onStage });
+  const snapshot = index.snapshot;
+  const cutoff = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+  const withinWindow = (item) => {
+    const value = item.updatedAt || item.completedAt || item.createdAt;
+    return value && Number.isFinite(Date.parse(value)) && Date.parse(value) >= cutoff;
+  };
+  const runs = (snapshot.runs || []).filter(withinWindow);
+  const tasks = (snapshot.tasks || []).filter(withinWindow);
+  const builds = snapshot.builds || [];
+  const failedRuns = runs.filter((run) => ['failed', 'error'].includes(String(run.status || '').toLowerCase()));
+  const retryTasks = tasks.filter((task) => Number(task.attemptCount) > 1);
+  const stalledTasks = tasks.filter((task) => ['queued', 'pending', 'running', 'in_progress'].includes(String(task.status || '').toLowerCase()) &&
+    Date.parse(task.updatedAt || 0) < now.getTime() - 24 * 60 * 60 * 1000);
+  const failedBuilds = builds.filter((build) => ['failed', 'error'].includes(String(build.status || '').toLowerCase()));
+  const activeBuilds = builds.filter((build) => ['queued', 'pending', 'building', 'running', 'in_progress'].includes(String(build.status || '').toLowerCase()));
+  const projects = (snapshot.projects || []).map((project) => {
+    const projectRuns = runs.filter((run) => run.projectId === project.id);
+    const projectBuilds = builds.filter((build) => build.projectId === project.id);
+    return { id: project.id, name: project.name || 'Untitled project',
+      recentRuns: projectRuns.length,
+      failedRuns: projectRuns.filter((run) => ['failed', 'error'].includes(String(run.status || '').toLowerCase())).length,
+      builds: projectBuilds.length,
+      failedBuilds: projectBuilds.filter((build) => ['failed', 'error'].includes(String(build.status || '').toLowerCase())).length };
+  });
+  const findings = [];
+  if (failedRuns.length) findings.push({ severity: 'warning', type: 'workflow_failures',
+    title: 'Recent workflow failures',
+    detail: failedRuns.length + ' failed workflow(s) were updated in the last 30 days.',
+    evidence: failedRuns.slice(0, 8).map((run) => ({ id: run.id, status: run.status, updatedAt: run.updatedAt || run.completedAt || run.createdAt })) });
+  if (failedBuilds.length) findings.push({ severity: 'warning', type: 'build_failures',
+    title: 'Build failures recorded',
+    detail: failedBuilds.length + ' build artifact(s) currently have a failed status.',
+    evidence: failedBuilds.slice(0, 8).map((build) => ({ id: build.id, status: build.status, updatedAt: build.updatedAt || build.createdAt })) });
+  if (retryTasks.length) findings.push({ severity: 'info', type: 'task_retries',
+    title: 'Tasks with multiple attempts',
+    detail: retryTasks.length + ' task(s) in the recent indexed sample have an attempt count above one. This indicates retries, not necessarily wasted work.',
+    evidence: retryTasks.slice(0, 8).map((task) => ({ id: task.id, attemptCount: task.attemptCount, status: task.status })) });
+  if (stalledTasks.length) findings.push({ severity: 'warning', type: 'stale_tasks',
+    title: 'Tasks with no recent status update',
+    detail: stalledTasks.length + ' pending or active task(s) have not been updated for at least 24 hours.',
+    evidence: stalledTasks.slice(0, 8).map((task) => ({ id: task.id, status: task.status, updatedAt: task.updatedAt })) });
+  if (usage.totals.failedEvents) findings.push({ severity: 'warning', type: 'provider_failures',
+    title: 'Provider request failures',
+    detail: usage.totals.failedEvents + ' failed provider event(s) were recorded this calendar month.',
+    evidence: usage.findings.filter((item) => item.type === 'failure') });
+  if (usage.totals.unpricedEvents) findings.push({ severity: 'info', type: 'pricing_coverage',
+    title: 'Incomplete cost coverage',
+    detail: usage.totals.unpricedEvents + ' usage event(s) have no authoritative price; the known cost subtotal is not a complete bill.',
+    evidence: { pricedEvents: usage.totals.pricedEvents, unpricedEvents: usage.totals.unpricedEvents } });
+  if (!findings.length) findings.push({ severity: 'info', type: 'no_findings',
+    title: 'No actionable issues found in the available sample',
+    detail: 'The current indexed metadata and usage ledger did not expose the failure, retry, stale-task or pricing-coverage signals checked by this review.' });
+  const incomplete = index.completeWithinWindow === false;
+  if (incomplete) findings.push({ severity: 'info', type: 'index_window',
+    title: 'Workspace sample reached its record limit',
+    detail: 'At least one indexed source reached its 500-record cap. Findings may not cover the full workspace history.',
+    evidence: index.counts || {} });
+  return {
+    generatedAt: now.toISOString(),
+    period: { from: new Date(cutoff).toISOString(), to: now.toISOString(), days: 30 },
+    workspace: usage.workspace,
+    index: { indexedItems: index.indexedItems, lastIndexedAt: index.lastIndexedAt || null,
+      completeWithinWindow: !incomplete, counts: index.counts || {}, changes: index.changeTotals || { added: 0, updated: 0, removed: 0 } },
+    summary: { projects: projects.length, workflows: runs.length, failedWorkflows: failedRuns.length,
+      tasks: tasks.length, retriedTasks: retryTasks.length, staleTasks: stalledTasks.length,
+      builds: builds.length, failedBuilds: failedBuilds.length, activeBuilds: activeBuilds.length,
+      agents: (snapshot.agents || []).length, providers: (snapshot.providers || []).length,
+      usageEvents: usage.totals.events, totalTokens: usage.totals.totalTokens,
+      failedProviderEvents: usage.totals.failedEvents, pricedEvents: usage.totals.pricedEvents,
+      unpricedEvents: usage.totals.unpricedEvents, knownEstimatedCostUsd: usage.totals.knownEstimatedCostUsd },
+    projects, findings,
+    usage: { period: usage.period, totals: usage.totals, providerModels: usage.providerModels.slice(0, 10) },
+    limitations: [
+      'Workspace metadata is bounded to the latest 500 records per source; findings are not a complete lifetime audit.',
+      'Workflow and task findings use the last 30 days of indexed timestamps. Build failure status reflects the current indexed status.',
+      'Usage totals cover the current calendar month, while workflow and task activity use a rolling 30-day window.',
+      'The review identifies correlations and operational signals; it does not claim root causes or automatically change workflows.',
+      'Provider quota and reset values are not inferred from token usage.'
+    ]
+  };
+}
+
+export function workspaceAnalysisToCsv(report) {
+  const rows = [['section','name','status','count','detail']];
+  rows.push(['summary','projects','',report.summary.projects,'']);
+  rows.push(['summary','workflows','',report.summary.workflows,'']);
+  rows.push(['summary','failed workflows','',report.summary.failedWorkflows,'']);
+  rows.push(['summary','stale tasks','',report.summary.staleTasks,'']);
+  rows.push(['summary','failed builds','',report.summary.failedBuilds,'']);
+  rows.push(['summary','total tokens','',report.summary.totalTokens,'']);
+  rows.push(['summary','known estimated cost USD','',report.summary.knownEstimatedCostUsd,'']);
+  for (const project of report.projects) rows.push(['project',project.name,'',project.recentRuns,project.failedRuns+' failed runs; '+project.builds+' builds; '+project.failedBuilds+' failed builds']);
+  for (const finding of report.findings) rows.push(['finding',finding.title,finding.severity,'',finding.detail]);
+  return rows.map((row)=>row.map((value)=>'"'+String(value ?? '').replace(/"/g,'""')+'"').join(',')).join('\\r\\n');
+}

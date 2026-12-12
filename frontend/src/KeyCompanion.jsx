@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex, runWatchtowerReview } from './key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex, runWatchtowerReview, runWorkspaceAnalysis, workspaceAnalysisToCsv } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -60,6 +60,7 @@ export default function KeyCompanion() {
   const [usageReportState, setUsageReportState] = useState({ status: 'idle', period: 'week', stage: '', report: null, error: '' });
   const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [watchtowerState, setWatchtowerState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [analysisState, setAnalysisState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -184,6 +185,41 @@ export default function KeyCompanion() {
 
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
+
+  const startWorkspaceAnalysis = useCallback(async () => {
+    if (analysisState.status === 'running') return;
+    setAnalysisState({ status: 'running', stage: 'Starting', report: null, error: '' });
+    const opening = 'I am refreshing your workspace index and reviewing project activity, workflow health, task retries, builds and usage evidence. This is read-only.';
+    showBubble(opening);
+    speak(opening);
+    try {
+      const report = await runWorkspaceAnalysis({ onStage: (stage) => setAnalysisState((current) => ({ ...current, stage })) });
+      setAnalysisState({ status: 'complete', stage: 'Complete', report, error: '' });
+      const summary = 'Workspace analysis complete. ' + report.summary.projects + ' projects, ' + report.summary.failedWorkflows + ' failed workflows, ' + report.summary.staleTasks + ' stale tasks and ' + report.summary.failedBuilds + ' failed builds were found in the available sample. I have prepared ' + report.findings.length + ' evidence-based findings.';
+      showBubble(summary);
+      speak(summary);
+      setMessages((items) => [...items, { role: 'assistant', text: summary }]);
+      setExpression(report.findings.some((item) => item.severity === 'warning') ? 'caution' : 'celebrate');
+    } catch (error) {
+      setAnalysisState({ status: 'error', stage: '', report: null, error: error.message || 'Workspace analysis could not be completed.' });
+      showBubble(error.message || 'Workspace analysis could not be completed.');
+      speak(error.message || 'Workspace analysis could not be completed.');
+      setExpression('caution');
+    }
+  }, [analysisState.status, showBubble, speak, setExpression]);
+
+  const exportWorkspaceAnalysis = useCallback(() => {
+    if (!analysisState.report) return;
+    const blob = new Blob([workspaceAnalysisToCsv(analysisState.report)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'key-max-workspace-analysis-' + new Date(analysisState.report.generatedAt).toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, [analysisState.report]);
 
   const startWatchtower = useCallback(async () => {
     if (watchtowerState.status === 'running') return;
@@ -317,7 +353,11 @@ export default function KeyCompanion() {
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
-    if (/(watchtower|monitor workspace|workspace health|provider quota|rate limit alerts)/.test(lower)) {
+    if (/(analy[sz]e workspace|workspace analysis|project report|workspace report|bottleneck|recurring failure|workspace summary)/.test(lower)) {
+      void startWorkspaceAnalysis();
+      return;
+    }
+    if (/(watchtower|monitor workspace|provider quota|rate limit alerts)/.test(lower)) {
       void startWatchtower();
       return;
     }
@@ -330,7 +370,7 @@ export default function KeyCompanion() {
     const reply = guided ? 'On it! I will guide you to the right place.' : 'I can help you find K.E.Y. pages and visible controls. Try “open providers”, “show agents” or “prepare a token usage report this week”.';
     setMessages((items) => [...items, { role: 'assistant', text: reply }]);
     speak(reply);
-  }, [findAndGuide, speak, startTokenReport, startWatchtower]);
+  }, [findAndGuide, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
@@ -505,6 +545,54 @@ export default function KeyCompanion() {
               <div className="key-companion-trust"><span>Companion bond</span><strong>{profile.trust}%</strong><i><b style={{ width: profile.trust + '%' }} /></i></div>
             </div>
           )}
+          {analysisState.status === 'running' && (
+            <div className="key-companion-intelligence">
+              <strong>MAX · Workspace analysis</strong>
+              <p>{analysisState.stage || 'Reviewing workspace'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {analysisState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Workspace analysis could not finish</strong><p>{analysisState.error}</p>
+              <button type="button" onClick={startWorkspaceAnalysis}>Try again</button>
+            </div>
+          )}
+          {analysisState.status === 'complete' && analysisState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>MAX Workspace Analysis</strong><span>30-day activity · month-to-date usage</span></div>
+              <p>Updated {new Date(analysisState.report.generatedAt).toLocaleString()} · {analysisState.report.index.indexedItems} indexed records</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{analysisState.report.summary.projects}</strong><small>Projects</small></div>
+                <div><strong>{analysisState.report.summary.failedWorkflows}</strong><small>Failed workflows</small></div>
+                <div><strong>{analysisState.report.summary.staleTasks}</strong><small>Stale tasks</small></div>
+                <div><strong>{analysisState.report.summary.failedBuilds}</strong><small>Failed builds</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage">
+                <span>Usage this calendar month</span>
+                <strong>{analysisState.report.summary.totalTokens.toLocaleString()} tokens</strong>
+                <small>{analysisState.report.summary.usageEvents} events · {analysisState.report.summary.pricedEvents} priced · {analysisState.report.summary.unpricedEvents} unpriced</small>
+              </div>
+              {analysisState.report.findings.map((finding,index)=>(
+                <div className="key-companion-intelligence-usage" key={finding.type+'-'+index}>
+                  <span>{finding.severity==='warning'?'⚠ ':'• '}{finding.title}</span>
+                  <small>{finding.detail}</small>
+                </div>
+              ))}
+              <div className="key-companion-intelligence-usage">
+                <span>Project overview</span>
+                {analysisState.report.projects.slice(0,5).map((project)=>(
+                  <small key={project.id}>{project.name}: {project.recentRuns} recent runs, {project.failedRuns} failed, {project.builds} builds</small>
+                ))}
+                {!analysisState.report.projects.length && <small>No project records were present in the indexed sample.</small>}
+              </div>
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={exportWorkspaceAnalysis}>Export analysis CSV</button>
+                <button type="button" onClick={startWorkspaceAnalysis}>Refresh analysis</button>
+              </div>
+              <small className="key-companion-preview-note">Read-only analysis. Workspace metadata uses a bounded index; no root causes or savings are invented. {analysisState.report.index.completeWithinWindow ? 'All indexed sources were below their record cap.' : 'At least one source reached its 500-record cap; findings may be incomplete.'}</small>
+            </div>
+          )}
           {watchtowerState.status === 'running' && (
             <div className="key-companion-intelligence">
               <strong>MAX Watchtower · workspace review</strong>
@@ -666,7 +754,7 @@ export default function KeyCompanion() {
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
           <div className="key-companion-shortcuts">
-            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : 'Watchtower'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : 'Analyze workspace'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : 'Watchtower'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
