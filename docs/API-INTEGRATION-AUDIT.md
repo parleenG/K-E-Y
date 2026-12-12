@@ -42,7 +42,7 @@ Legacy Gemini UI paths such as `POST /api/validate-key` and `POST /api/proxy/cha
 4. API and worker use separate restricted PostgreSQL roles. The worker assumes the `key_worker` role; runtime roles must not be superusers or bypass RLS.
 5. Provider endpoints are allowlisted; custom endpoints must pass the configured provider validation rules. Provider credentials are never accepted in the legacy `x-byok-key` header.
 6. Runs, tasks, provider connections, memories, builds, and usage records are workspace-scoped. Authorization must remain server-side.
-7. Provider responses and task inputs are bounded; task cancellation, queue leases, retries, usage-attempt idempotency, and verification ownership have regression coverage in the development branch.
+7. Task inputs are bounded; task cancellation, queue leases, retries, usage-attempt idempotency, and verification ownership have regression coverage in the development branch. Provider response-body limits are being developed in separate PRs #84/#85 and are not yet included in this branch.
 8. The product distinguishes verified, structurally checked, inconclusive, unavailable, and unverified outcomes. It must not fabricate provider health, token usage, cost, verification, or saved artifacts.
 
 ## Engineering sequence
