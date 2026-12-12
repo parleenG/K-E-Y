@@ -36,8 +36,8 @@ These are intentionally outside the current code-development milestone:
 ## Release acceptance
 
 - CI passes on the exact merge commits, including backend tests, migration application against PostgreSQL, frontend build and full test suite.
-- Every MAX Pro read remains authenticated and member/workspace scoped; worker grants remain read-only and forced RLS remains enabled.
-- Worker membership lookup can see only its own active membership in the exact transaction workspace.
+- Every MAX Pro read remains authenticated and member/workspace scoped; workspace metadata sources remain read-only to the worker, queue/report writes are column-scoped, and forced RLS remains enabled.
+- Worker membership lookup can see only its own active membership in the exact transaction workspace; queue access cannot read report payloads, alert preferences or acknowledgements.
 - No prompt, chat content, task instructions, provider credentials or generated source enters workspace metadata indexing or monitoring reports.
 - Every monitoring finding is backed by observed records and a stated time window; no synthetic events, invented quotas, inferred reset dates, or unsupported cost claims.
 - Acknowledgement applies only to the exact report hash displayed. If a newer report is written, the previous acknowledgement cannot mark it reviewed.
