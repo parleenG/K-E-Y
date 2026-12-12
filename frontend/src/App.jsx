@@ -7186,7 +7186,9 @@ Return ONLY valid JSON matching this schema:
                           headers: { 'Content-Type': 'application/json' },
                           body: JSON.stringify({ workspaceId })
                         }).then(readProviderApiResponse);
+                        if (workspaceIdRef.current !== workspaceId) return;
                       } catch (error) {
+                        if (workspaceIdRef.current !== workspaceId) return;
                         showToast(error.message || 'Unable to archive this build.', 'error');
                         return;
                       }
@@ -7268,6 +7270,7 @@ Return ONLY valid JSON matching this schema:
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ workspaceId, version, baseVersion: build.currentVersion || 1 })
                       }).then(readProviderApiResponse);
+                      if (workspaceIdRef.current !== workspaceId) return;
                       setBuilds((previous) => previous.map((item) => item.id === id ? {
                         ...item,
                         htmlDoc: restored.version.htmlDoc,
@@ -7280,6 +7283,7 @@ Return ONLY valid JSON matching this schema:
                       } : item));
                       showToast(`Restored version ${version} as new version ${restored.build.currentVersion}.`, 'success');
                     } catch (error) {
+                      if (workspaceIdRef.current !== workspaceId) return;
                       showToast(error.message || 'Unable to restore this version.', 'error');
                     }
                   }}
