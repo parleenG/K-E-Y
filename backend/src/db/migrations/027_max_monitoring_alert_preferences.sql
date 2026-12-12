@@ -13,6 +13,10 @@ ALTER TABLE public.max_monitoring_jobs
   ADD CONSTRAINT max_monitoring_acknowledged_hash_format
     CHECK (acknowledged_report_hash IS NULL OR acknowledged_report_hash ~ '^[a-f0-9]{64}$');
 
+
+-- The worker may update the report fingerprint but cannot read reports or alert preferences.
+GRANT UPDATE (last_findings_hash) ON TABLE public.max_monitoring_jobs TO key_worker;
+
 COMMENT ON COLUMN public.max_monitoring_jobs.notifications_enabled IS
   'Controls in-app MAX alert visibility; does not pause scheduled monitoring.';
 COMMENT ON COLUMN public.max_monitoring_jobs.last_findings_hash IS
