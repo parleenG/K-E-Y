@@ -30,7 +30,7 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /fetch\('\/api\/v1\/max\/chat'/);
   assert.match(source, /key-companion-managed-note/);
   assert.match(source, /independent reasoning service is not connected yet/);
-  assert.match(source, /JSON\.stringify\(\{ messages: history \}\)/);
+  assert.ok(source.includes("JSON.stringify({ messages: history })") || source.includes("JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro && workspaceContextEnabled, workspaceId: localStorage.getItem('key_workspace_id') || undefined })"));
 });
 
 test('MAX recognizes navigation commands using word boundaries', () => {
