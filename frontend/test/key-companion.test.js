@@ -32,3 +32,8 @@ test('MAX uses a separate managed inference service for general conversation', (
   assert.match(source, /independent reasoning service is not connected yet/);
   assert.match(source, /JSON\.stringify\(\{ messages: history, includeWorkspaceContext: isMaxPro \}\)/);
 });
+
+
+test('MAX sends the active workspace selection with Pro workspace context requests', () => {
+  assert.match(source, /workspaceId: localStorage\.getItem\('key_workspace_id'\)/);
+});
