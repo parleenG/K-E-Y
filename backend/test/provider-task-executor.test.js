@@ -113,6 +113,35 @@ test('provider executor marks dependency excerpts as partial when the context bu
   assert.ok(result.context.estimatedTokens<=result.context.budgetTokens);
 });
 
+test('provider executor uses project memory and extracts a compact downstream handoff',async()=>{
+  let request;
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async(_url,options)=>{
+      request=JSON.parse(options.body);
+      return new Response(JSON.stringify({
+        choices:[{message:{content:'The authentication change is complete.\n<KEY_HANDOFF>Rotate refresh tokens and retain session revocation evidence.</KEY_HANDOFF>'}}],
+        usage:{prompt_tokens:33,completion_tokens:14}
+      }),{status:200,headers:{'content-type':'application/json'}});
+    }
+  });
+  const result=await execute({
+    userId:'user-1',workspaceId:'workspace-1',
+    task:{...task,projectMemoryResults:[{
+      task_key:'project_memory_123',title:'JWT authentication decision',
+      output:'Refresh token rotation is required for JWT authentication.',
+      source_type:'manual_project_decision',authority:'user_curated',
+      verification_status:'user_curated',source_run_id:null,source_task_id:null
+    }]}
+  });
+  assert.match(request.messages[1].content,/Refresh token rotation is required/);
+  assert.match(request.messages[1].content,/"authority":"user_curated"/);
+  assert.match(request.messages[0].content,/append one <KEY_HANDOFF>/);
+  assert.equal(result.text,'The authentication change is complete.');
+  assert.equal(result.handoff,'Rotate refresh tokens and retain session revocation evidence.');
+  assert.equal(result.inputTokens,33);
+});
+
 test('provider executor applies selected specialist instructions as secondary system guidance',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
