@@ -85,3 +85,14 @@ test('uncertain build-version saves reconcile against authoritative server histo
     'The save response was interrupted'
   ]) assert.ok(app.includes(fragment), 'missing save reconciliation behavior: ' + fragment);
 });
+
+test('late My Builds mutations cannot overwrite a newly selected workspace', () => {
+  assert.ok(app.includes('const workspaceIdRef = useRef(workspaceId);'));
+  assert.ok(app.includes('workspaceIdRef.current = workspaceId;'));
+  for (const anchor of [
+    'const saved = await readProviderApiResponse(response);\\n            if (workspaceIdRef.current !== workspaceId) return;\\n            setBuilds',
+    'const saved = await readProviderApiResponse(response);\\n            if (workspaceIdRef.current !== workspaceId) return;\\n            const published',
+    '} catch (buildSaveError) {\\n          if (workspaceIdRef.current !== workspaceId) return;',
+    '}).then(readProviderApiResponse);\\n              if (workspaceIdRef.current !== workspaceId) return;\\n              const versions'
+  ]) assert.ok(app.includes(anchor), 'missing workspace mutation fence: ' + anchor);
+});
