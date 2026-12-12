@@ -4,7 +4,7 @@
 GRANT SELECT ON TABLE public.workspace_memberships, public.runs, public.run_tasks TO key_worker;
 
 REVOKE SELECT, UPDATE ON TABLE public.max_monitoring_jobs FROM key_worker;
-GRANT SELECT (id,user_id,workspace_id,enabled,interval_seconds,next_run_at,lease_until,lease_token,created_at)
+GRANT SELECT (id,user_id,workspace_id,enabled,interval_seconds,next_run_at,lease_until,lease_token,attempt_count,created_at)
   ON TABLE public.max_monitoring_jobs TO key_worker;
 GRANT UPDATE (enabled,next_run_at,lease_until,leased_by,lease_token,attempt_count,last_scanned_at,last_findings,last_error_code,updated_at)
   ON TABLE public.max_monitoring_jobs TO key_worker;
