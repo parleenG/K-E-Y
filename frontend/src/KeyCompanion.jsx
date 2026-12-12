@@ -465,7 +465,7 @@ export default function KeyCompanion() {
       void startTokenReport(period);
       return;
     }
-    const navigationIntent = /^(open|show|go to|take me to|find|where is|navigate to)\\b/.test(lower) || /\\b(connect providers|show agents|open settings)\\b/.test(lower);
+    const navigationIntent = /^(open|show|go to|take me to|find|where is|navigate to)\b/.test(lower) || /\b(connect providers|show agents|open settings)\b/.test(lower);
     if (navigationIntent) {
       const guided = findAndGuide(query);
       if (guided) {
