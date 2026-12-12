@@ -76,7 +76,10 @@ export function createMaxChatRouter({
       if (requestedWorkspaceId && !workspace) {
         throw apiError(403, 'WORKSPACE_ACCESS_DENIED', 'The selected workspace is not available to this account.');
       }
-      if (workspace?.id) {
+      if (!workspace?.id) {
+        throw apiError(409, 'WORKSPACE_REQUIRED', 'An active workspace is required for workspace-aware MAX conversations.');
+      }
+      if (workspace.id) {
         const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspace.id, async (db) => {
           const result = await db.query(
             'SELECT snapshot,last_indexed_at FROM public.max_workspace_indexes WHERE workspace_id=$1 AND indexed_by=$2',
