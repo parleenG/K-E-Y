@@ -28,3 +28,11 @@ Before activation, select the managed provider/model, configure platform-owned s
 ## Data boundary
 
 The current chat endpoint sends only the recent MAX conversation messages. It does not attach workspace snapshots, task instructions, provider credentials, chat history from K.E.Y. sessions, generated source or usage ledger rows. Workspace analysis remains a separate evidence-based workflow.
+
+## Workspace-aware MAX Pro conversations
+
+When the authenticated MAX Pro client requests workspace context, the chat API loads the current user's first active workspace metadata index inside a workspace-scoped database transaction. The server does not accept a workspace ID or context payload from the browser. Subscription entitlement is checked server-side before reading the index.
+
+The inference request may include a compact allowlisted summary of project names, agent roles/status/model IDs, recent run/task metadata, build status/version and provider connection status. Chat-session rows, event contents, prompts, task instructions, provider credentials, usage-ledger rows and generated source are not included. Context is bounded to a small recent sample and carries the index timestamp and 500-record coverage caveat. If no index exists, MAX is explicitly told that workspace-specific claims cannot be made and the API reports `not-indexed`.
+
+MAX Free conversations remain independent of workspace index data. MAX Pro workspace context is read-only and never triggers indexing, retries, builds or other mutations.
