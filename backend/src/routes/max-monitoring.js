@@ -25,16 +25,24 @@ export function createMaxMonitoringRouter({
     if (!hasMaxProAccess(subscription)) throw apiError(403, 'MAX_PRO_REQUIRED', 'Automatic workspace monitoring is available with MAX Pro.');
   }
   function serialize(row) {
+    const hasReport = !!row?.last_findings_hash;
+    const acknowledged = hasReport && row.acknowledged_report_hash === row.last_findings_hash;
     return row ? {
       enabled: row.enabled,
       intervalSeconds: row.interval_seconds,
       lastScannedAt: row.last_scanned_at,
       nextRunAt: row.next_run_at,
       lastErrorCode: row.last_error_code,
-      report: row.last_findings
+      report: row.last_findings,
+      notificationsEnabled: row.notifications_enabled !== false,
+      reportAcknowledged: acknowledged,
+      acknowledgedAt: acknowledged ? row.acknowledged_at : null,
+      hasUnacknowledgedReport: hasReport && !acknowledged && row.notifications_enabled !== false
     } : {
       enabled: false, intervalSeconds: 21600, lastScannedAt: null,
-      nextRunAt: null, lastErrorCode: null, report: null
+      nextRunAt: null, lastErrorCode: null, report: null,
+      notificationsEnabled: true, reportAcknowledged: false,
+      acknowledgedAt: null, hasUnacknowledgedReport: false
     };
   }
 
@@ -45,7 +53,7 @@ export function createMaxMonitoringRouter({
     await requireMaxPro(req.auth.userId);
     const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
       const result = await db.query(
-        'SELECT enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings FROM public.max_monitoring_jobs WHERE workspace_id=$1 AND user_id=$2 LIMIT 1',
+        'SELECT enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings,notifications_enabled,last_findings_hash,acknowledged_report_hash,acknowledged_at FROM public.max_monitoring_jobs WHERE workspace_id=$1 AND user_id=$2 LIMIT 1',
         [workspaceId, req.auth.userId]
       );
       return result.rows[0] || null;
@@ -69,9 +77,52 @@ export function createMaxMonitoringRouter({
            enabled=EXCLUDED.enabled,
            next_run_at=CASE WHEN EXCLUDED.enabled THEN now() ELSE max_monitoring_jobs.next_run_at END,
            lease_until=NULL,leased_by=NULL,lease_token=NULL,last_error_code=NULL,updated_at=now()
-         RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings`,
+         RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings,notifications_enabled,last_findings_hash,acknowledged_report_hash,acknowledged_at`,
         [randomUUID(), workspaceId, req.auth.userId, enabled]
       );
+      return result.rows[0];
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ monitoring: serialize(row) });
+  }));
+
+  router.put('/preferences', authenticate, asyncRoute(async (req, res) => {
+    if (!req.auth) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
+    checkOrigin(req);
+    const { workspaceId, notificationsEnabled } = req.body || {};
+    validateWorkspace(workspaceId);
+    if (typeof notificationsEnabled !== 'boolean') throw apiError(400, 'INVALID_NOTIFICATION_PREFERENCE', 'notificationsEnabled must be a boolean.');
+    await requireMaxPro(req.auth.userId);
+    const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
+      const result = await db.query(
+        `INSERT INTO public.max_monitoring_jobs(id,workspace_id,user_id,enabled,next_run_at,notifications_enabled)
+         VALUES($1,$2,$3,false,now()+interval '1 day',$4)
+         ON CONFLICT(workspace_id,user_id) DO UPDATE SET
+           notifications_enabled=EXCLUDED.notifications_enabled,updated_at=now()
+         RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings,notifications_enabled,last_findings_hash,acknowledged_report_hash,acknowledged_at`,
+        [randomUUID(), workspaceId, req.auth.userId, notificationsEnabled]
+      );
+      return result.rows[0];
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ monitoring: serialize(row) });
+  }));
+
+  router.post('/acknowledge', authenticate, asyncRoute(async (req, res) => {
+    if (!req.auth) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
+    checkOrigin(req);
+    const { workspaceId } = req.body || {};
+    validateWorkspace(workspaceId);
+    await requireMaxPro(req.auth.userId);
+    const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
+      const result = await db.query(
+        `UPDATE public.max_monitoring_jobs
+         SET acknowledged_report_hash=last_findings_hash,acknowledged_at=now(),updated_at=now()
+         WHERE workspace_id=$1 AND user_id=$2 AND last_findings_hash IS NOT NULL
+         RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings,notifications_enabled,last_findings_hash,acknowledged_report_hash,acknowledged_at`,
+        [workspaceId, req.auth.userId]
+      );
+      if (!result.rowCount) throw apiError(409, 'NO_REPORT_TO_ACKNOWLEDGE', 'There is no completed monitoring report to acknowledge yet.');
       return result.rows[0];
     });
     res.setHeader('Cache-Control', 'no-store');
