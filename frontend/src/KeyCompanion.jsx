@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
+import { getOfflineMaxReply } from './key-companion-fallback.js';
 import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex, runWatchtowerReview, runWorkspaceAnalysis, workspaceAnalysisToCsv } from './key-companion-intelligence.js';
 import './key-companion.css';
 
@@ -428,9 +429,10 @@ export default function KeyCompanion() {
       setMessages((items) => [...items, { role: 'assistant', text: reply }]);
       speak(reply);
     } catch (error) {
-      const message = error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
-        ? 'My independent reasoning service is not connected yet. I can still guide you around K.E.Y. and run the available workspace tools.'
-        : error.message || 'I could not complete that response. Please try again.';
+      const offlineReply = error.code === 'MAX_INFERENCE_NOT_CONFIGURED' ? getOfflineMaxReply(query) : null;
+      const message = offlineReply || (error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
+        ? 'My independent reasoning service is not connected yet. I can still guide you around K.E.Y. and run the available workspace reports.'
+        : error.message || 'I could not complete that response. Please try again.');
       setMessages((items) => [...items, { role: 'assistant', text: message }]);
       showBubble(message);
     } finally {
