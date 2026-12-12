@@ -100,6 +100,11 @@ test('MAX Pro can independently control in-app alert visibility and acknowledge 
     assert.equal(refreshedBody.reportAcknowledged, false, 'a new report hash must require a fresh acknowledgement');
     assert.equal(refreshedBody.hasUnacknowledgedReport, true, 'review state is independent of notification preference');
     assert.equal(refreshedBody.showInAppAlert, false, 'muting notifications hides the alert indicator only');
+    const unmuted = await fetch(base + '/preferences', { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, notificationsEnabled: true }) });
+    assert.equal(unmuted.status, 200);
+    const unmutedBody = (await unmuted.json()).monitoring;
+    assert.equal(unmutedBody.hasUnacknowledgedReport, true);
+    assert.equal(unmutedBody.showInAppAlert, true, 'unmuting restores the in-app alert for the same unreviewed report');
   });
 });
 
