@@ -62,7 +62,7 @@ export function createMaxChatRouter({
     const origin = req.get('origin');
     if ((production && !origin) || (origin && origin !== webOrigin)) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ configured: inferenceAdapter?.configured === true });
+    return res.json({ configured: inferenceAdapter?.configured === true && typeof inferenceAdapter?.generate === 'function' });
   }));
 
   router.post('/', authenticate, limiter, asyncRoute(async (req, res) => {
