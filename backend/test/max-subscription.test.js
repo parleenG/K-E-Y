@@ -38,7 +38,7 @@ async function withServer(fx, callback) {
 }
 
 test('MAX Free is independent from the K.E.Y. workspace plan and has no Pro access', () => {
-  const payload = maxSubscriptionPayload(null, { priceMinor: null, currency: 'USD' });
+  const payload = maxSubscriptionPayload(null, { priceMinor: null, currency: null });
   assert.equal(payload.subscription.planCode, 'free');
   assert.equal(payload.subscription.hasProAccess, false);
   assert.equal(payload.product.priceMinor, null);
