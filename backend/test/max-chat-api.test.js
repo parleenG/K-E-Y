@@ -181,7 +181,7 @@ test('MAX managed inference status is authenticated and never exposes configurat
     const fx = fixture(adapter, { production: true });
     await withServer(fx, async (base) => {
       const response = await fetch(base + '/status', {
-        headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret }
+        headers: { cookie: '__Host-key_session=' + fx.userId + '.' + fx.secret }
       });
       assert.equal(response.status, 200);
       const body = await response.json();
