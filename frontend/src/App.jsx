@@ -2328,7 +2328,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
               <label className="space-y-1 text-[10px] font-medium text-slate-600">Candidate run
                 <select value={candidateRunId} onChange={(event) => setCandidateRunId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                   <option value="">Select candidate run</option>
-                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.providerTaskCount} provider tasks</option>)}
+                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.taskCount} tasks</option>)}
                 </select>
               </label>
             </div>
@@ -5447,6 +5447,7 @@ function KEYOSApp() {
     const loadBuilds = async () => {
       try {
         const list = await fetch(`/api/v1/builds?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+        if (cancelled) return;
         const hydrated = await Promise.all((list.builds || []).map(async (build) => {
           const detail = await fetch(`/api/v1/builds/${encodeURIComponent(build.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
           const versions = detail.versions || [];
@@ -5466,9 +5467,11 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
+        if (cancelled) return;
         const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
         const migratedLegacyIds = new Set();
         for (const legacy of legacyBuilds) {
+          if (cancelled) break;
           if (!legacy.id || migratingBuildIdsRef.current.has(legacy.id)) continue;
           if (typeof legacy.htmlDoc !== 'string' || !legacy.htmlDoc.trim()) continue;
           migratingBuildIdsRef.current.add(legacy.id);
@@ -5499,6 +5502,7 @@ function KEYOSApp() {
             migratingBuildIdsRef.current.delete(legacy.id);
           }
         }
+        if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,

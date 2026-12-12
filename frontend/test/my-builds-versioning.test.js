@@ -30,3 +30,18 @@ test('build history can be restored without overwriting its version history', ()
     'currentVersion: restored.build.currentVersion'
   ]) assert.ok(app.includes(fragment), 'missing restore behavior: ' + fragment);
 });
+
+
+test('workspace build hydration stops after its effect is cancelled', () => {
+  const listFetch = app.indexOf("const list = await fetch(`/api/v1/builds?workspaceId=");
+  const listGuard = app.indexOf('if (cancelled) return;', listFetch);
+  const detailHydration = app.indexOf('const hydrated = await Promise.all', listFetch);
+  const migrationLoop = app.indexOf('for (const legacy of legacyBuilds)', detailHydration);
+  const migrationGuard = app.indexOf('if (cancelled) break;', migrationLoop);
+  const stateGuard = app.indexOf('if (cancelled) return;', migrationLoop + 1);
+  const stateUpdate = app.indexOf('setBuilds((previous) => [', stateGuard);
+
+  assert.ok(listFetch >= 0 && listGuard > listFetch && listGuard < detailHydration);
+  assert.ok(migrationLoop > detailHydration && migrationGuard > migrationLoop);
+  assert.ok(stateGuard > migrationLoop && stateGuard < stateUpdate);
+});
