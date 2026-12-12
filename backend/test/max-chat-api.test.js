@@ -4,23 +4,24 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { createMaxChatRouter } from '../src/routes/max-chat.js';
 
-function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = null } = {}) {
+function fixture(inferenceAdapter = null, { maxSubscription = null, indexRow = null, indexRows = null, workspaces = null } = {}) {
   const userId = randomUUID(), workspaceId = randomUUID(), secret = 'A'.repeat(64);
+  const memberWorkspaces = workspaces || [{ id: workspaceId, name: 'Workspace', role: 'owner' }];
   const db = {
     async query(sql) {
       if (sql.includes('SELECT u.id,u.email,u.display_name')) return { rowCount: 1, rows: [{ id: userId, email: 'max-chat@key.test', display_name: 'MAX User', email_verified_at: null, age_attested_at: new Date(), created_at: new Date() }] };
       if (sql.startsWith('UPDATE sessions')) return { rowCount: 1, rows: [] };
-      if (sql.includes('SELECT w.id,w.name,m.role')) return { rowCount: 1, rows: [{ id: workspaceId, name: 'Workspace', role: 'owner' }] };
+      if (sql.includes('SELECT w.id,w.name,m.role')) return { rowCount: memberWorkspaces.length, rows: memberWorkspaces };
       if (sql.includes('FROM public.max_subscriptions')) return { rowCount: maxSubscription ? 1 : 0, rows: maxSubscription ? [maxSubscription] : [] };
       throw new Error('Unexpected SQL in MAX chat test: ' + sql);
     }
   };
-  const databaseContext = { async withUserTransaction(id, operation) { assert.equal(id, userId); return operation(db); }, async withWorkspaceTransaction(id, wid, operation) { assert.equal(id, userId); assert.equal(wid, workspaceId); return operation({ async query(sql) { assert.ok(sql.includes('max_workspace_indexes')); return { rowCount: indexRow ? 1 : 0, rows: indexRow ? [indexRow] : [] }; } }); } };
+  const databaseContext = { async withUserTransaction(id, operation) { assert.equal(id, userId); return operation(db); }, async withWorkspaceTransaction(id, wid, operation) { assert.equal(id, userId); assert.ok(memberWorkspaces.some((item) => item.id === wid)); const selectedIndex = indexRows?.[wid] ?? indexRow; return operation({ async query(sql) { assert.ok(sql.includes('max_workspace_indexes')); return { rowCount: selectedIndex ? 1 : 0, rows: selectedIndex ? [selectedIndex] : [] }; } }); } };
   const app = express();
   app.use(express.json());
   app.use('/api/v1/max/chat', createMaxChatRouter({ databaseContext, inferenceAdapter }));
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: { code: error.code || 'INTERNAL_ERROR', message: error.message } }));
-  return { app, userId, workspaceId, secret };
+  return { app, userId, workspaceId, secret, memberWorkspaces };
 }
 
 async function withServer(fx, callback) {
@@ -93,5 +94,45 @@ test('MAX Free cannot request Pro workspace context', async () => {
     });
     assert.equal(response.status, 403);
     assert.equal((await response.json()).error.code, 'MAX_PRO_REQUIRED');
+  });
+});
+
+
+test('MAX Pro workspace context follows the selected member workspace, not the first workspace', async () => {
+  let received;
+  const firstId = randomUUID(), selectedId = randomUUID();
+  const fx = fixture({ configured: true, async generate(input) { received = input; return { text: 'Selected workspace loaded.' }; } }, {
+    maxSubscription: { plan_code: 'pro', subscription_status: 'active', current_period_end: new Date(Date.now() + 86400000).toISOString() },
+    workspaces: [{ id: firstId, name: 'First workspace', role: 'owner' }, { id: selectedId, name: 'Selected workspace', role: 'member' }],
+    indexRows: {
+      [selectedId]: { snapshot: { projects: [{ id: 'p2', name: 'Selected project' }] }, last_indexed_at: '2026-01-03T00:00:00Z' }
+    }
+  });
+  await withServer(fx, async (base) => {
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Summarize this workspace' }], includeWorkspaceContext: true, workspaceId: selectedId })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(received.workspaceContext.workspace.name, 'Selected workspace');
+    assert.equal(received.workspaceContext.projects[0].name, 'Selected project');
+  });
+});
+
+test('MAX rejects a workspace ID that is not in the authenticated membership list', async () => {
+  let inferenceCalled = false;
+  const fx = fixture({ configured: true, async generate() { inferenceCalled = true; return { text: 'Should not run.' }; }, }, {
+    maxSubscription: { plan_code: 'pro', subscription_status: 'active', current_period_end: new Date(Date.now() + 86400000).toISOString() }
+  });
+  await withServer(fx, async (base) => {
+    const response = await fetch(base, {
+      method: 'POST',
+      headers: { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Read another workspace' }], includeWorkspaceContext: true, workspaceId: randomUUID() })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error.code, 'WORKSPACE_ACCESS_DENIED');
+    assert.equal(inferenceCalled, false);
   });
 });
