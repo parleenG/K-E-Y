@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
-import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv } from './key-companion-intelligence.js';
+import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex } from './key-companion-intelligence.js';
 import './key-companion.css';
 
 const PROFILE_KEY = 'key_companion_profile_v1';
@@ -58,6 +58,8 @@ export default function KeyCompanion() {
   const [listening, setListening] = useState(false);
   const [scanState, setScanState] = useState({ status: 'idle', stage: '', report: null, error: '' });
   const [usageReportState, setUsageReportState] = useState({ status: 'idle', period: 'week', stage: '', report: null, error: '' });
+  const [indexState, setIndexState] = useState({ status: 'idle', stage: '', report: null, error: '' });
+  const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
   const bubbleTimer = useRef(null);
@@ -200,6 +202,30 @@ export default function KeyCompanion() {
       setExpression('caution');
     }
   }, [scanState.status, showBubble, setExpression]);
+
+  const startWorkspaceIndex = useCallback(async () => {
+    if (indexState.status === 'scanning') return;
+    setIndexState({ status: 'scanning', stage: 'Starting', report: null, error: '' });
+    const opening = 'I will securely index workspace metadata, compare it with the previous snapshot, and show what changed.';
+    showBubble(opening);
+    speak(opening);
+    try {
+      const report = await runWorkspaceIndexScan({
+        onStage: (stage) => setIndexState((current) => ({ ...current, stage }))
+      });
+      setIndexState({ status: 'complete', stage: 'Complete', report, error: '' });
+      const changes = report.changeTotals;
+      const summary = 'Workspace index updated. ' + report.indexedItems.toLocaleString() + ' metadata records indexed. ' +
+        changes.added + ' added, ' + changes.updated + ' updated and ' + changes.removed + ' removed since the previous scan.';
+      setMessages((items) => [...items, { role: 'assistant', text: summary }]);
+      showBubble('Your workspace index is ready. I found ' + changes.added + ' new, ' + changes.updated + ' updated and ' + changes.removed + ' removed records.');
+      setExpression('celebrate');
+    } catch (error) {
+      setIndexState({ status: 'error', stage: '', report: null, error: error.message || 'Workspace indexing could not be completed.' });
+      showBubble(error.message || 'I could not update the workspace index. Please try again.');
+      setExpression('caution');
+    }
+  }, [indexState.status, showBubble, speak, setExpression]);
 
   const startTokenReport = useCallback(async (period = 'week') => {
     if (usageReportState.status === 'running') return;
@@ -529,9 +555,54 @@ export default function KeyCompanion() {
               <small className="key-companion-preview-note">Early preview: MAX Pro billing and subscription checks are not active. No charge is made.</small>
             </div>
           )}
+          {indexState.status === 'scanning' && (
+            <div className="key-companion-intelligence">
+              <strong>MAX workspace index · read only</strong>
+              <p>{indexState.stage || 'Reviewing workspace metadata'}…</p>
+              <div className="key-companion-scan-track"><i /></div>
+            </div>
+          )}
+          {indexState.status === 'error' && (
+            <div className="key-companion-intelligence key-companion-intelligence-error">
+              <strong>Workspace index could not finish</strong><p>{indexState.error}</p>
+              <button type="button" onClick={startWorkspaceIndex}>Try again</button>
+            </div>
+          )}
+          {indexState.status === 'complete' && indexState.report && (
+            <div className="key-companion-intelligence">
+              <div className="key-companion-intelligence-heading"><strong>Workspace index</strong><span>{indexState.report.completeWithinWindow ? 'Current snapshot' : 'Recent 500 per source'}</span></div>
+              <p>Last indexed {new Date(indexState.report.lastIndexedAt).toLocaleString()} · {indexState.report.indexedItems.toLocaleString()} metadata records · SHA-256 verified snapshot</p>
+              <div className="key-companion-intelligence-grid">
+                <div><strong>{indexState.report.counts.projects}</strong><small>Projects</small></div>
+                <div><strong>{indexState.report.counts.agents}</strong><small>Agents</small></div>
+                <div><strong>{indexState.report.counts.runs}</strong><small>Workflows</small></div>
+                <div><strong>{indexState.report.counts.tasks}</strong><small>Tasks</small></div>
+              </div>
+              <div className="key-companion-intelligence-usage">
+                <span>Changes since previous scan</span>
+                <strong>+{indexState.report.changeTotals.added} · {indexState.report.changeTotals.updated} updated · {indexState.report.changeTotals.removed} removed</strong>
+                <small>{indexState.report.counts.builds} builds · {indexState.report.counts.chatSessions} chat references · {indexState.report.counts.events} activity events · {indexState.report.counts.providers} provider connections</small>
+              </div>
+              <input value={indexQuery} onChange={(event) => setIndexQuery(event.target.value)} placeholder="Search indexed metadata…" aria-label="Search workspace index" />
+              {indexQuery.trim() && (
+                <div className="key-companion-index-results">
+                  {searchWorkspaceIndex(indexState.report, indexQuery).slice(0, 8).map((item) => (
+                    <div className="key-companion-intelligence-usage" key={item.type + item.id}>
+                      <span>{item.type} · {item.label}</span><small>{item.status || item.id}</small>
+                    </div>
+                  ))}
+                  {searchWorkspaceIndex(indexState.report, indexQuery).length === 0 && <small>No indexed metadata matched that search.</small>}
+                </div>
+              )}
+              <div className="key-companion-intelligence-actions">
+                <button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>Refresh index</button>
+              </div>
+              <small className="key-companion-preview-note">Metadata only: no prompts, task instructions, chat titles or contents, credentials, or generated source files are indexed.</small>
+            </div>
+          )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
           <div className="key-companion-shortcuts">
-            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
+            <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : 'Index workspace'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>Token report</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
           <form className="key-companion-compose" onSubmit={(event) => { event.preventDefault(); sendMessage(draft); }}>
             <button type="button" onClick={startListening} aria-label="Use voice input" disabled={listening}>{listening ? '●' : '🎙️'}</button>
