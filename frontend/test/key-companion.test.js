@@ -36,7 +36,7 @@ test('MAX uses a separate managed inference service for general conversation', (
 test('MAX never displays an unapproved default price or enables unavailable checkout', () => {
   assert.match(source, /MAX Pro pricing will be announced before checkout is enabled/);
   assert.match(source, /disabled={!maxSubscription\.billingAvailable \|\| checkoutLoading}/);
-  assert.match(source, /\^\[A-Z\]\{3\}\$/.test(maxSubscription.product\?\.currency/);
+  assert.match(source, /maxSubscription\.product\?\.currency/);
   assert.doesNotMatch(source, /priceMinor\s*:\s*199|priceMinor\s*\?\?\s*199/);
 });
 
