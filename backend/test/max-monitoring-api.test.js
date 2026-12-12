@@ -132,3 +132,26 @@ test('MAX cannot acknowledge a report that changed after it was displayed', asyn
     assert.equal(fx.getSaved().acknowledged_report_hash, null);
   });
 });
+
+
+test('MAX Free cannot change Pro-only alert preferences or acknowledge monitoring reports', async () => {
+  const fx = fixture({ plan_code: 'free', subscription_status: 'inactive' });
+  await withServer(fx, async (base) => {
+    const headers = { cookie: 'key_session=' + fx.userId + '.' + fx.secret, origin: 'http://localhost:5173', 'content-type': 'application/json' };
+    const preference = await fetch(base + '/preferences', {
+      method: 'PUT', headers,
+      body: JSON.stringify({ workspaceId: fx.workspaceId, notificationsEnabled: false })
+    });
+    assert.equal(preference.status, 403);
+    assert.equal((await preference.json()).error.code, 'MAX_PRO_REQUIRED');
+    assert.equal(fx.getSaved(), null);
+
+    const acknowledgement = await fetch(base + '/acknowledge', {
+      method: 'POST', headers,
+      body: JSON.stringify({ workspaceId: fx.workspaceId, reportHash: 'a'.repeat(64) })
+    });
+    assert.equal(acknowledgement.status, 403);
+    assert.equal((await acknowledgement.json()).error.code, 'MAX_PRO_REQUIRED');
+    assert.equal(fx.getSaved(), null);
+  });
+});
