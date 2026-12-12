@@ -23,11 +23,11 @@ function excerpt(value,maxChars) {
 }
 function relevanceScore(result,queryWords) {
   const titleWords=new Set(words(result.title+' '+result.task_key));
-  const outputWords=words(result.output);
+  const outputWords=new Set(words(result.output));
   let score=0;
   for(const word of queryWords) {
     if(titleWords.has(word)) score+=4;
-    if(outputWords.includes(word)) score+=1;
+    if(outputWords.has(word)) score+=1;
   }
   return score;
 }
