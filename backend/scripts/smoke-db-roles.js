@@ -92,7 +92,14 @@ if (!appUrl || !workerUrl) {
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'SELECT') AS can_read_job_report,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'notifications_enabled', 'SELECT') AS can_read_alert_preferences,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'UPDATE') AS can_write_job_report,
-          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'UPDATE') AS can_write_job_report_hash
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings_hash', 'UPDATE') AS can_write_job_report_hash,
+          has_table_privilege(current_user, 'public.max_subscriptions', 'SELECT') AS can_read_max_subscription,
+          has_table_privilege(current_user, 'public.provider_usage_events', 'SELECT') AS can_read_usage_events,
+          has_table_privilege(current_user, 'public.max_workspace_indexes', 'SELECT') AS can_read_workspace_index,
+          has_table_privilege(current_user, 'public.max_workspace_indexes', 'INSERT') AS can_write_workspace_index,
+          has_table_privilege(current_user, 'public.max_workspace_indexes', 'UPDATE') AS can_update_workspace_index,
+          has_table_privilege(current_user, 'public.provider_usage_events', 'INSERT') AS can_write_usage_events,
+          has_table_privilege(current_user, 'public.provider_usage_events', 'UPDATE') AS can_update_usage_events,
           has_table_privilege(current_user, 'public.workspace_memberships', 'SELECT') AS can_read_membership,
           has_table_privilege(current_user, 'public.projects', 'SELECT') AS can_read_projects,
           has_table_privilege(current_user, 'public.agents', 'SELECT') AS can_read_agents,
@@ -116,6 +123,13 @@ if (!appUrl || !workerUrl) {
       assert.equal(permissions.can_read_alert_preferences, false, 'Worker must not read member alert preferences');
       assert.equal(permissions.can_write_job_report, true, 'Worker must update the report payload');
       assert.equal(permissions.can_write_job_report_hash, true, 'Worker must update the report fingerprint');
+      assert.equal(permissions.can_read_max_subscription, true, 'Worker must verify MAX Pro entitlement');
+      assert.equal(permissions.can_read_usage_events, true, 'Worker must read workspace-scoped provider usage signals');
+      assert.equal(permissions.can_read_workspace_index, true, 'Worker must read the member-scoped index row');
+      assert.equal(permissions.can_write_workspace_index && permissions.can_update_workspace_index, true, 'Worker must persist the member-scoped index');
+      assert.equal(permissions.can_write_usage_events && permissions.can_update_usage_events, true, 'Worker usage ledger grants must remain available');
+      const queueProjection = await workerClient.query('SELECT id,user_id,workspace_id,interval_seconds FROM public.max_monitoring_jobs WHERE false FOR UPDATE');
+      assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
       for (const key of ['can_read_membership','can_read_projects','can_read_agents','can_read_runs','can_read_tasks','can_read_builds','can_read_chat_references','can_read_events']) {
         assert.equal(permissions[key], true, 'Worker must have SELECT on metadata source ' + key);
       }
@@ -128,8 +142,8 @@ if (!appUrl || !workerUrl) {
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='public'
           AND c.relname = ANY($1::text[])
-      `, [['workspace_memberships','projects','agents','runs','run_tasks','build_artifacts','chat_sessions','run_events','provider_connections']]);
-      assert.equal(rls.rowCount, 9, 'All indexed metadata tables must exist');
+      `, [['workspace_memberships','projects','agents','runs','run_tasks','build_artifacts','chat_sessions','run_events','provider_connections','provider_usage_events','max_subscriptions','max_workspace_indexes','max_monitoring_jobs']]);
+      assert.equal(rls.rowCount, 13, 'All MAX worker data and queue tables must exist');
       for (const table of rls.rows) {
         assert.equal(table.relrowsecurity, true, table.relname + ' must have RLS enabled');
         assert.equal(table.relforcerowsecurity, true, table.relname + ' must force RLS');
@@ -148,6 +162,10 @@ if (!appUrl || !workerUrl) {
       assert.match(membershipPolicy.rows[0].qual, /active/);
       const visibleWithoutContext = await workerClient.query('SELECT count(*)::int AS count FROM public.workspace_memberships');
       assert.equal(visibleWithoutContext.rows[0].count, 0, 'Worker must see no membership rows without scoped transaction context');
+      for (const table of ['max_subscriptions','max_workspace_indexes','provider_usage_events']) {
+        const result = await workerClient.query('SELECT count(*)::int AS count FROM public.' + table);
+        assert.equal(result.rows[0].count, 0, 'Worker must see no ' + table + ' rows without scoped transaction context');
+      }
       process.stdout.write('PASS: Worker login assumes key_worker and has only its expected execution access.\n');
     } finally {
       workerClient.release();
