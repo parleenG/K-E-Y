@@ -17,6 +17,8 @@ export function createMaxMonitoringWorker({
   databaseContext,
   workerId = randomUUID(),
   pollIntervalMs = 30000,
+  indexWorkspace = indexWorkspaceMetadata,
+  buildFindings = buildMaxMonitoringFindings,
   leaseSeconds = 1800,
   logger = { error() {} },
   now = () => new Date()
@@ -86,7 +88,7 @@ export function createMaxMonitoringWorker({
     }
 
     const result = await databaseContext.withWorkspaceTransaction(job.user_id, job.workspace_id, async (db) => {
-      const index = await indexWorkspaceMetadata(db, { workspaceId: job.workspace_id, userId: job.user_id });
+      const index = await indexWorkspace(db, { workspaceId: job.workspace_id, userId: job.user_id });
       const usage = await db.query(
         `SELECT id,provider,model_id,outcome,http_status,error_code,started_at
          FROM public.provider_usage_events
@@ -96,7 +98,7 @@ export function createMaxMonitoringWorker({
       );
       return { index, usage: usage.rows };
     });
-    const report = buildMaxMonitoringFindings({
+    const report = buildFindings({
       snapshot: { ...result.index.snapshot, indexedItems: result.index.indexedItems },
       providerUsage: result.usage,
       indexMetadata: {
