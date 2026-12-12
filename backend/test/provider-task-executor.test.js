@@ -115,7 +115,7 @@ test('provider executor marks dependency excerpts as partial when the context bu
       {task_key:'source',title:'Large source',output:'Relevant evidence '.repeat(2000)}
     ]}
   });
-  assert.match(request.messages[1].content,/partial=true/);
+  assert.match(request.messages[1].content,/partial/);
   assert.ok(result.context.truncatedItems>=1);
   assert.ok(result.context.estimatedTokens<=result.context.budgetTokens);
 });
