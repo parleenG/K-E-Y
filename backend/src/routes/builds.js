@@ -141,7 +141,11 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
           savedVersion&&savedVersion.source_run_id===sourceRunId&&savedVersion.language===artifact.language&&
           savedVersion.html_doc===artifact.htmlDoc&&sameSourceFiles(savedVersion.source_files||[],artifact.sourceFiles);
         if(!sameArtifact) throw apiError(409,'BUILD_IDEMPOTENCY_CONFLICT','This client build ID was already used for different build content.');
-        return {build:existingBuild,version:savedVersion,sourceRunResult:savedVersion.source_run_result,reused:true};
+        const latestVersion=existingBuild.current_version===1?savedVersion:(await db.query(
+          'SELECT v.*,r.result AS source_run_result FROM build_artifact_versions v LEFT JOIN runs r ON r.workspace_id=v.workspace_id AND r.id=v.source_run_id WHERE v.workspace_id=$1 AND v.build_id=$2 AND v.version=$3',
+          [workspaceId,id,existingBuild.current_version]
+        )).rows[0];
+        return {build:existingBuild,version:latestVersion,sourceRunResult:latestVersion?.source_run_result,reused:true};
       }
       const version=await db.query(
         'INSERT INTO build_artifact_versions (id,workspace_id,build_id,version,source_run_id,created_by,change_request,change_summary,language,html_doc,source_files) VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING *',
