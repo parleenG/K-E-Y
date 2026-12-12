@@ -6,23 +6,25 @@ const migration = await readFile(new URL('../src/db/migrations/026_max_monitorin
 const membershipBase = await readFile(new URL('../src/db/migrations/003_membership_policy_hardening.sql', import.meta.url), 'utf8');
 
 test('MAX monitoring worker receives only read grants for indexed run metadata', () => {
-  assert.match(migration, /GRANT SELECT ON TABLE public\\.workspace_memberships, public\\.runs, public\\.run_tasks TO key_worker;/);
+  assert.ok(migration.includes('GRANT SELECT ON TABLE public.workspace_memberships, public.runs, public.run_tasks TO key_worker;'));
   assert.doesNotMatch(migration, /GRANT (?:INSERT|UPDATE|DELETE|ALL)/i);
 });
 
 test('worker membership lookup is restricted to its own active workspace membership', () => {
-  assert.match(migration, /DROP POLICY IF EXISTS memberships_select_scoped/);
-  assert.match(migration, /CREATE POLICY memberships_select_app_runtime[\\s\\S]*?TO key_app_runtime/);
-  assert.match(migration, /CREATE POLICY memberships_select_worker_self[\\s\\S]*?TO key_worker/);
+  assert.ok(migration.includes('DROP POLICY IF EXISTS memberships_select_scoped'));
+  assert.ok(migration.includes('CREATE POLICY memberships_select_app_runtime'));
+  assert.ok(migration.includes('FOR SELECT TO key_app_runtime'));
+  assert.ok(migration.includes('CREATE POLICY memberships_select_worker_self'));
+  assert.ok(migration.includes('FOR SELECT TO key_worker'));
   const workerPolicy = migration.split('CREATE POLICY memberships_select_worker_self')[1] || '';
-  assert.match(workerPolicy, /user_id = NULLIF\\(current_setting\\('key\\.user_id'/);
-  assert.match(workerPolicy, /workspace_id = NULLIF\\(current_setting\\('key\\.workspace_id'/);
-  assert.match(workerPolicy, /status = 'active'/);
-  assert.match(membershipBase, /memberships_select_scoped/);
+  assert.ok(workerPolicy.includes("user_id = NULLIF(current_setting('key.user_id'"));
+  assert.ok(workerPolicy.includes("workspace_id = NULLIF(current_setting('key.workspace_id'"));
+  assert.ok(workerPolicy.includes("status = 'active'"));
+  assert.ok(membershipBase.includes('memberships_select_scoped'));
 });
 
 test('worker membership policy does not grant access to other workspace members', () => {
   const workerPolicy = migration.split('CREATE POLICY memberships_select_worker_self')[1] || '';
-  assert.doesNotMatch(workerPolicy, /OR workspace_id/);
-  assert.doesNotMatch(workerPolicy, /USING \\(true\\)/);
+  assert.equal(workerPolicy.includes('OR workspace_id'), false);
+  assert.equal(workerPolicy.includes('USING (true)'), false);
 });
