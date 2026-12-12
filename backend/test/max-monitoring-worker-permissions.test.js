@@ -34,7 +34,7 @@ test('worker membership policy does not grant access to other workspace members'
 
 test('worker queue access is limited to operational columns, not report or alert contents', () => {
   assert.ok(migration.includes('REVOKE SELECT, UPDATE ON TABLE public.max_monitoring_jobs FROM key_worker;'));
-  assert.ok(migration.includes('GRANT SELECT (id,user_id,workspace_id,enabled,interval_seconds,next_run_at,lease_until,lease_token,created_at)'));
+  assert.ok(migration.includes('GRANT SELECT (id,user_id,workspace_id,enabled,interval_seconds,next_run_at,lease_until,lease_token,attempt_count,created_at)'));
   assert.ok(migration.includes('GRANT UPDATE (enabled,next_run_at,lease_until,leased_by,lease_token,attempt_count,last_scanned_at,last_findings,last_error_code,updated_at)'));
   assert.equal(migration.includes('GRANT SELECT ON TABLE public.max_monitoring_jobs TO key_worker;'), false);
   assert.equal(migration.includes('GRANT UPDATE ON TABLE public.max_monitoring_jobs TO key_worker;'), false);
