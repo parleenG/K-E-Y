@@ -3,6 +3,13 @@
 -- its membership lookup can reveal only the authenticated worker context.
 GRANT SELECT ON TABLE public.workspace_memberships, public.runs, public.run_tasks TO key_worker;
 
+REVOKE SELECT, UPDATE ON TABLE public.max_monitoring_jobs FROM key_worker;
+GRANT SELECT (id,user_id,workspace_id,enabled,interval_seconds,next_run_at,lease_until,lease_token,created_at)
+  ON TABLE public.max_monitoring_jobs TO key_worker;
+GRANT UPDATE (enabled,next_run_at,lease_until,leased_by,lease_token,attempt_count,last_scanned_at,last_findings,last_error_code,updated_at)
+  ON TABLE public.max_monitoring_jobs TO key_worker;
+
+
 -- Migration 003 originally made this membership policy available to PUBLIC.
 -- Preserve the API runtime's workspace-scoped membership listing, but narrow the
 -- worker to its own active membership in the exact transaction workspace.
