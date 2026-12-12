@@ -104,4 +104,14 @@ test('late My Builds mutations cannot overwrite a newly selected workspace', () 
   const saveCatch = app.indexOf('} catch (buildSaveError) {', publishState);
   const catchFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', saveCatch);
   assert.ok(saveCatch > publishState && catchFence > saveCatch);
+
+  const archiveHandler = app.indexOf('onDeleteBuild={async (id) => {');
+  const archiveResponse = app.indexOf('}).then(readProviderApiResponse);', archiveHandler);
+  const archiveFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', archiveResponse);
+  assert.ok(archiveHandler >= 0 && archiveResponse > archiveHandler && archiveFence > archiveResponse);
+
+  const restoreHandler = app.indexOf('onRestoreVersion={async (id, version) => {');
+  const restoreResponse = app.indexOf('}).then(readProviderApiResponse);', restoreHandler);
+  const restoreFence = app.indexOf('if (workspaceIdRef.current !== workspaceId) return;', restoreResponse);
+  assert.ok(restoreHandler >= 0 && restoreResponse > restoreHandler && restoreFence > restoreResponse);
 });
