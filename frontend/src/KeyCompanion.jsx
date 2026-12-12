@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import botSvg from './key-companion.svg?raw';
+import { getOfflineMaxReply } from './key-companion-fallback.js';
 import { runWorkspaceIntelligenceScan, intelligenceReportToCsv, runTokenUsageReport, tokenUsageReportToCsv, runWorkspaceIndexScan, searchWorkspaceIndex, runWatchtowerReview, runWorkspaceAnalysis, workspaceAnalysisToCsv } from './key-companion-intelligence.js';
 import './key-companion.css';
 
@@ -66,7 +67,9 @@ export default function KeyCompanion() {
   const [checkoutMessage, setCheckoutMessage] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [monitoringState, setMonitoringState] = useState({ loading: false, saving: false, enabled: false, workspaceId: '', intervalSeconds: 21600, lastScannedAt: null, nextRunAt: null, lastErrorCode: null, report: null, error: '' });
+  const [workspaceContextEnabled, setWorkspaceContextEnabled] = useState(() => { try { return localStorage.getItem('key_max_workspace_context') === 'enabled'; } catch { return false; } });
   const [assistantState, setAssistantState] = useState({ status: 'idle' });
+  const [managedServiceState, setManagedServiceState] = useState('checking');
   const [indexQuery, setIndexQuery] = useState('');
   const [position, setPosition] = useState(() => ({ x: Math.max(8, window.innerWidth - 112), y: Math.max(90, window.innerHeight - 148) }));
   const botRef = useRef(null);
@@ -74,6 +77,22 @@ export default function KeyCompanion() {
   const dragRef = useRef({ active: false, moved: false, dx: 0, dy: 0 });
   const guideRegistry = useRef({});
   const recognitionRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/max/chat/status', { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('MAX service status unavailable');
+        return response.json();
+      })
+      .then((body) => {
+        if (active) setManagedServiceState(body.configured === true ? 'ready' : 'not-configured');
+      })
+      .catch(() => {
+        if (active) setManagedServiceState('unknown');
+      });
+    return () => { active = false; };
+  }, []);
 
   const saveProfile = useCallback((next) => {
     setProfile(next);
@@ -192,6 +211,15 @@ export default function KeyCompanion() {
   const openChat = useCallback(() => { setDocked(false); setChatOpen(true); setBubble((b) => ({ ...b, text: '' })); }, []);
   const closeChat = useCallback(() => setChatOpen(false), []);
   const isMaxPro = maxSubscription.subscription?.hasProAccess === true;
+  const toggleWorkspaceContext = useCallback(() => {
+    const next = !workspaceContextEnabled;
+    setWorkspaceContextEnabled(next);
+    try { localStorage.setItem('key_max_workspace_context', next ? 'enabled' : 'disabled'); } catch { /* preference remains in component state */ }
+    showBubble(next
+      ? 'Workspace context is enabled for MAX Pro conversations. Only the selected workspace metadata index is shared with managed MAX inference.'
+      : 'Workspace context is disabled. MAX conversations will not include workspace metadata.');
+  }, [showBubble, workspaceContextEnabled]);
+
   const maxPriceLabel = new Intl.NumberFormat(undefined, { style: 'currency', currency: maxSubscription.product?.currency || 'USD' }).format((maxSubscription.product?.priceMinor ?? 199) / 100);
 
   const openMaxUpgrade = useCallback((feature) => {
@@ -405,8 +433,10 @@ export default function KeyCompanion() {
   const requestMaxAssistantReply = useCallback(async (query) => {
     setAssistantState({ status: 'running' });
     try {
-      const history = [...messages.slice(-10).map((message) => ({ role: message.role, content: message.text })), { role: 'user', content: query }];
-      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history }) });
+      const history = messages.slice(-10).map((message) => ({ role: message.role, content: String(message.text || '').slice(-4000) }));
+      while (history.length && history.reduce((total, message) => total + message.content.length, query.length) > 12000) history.shift();
+      history.push({ role: 'user', content: query });
+      const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro && workspaceContextEnabled, workspaceId: localStorage.getItem('key_workspace_id') || undefined }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
         const error = new Error(body?.error?.message || 'MAX could not complete this response.');
@@ -418,19 +448,24 @@ export default function KeyCompanion() {
       setMessages((items) => [...items, { role: 'assistant', text: reply }]);
       speak(reply);
     } catch (error) {
-      const message = error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
-        ? 'My independent reasoning service is not connected yet. I can still guide you around K.E.Y. and run the available workspace tools.'
-        : error.message || 'I could not complete that response. Please try again.';
+      const offlineReply = error.code === 'MAX_INFERENCE_NOT_CONFIGURED' ? getOfflineMaxReply(query) : null;
+      const message = offlineReply || (error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
+        ? 'My independent reasoning service is not connected yet. I can still guide you around K.E.Y. and run the available workspace reports.'
+        : error.message || 'I could not complete that response. Please try again.');
       setMessages((items) => [...items, { role: 'assistant', text: message }]);
       showBubble(message);
     } finally {
       setAssistantState({ status: 'idle' });
     }
-  }, [messages, showBubble, speak]);
+  }, [messages, showBubble, speak, isMaxPro, workspaceContextEnabled]);
 
   const sendMessage = useCallback((text) => {
     const query = String(text || '').trim();
     if (!query || assistantState.status === 'running') return;
+    if (query.length > 4000) {
+      showBubble('Messages to MAX are limited to 4,000 characters. Please split this into a couple of shorter messages.');
+      return;
+    }
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
@@ -458,7 +493,7 @@ export default function KeyCompanion() {
       }
     }
     void requestMaxAssistantReply(query);
-  }, [assistantState.status, findAndGuide, requestMaxAssistantReply, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
+  }, [assistantState.status, findAndGuide, requestMaxAssistantReply, showBubble, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
 
   const setName = useCallback((value) => {
     const name = String(value || '').trim().slice(0, 24) || DEFAULT_NAME;
@@ -686,6 +721,13 @@ export default function KeyCompanion() {
                 {checkoutMessage && <small role="status">{checkoutMessage}</small>}
                 {maxSubscription.error && <small role="status">{maxSubscription.error}</small>}
               </div>
+              {isMaxPro && (
+                <div className="key-companion-context-preference">
+                  <div className="key-companion-setting-label">Workspace context in MAX chats</div>
+                  <p>When enabled, MAX Pro can use the selected workspace's indexed metadata to answer workspace questions. Prompts, chat contents, credentials and generated source are excluded.</p>
+                  <button type="button" aria-pressed={workspaceContextEnabled} onClick={toggleWorkspaceContext}>{workspaceContextEnabled ? 'Workspace context on' : 'Workspace context off'}</button>
+                </div>
+              )}
               {isMaxPro && (
                 <div className="key-companion-monitoring-settings">
                   <div className="key-companion-setting-label">Background monitoring</div>
@@ -938,7 +980,7 @@ export default function KeyCompanion() {
             </div>
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}{assistantState.status === 'running' && <div className="key-companion-message assistant key-companion-thinking">MAX is thinking…</div>}</div>
-          <small className="key-companion-managed-note">When available, MAX replies use K.E.Y.'s managed assistant service, not your connected provider accounts or their quotas.</small>
+          <small className="key-companion-managed-note">{managedServiceState === 'checking' ? 'Checking MAX managed reasoning service…' : managedServiceState === 'ready' ? 'MAX managed reasoning is configured. It does not use your connected provider accounts or quotas.' : managedServiceState === 'not-configured' ? 'MAX managed reasoning is not configured yet. Guided help and reports remain available; MAX will not fall back to your provider credentials.' : 'MAX service status could not be checked. Guided help and reports remain available.'}</small>
           <div className="key-companion-shortcuts">
             <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : isMaxPro ? 'Analyze workspace' : 'Analyze · Pro'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : isMaxPro ? 'Index workspace' : 'Index · Pro'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : isMaxPro ? 'Watchtower' : 'Watchtower · Pro'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>{isMaxPro ? 'Token report' : 'Token report · Pro'}</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>

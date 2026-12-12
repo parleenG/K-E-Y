@@ -121,3 +121,8 @@
 
 .key-companion-managed-note{display:block;margin:6px 12px 2px;color:#64748b;font-size:9px;line-height:1.45}
 .key-companion-thinking{opacity:.72;font-style:italic}
+
+.key-companion-context-preference{margin-top:10px;padding:10px;border:1px solid #dbeafe;border-radius:11px;background:#fff}
+.key-companion-context-preference p{margin:6px 0;font-size:10px;line-height:1.5;color:#64748b}
+.key-companion-context-preference button{padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:9px;font-weight:800}
+.key-companion-context-preference button[aria-pressed=true]{border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
