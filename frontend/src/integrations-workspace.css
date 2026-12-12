@@ -8,5 +8,5 @@
 .key-agents article{min-width:0;box-shadow:0 1px 2px rgb(15 23 42 / 3%)}
 .key-agents article select{max-width:100%}
 .key-agents textarea{resize:vertical}
-@media(max-width:639px){.key-integrations .max-h-\\[620px\\]{max-height:19rem}.key-agents article{padding:0.9rem}}
+@media(max-width:639px){.key-integrations .max-h-\[620px\]{max-height:19rem}.key-agents article{padding:0.9rem}}
 @media(prefers-reduced-motion:reduce){.key-integrations *, .key-agents *, .key-integrations *::before, .key-agents *::before{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
