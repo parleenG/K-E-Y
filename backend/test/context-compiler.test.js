@@ -72,6 +72,27 @@ test('context compiler preserves memory authority and source provenance',()=>{
   assert.equal(entry.sources[0].source_task_id,'task-456');
 });
 
+test('context compiler does not deduplicate case-sensitive code differences',()=>{
+  const result=compileDependencyContext({
+    dependencyResults:[
+      {task_key:'lower',title:'Lowercase variable',output:'const token = "value";'},
+      {task_key:'upper',title:'Uppercase variable',output:'const Token = "value";'}
+    ]
+  });
+  assert.equal(JSON.parse(result.text).length,2);
+});
+
+test('context compiler ranks Unicode task terms',()=>{
+  const result=compileDependencyContext({
+    taskTitle:'Review Sitzung security',
+    dependencyResults:[
+      {task_key:'layout',title:'Page layout',output:'Sidebar spacing and responsive cards.'},
+      {task_key:'session',title:'Session handling',output:'Sitzung token rotation and revocation checks.'}
+    ]
+  });
+  assert.equal(JSON.parse(result.text)[0].task_key,'session');
+});
+
 test('context compiler handles empty and malformed inputs safely',()=>{
   const result=compileDependencyContext({dependencyResults:[null,{},'bad']});
   assert.deepEqual(JSON.parse(result.text),[]);
