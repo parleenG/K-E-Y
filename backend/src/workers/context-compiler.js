@@ -4,10 +4,10 @@ const CHARS_PER_TOKEN=3;
 const STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','between','both','could','does','each','from','have','into','more','most','must','only','other','over','same','should','some','such','than','that','their','them','then','there','these','they','this','those','through','under','using','very','was','were','what','when','where','which','while','with','would','your','task','work','make','need','ensure','provide']);
 
 function words(value) {
-  return String(value||'').toLowerCase().match(/[a-z0-9_]{3,}/g)||[];
+  return String(value||'').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)||[];
 }
 function normalizeOutput(value) {
-  return String(value||'').replace(/\s+/g,' ').trim().toLowerCase();
+  return String(value||'').replace(/\s+/g,' ').trim();
 }
 function safeText(value,max=5000) {
   return typeof value==='string'?value.slice(0,max):'';
