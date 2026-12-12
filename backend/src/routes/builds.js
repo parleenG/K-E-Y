@@ -106,8 +106,9 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
         if(!project.rowCount) throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
       }
       if(sourceRunId) {
-        const run=await db.query("SELECT id,result FROM runs WHERE workspace_id=$1 AND id=$2 AND status='completed'",[workspaceId,sourceRunId]);
+        const run=await db.query("SELECT id,result,project_id FROM runs WHERE workspace_id=$1 AND id=$2 AND status='completed'",[workspaceId,sourceRunId]);
         if(!run.rowCount) throw apiError(409,'SOURCE_RUN_NOT_COMPLETED','A build can only be published from a completed run in this workspace.');
+        if(run.rows[0].project_id!==projectId) throw apiError(409,'SOURCE_RUN_PROJECT_MISMATCH','The source run must belong to the same project as this build.');
         sourceRunResult=run.rows[0].result;
       }
       const id=randomUUID();
@@ -162,14 +163,15 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
     const artifact=normalizeArtifact(req.body);
     let sourceRunResult=null;
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
-      const build=await db.query('SELECT id,created_by,current_version FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE',[workspaceId,req.params.id,'active']);
+      const build=await db.query('SELECT id,created_by,current_version,project_id FROM build_artifacts WHERE workspace_id=$1 AND id=$2 AND status=$3 FOR UPDATE',[workspaceId,req.params.id,'active']);
       if(!build.rowCount) return null;
       const current=build.rows[0];
       if(current.created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the build creator or a workspace administrator can update this build.');
       if(current.current_version!==baseVersion) throw apiError(409,'BUILD_VERSION_CONFLICT','This build changed while the update was running. Reload the latest version and retry.');
       if(sourceRunId) {
-        const run=await db.query("SELECT id,result FROM runs WHERE workspace_id=$1 AND id=$2 AND status='completed'",[workspaceId,sourceRunId]);
+        const run=await db.query("SELECT id,result,project_id FROM runs WHERE workspace_id=$1 AND id=$2 AND status='completed'",[workspaceId,sourceRunId]);
         if(!run.rowCount) throw apiError(409,'SOURCE_RUN_NOT_COMPLETED','An update can only be published from a completed run in this workspace.');
+        if(run.rows[0].project_id!==current.project_id) throw apiError(409,'SOURCE_RUN_PROJECT_MISMATCH','The source run must belong to the same project as this build.');
         sourceRunResult=run.rows[0].result;
       }
       const nextVersion=current.current_version+1;
