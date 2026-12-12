@@ -216,7 +216,7 @@ export default function KeyCompanion() {
       setIndexState({ status: 'complete', stage: 'Complete', report, error: '' });
       const changes = report.changeTotals;
       const summary = 'Workspace index updated. ' + report.indexedItems.toLocaleString() + ' metadata records indexed. ' +
-        changes.added + ' added, ' + changes.updated + ' updated and ' + changes.removed + ' removed since the previous scan.';
+        changes.added + ' added, ' + changes.updated + ' updated and ' + changes.removed + ' no longer in the current index window since the previous scan.';
       setMessages((items) => [...items, { role: 'assistant', text: summary }]);
       showBubble('Your workspace index is ready. I found ' + changes.added + ' new, ' + changes.updated + ' updated and ' + changes.removed + ' removed records.');
       setExpression('celebrate');
@@ -580,7 +580,7 @@ export default function KeyCompanion() {
               </div>
               <div className="key-companion-intelligence-usage">
                 <span>Changes since previous scan</span>
-                <strong>+{indexState.report.changeTotals.added} · {indexState.report.changeTotals.updated} updated · {indexState.report.changeTotals.removed} removed</strong>
+                <strong>+{indexState.report.changeTotals.added} · {indexState.report.changeTotals.updated} updated · {indexState.report.changeTotals.removed} no longer indexed</strong>
                 <small>{indexState.report.counts.builds} builds · {indexState.report.counts.chatSessions} chat references · {indexState.report.counts.events} activity events · {indexState.report.counts.providers} provider connections</small>
               </div>
               <input value={indexQuery} onChange={(event) => setIndexQuery(event.target.value)} placeholder="Search indexed metadata…" aria-label="Search workspace index" />
@@ -597,7 +597,7 @@ export default function KeyCompanion() {
               <div className="key-companion-intelligence-actions">
                 <button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>Refresh index</button>
               </div>
-              <small className="key-companion-preview-note">Metadata only: no prompts, task instructions, chat titles or contents, credentials, or generated source files are indexed.</small>
+              <small className="key-companion-preview-note">Metadata only. A record leaving the 500-item window may be deleted or simply older than the indexed window. No prompts, instructions, chat titles or contents, credentials, or generated source files are indexed.</small>
             </div>
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}</div>
