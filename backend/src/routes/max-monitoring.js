@@ -34,6 +34,7 @@ export function createMaxMonitoringRouter({
       nextRunAt: row.next_run_at,
       lastErrorCode: row.last_error_code,
       report: row.last_findings,
+      reportHash: row.last_findings_hash,
       notificationsEnabled: row.notifications_enabled !== false,
       reportAcknowledged: acknowledged,
       acknowledgedAt: acknowledged ? row.acknowledged_at : null,
@@ -111,18 +112,19 @@ export function createMaxMonitoringRouter({
   router.post('/acknowledge', authenticate, asyncRoute(async (req, res) => {
     if (!req.auth) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
     checkOrigin(req);
-    const { workspaceId } = req.body || {};
+    const { workspaceId, reportHash } = req.body || {};
     validateWorkspace(workspaceId);
+    if (typeof reportHash !== 'string' || !/^[a-f0-9]{64}$/.test(reportHash)) throw apiError(400, 'INVALID_REPORT_HASH', 'A valid reportHash is required.');
     await requireMaxPro(req.auth.userId);
     const row = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
       const result = await db.query(
         `UPDATE public.max_monitoring_jobs
-         SET acknowledged_report_hash=last_findings_hash,acknowledged_at=now(),updated_at=now()
-         WHERE workspace_id=$1 AND user_id=$2 AND last_findings_hash IS NOT NULL
+         SET acknowledged_report_hash=$3,acknowledged_at=now(),updated_at=now()
+         WHERE workspace_id=$1 AND user_id=$2 AND last_findings_hash=$3
          RETURNING enabled,interval_seconds,last_scanned_at,next_run_at,last_error_code,last_findings,notifications_enabled,last_findings_hash,acknowledged_report_hash,acknowledged_at`,
-        [workspaceId, req.auth.userId]
+        [workspaceId, req.auth.userId, reportHash]
       );
-      if (!result.rowCount) throw apiError(409, 'NO_REPORT_TO_ACKNOWLEDGE', 'There is no completed monitoring report to acknowledge yet.');
+      if (!result.rowCount) throw apiError(409, 'REPORT_CHANGED', 'A newer monitoring report is available. Review the latest report before acknowledging it.');
       return result.rows[0];
     });
     res.setHeader('Cache-Control', 'no-store');
