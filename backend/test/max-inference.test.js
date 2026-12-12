@@ -61,3 +61,24 @@ test('MAX inference rejects unsafe or malformed upstream URLs', () => {
     assert.equal(adapter.configured, false);
   }
 });
+
+
+test('MAX workspace context stays valid JSON when the indexed sample is oversized', async () => {
+  let body;
+  const adapter = createMaxInferenceAdapter({
+    baseUrl: 'https://inference.example/v1', apiKey: 'server-secret', model: 'managed-small',
+    fetchImpl: async (_url, options) => {
+      body = JSON.parse(options.body);
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'Reviewed.' } }] }), { status: 200 });
+    }
+  });
+  const projects = Array.from({ length: 20 }, (_, index) => ({ id: 'p' + index, name: 'Project ' + index + ' ' + 'x'.repeat(1000) }));
+  await adapter.generate({ messages: [{ role: 'user', content: 'Summarize the projects' }], workspaceContext: { workspace: { name: 'Workspace' }, coverage: { projects: 20 }, projects, agents: [], recentRuns: [], recentTasks: [], builds: [], providers: [] } });
+  const contextMessage = body.messages.find((message) => message.role === 'system' && message.content.includes('Project 0'));
+  assert.ok(contextMessage);
+  const json = contextMessage.content.slice(contextMessage.content.indexOf('\n') + 1);
+  const parsed = JSON.parse(json);
+  assert.ok(json.length <= 12000);
+  assert.ok(parsed.projects.length < 20);
+  assert.equal(parsed.coverage.projects, parsed.projects.length);
+});
