@@ -270,7 +270,7 @@ export default function KeyCompanion() {
     } catch (error) {
       setMonitoringState((current) => ({ ...current, saving: false, error: error.message || 'The report could not be acknowledged.' }));
     }
-  }, [isMaxPro, monitoringState.hasUnacknowledgedReport, monitoringState.workspaceId, showBubble]);
+  }, [isMaxPro, monitoringState.hasUnacknowledgedReport, monitoringState.reportHash, monitoringState.workspaceId, showBubble]);
 
   const startWorkspaceAnalysis = useCallback(async () => {
     if (!isMaxPro) { openMaxUpgrade('Workspace analysis'); return; }
