@@ -177,7 +177,7 @@ test('MAX Pro workspace-aware conversations require an explicit selected workspa
 
 
 test('MAX managed inference status is authenticated and never exposes configuration secrets', async () => {
-  for (const [adapter, expected] of [[null, false], [{ configured: true, model: 'private-model-name', apiKey: 'server-secret' }, true]]) {
+  for (const [adapter, expected] of [[null, false], [{ configured: true, model: 'private-model-name', apiKey: 'server-secret', async generate() { return { text: 'unused' }; } }, true], [{ configured: true }, false]]) {
     const fx = fixture(adapter);
     await withServer(fx, async (base) => {
       const response = await fetch(base + '/status', {
@@ -186,6 +186,7 @@ test('MAX managed inference status is authenticated and never exposes configurat
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.equal(body.configured, expected);
+      assert.match(response.headers.get('cache-control') || '', /no-store/);
       assert.equal(Object.hasOwn(body, 'model'), false);
       assert.equal(JSON.stringify(body).includes('server-secret'), false);
     });
