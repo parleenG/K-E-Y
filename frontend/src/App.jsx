@@ -5036,6 +5036,7 @@ function KEYOSApp() {
   const buildsRef = useRef(null);
   const workspaceSyncRef = useRef(null);
   const migratingBuildIdsRef = useRef(new Set());
+  const buildsPersistenceReadyRef = useRef(null);
 
   const [workspaceId, setWorkspaceId] = useState(() => {
     try {
@@ -5207,10 +5208,29 @@ function KEYOSApp() {
     try {
       const localBuilds = builds.filter((build) => build.localOnly).slice(0, 40);
       if (authUser?.id && workspaceId) {
+        const storageKey = `key_builds_v1:${authUser.id}:${workspaceId}`;
+        if (buildsPersistenceReadyRef.current !== storageKey) {
+          buildsPersistenceReadyRef.current = storageKey;
+          let saved = [];
+          try {
+            const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null');
+            if (Array.isArray(parsed)) saved = parsed;
+          } catch {
+            // A malformed cache must not block the current in-memory state.
+          }
+          setBuilds((previous) => {
+            const eligible = previous.filter((build) => build.localOnly &&
+              (!build.ownerUserId || build.ownerUserId === authUser.id) &&
+              (!build.workspaceId || build.workspaceId === workspaceId));
+            const byId = new Map([...saved, ...eligible].filter((build) => build?.id).map((build) => [build.id, build]));
+            return [...byId.values()];
+          });
+          return;
+        }
         const scopedBuilds = localBuilds.filter((build) =>
           build.ownerUserId === authUser.id && build.workspaceId === workspaceId
         );
-        localStorage.setItem(`key_builds_v1:${authUser.id}:${workspaceId}`, JSON.stringify(scopedBuilds));
+        localStorage.setItem(storageKey, JSON.stringify(scopedBuilds));
       } else if (!authUser?.id) {
         localStorage.setItem('key_projects_v1', JSON.stringify(projects));
         localStorage.setItem('key_providers_v1', JSON.stringify(providers));
@@ -5218,7 +5238,7 @@ function KEYOSApp() {
         localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
         localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
         localStorage.setItem('key_memories_v1', JSON.stringify(memories.slice(0, 100)));
-        localStorage.setItem('key_builds_v1', JSON.stringify(localBuilds));
+        localStorage.setItem('key_builds_v1', JSON.stringify(localBuilds.filter((build) => !build.ownerUserId)));
       }
     } catch {
       // Keep in-memory artifacts available if browser storage is unavailable or full.
@@ -6693,7 +6713,7 @@ Return ONLY valid JSON matching this schema:
           if (targetBuild) {
             showToast(buildSaveError.message || 'The update ran, but the new version could not be saved. The previous version is unchanged.', 'error');
           } else {
-            const localOnlyBuild = { ...extractedBuild, workspaceId, ownerUserId: authUser?.id || null, localOnly: true, currentVersion: 1 };
+            const localOnlyBuild = { ...extractedBuild, workspaceId: authUser?.id ? workspaceId : null, ownerUserId: authUser?.id || null, localOnly: true, currentVersion: 1 };
             setBuilds((previous) => [localOnlyBuild, ...previous]);
             setSelectedBuildId(localOnlyBuild.id);
             showToast('Build preview created locally, but could not sync to workspace storage.', 'error');
