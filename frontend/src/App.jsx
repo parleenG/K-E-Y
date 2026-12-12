@@ -2190,7 +2190,9 @@ function SessionsAndHistoryWorkspace({
 }
 
 function UsageCostWorkspace({ runs, workspaceId }) {
-  const [serverUsage, setServerUsage] = useState({ summary: null, events: [], nextCursor: null });
+  const [serverUsage, setServerUsage] = useState({ summary: null, runSummaries: [], events: [], nextCursor: null });
+  const [baselineRunId, setBaselineRunId] = useState('');
+  const [candidateRunId, setCandidateRunId] = useState('');
   const [serverUsageLoading, setServerUsageLoading] = useState(false);
   const [serverUsageError, setServerUsageError] = useState('');
   const loadServerUsage = useCallback(async (cursor = null, append = false) => {
@@ -2205,6 +2207,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
       }));
       setServerUsage((previous) => ({
         summary: payload.summary || null,
+        runSummaries: payload.runSummaries || [],
         events: append
           ? [...previous.events, ...(payload.events || []).filter((event) => !previous.events.some((item) => item.id === event.id))]
           : (payload.events || []),
@@ -2218,9 +2221,19 @@ function UsageCostWorkspace({ runs, workspaceId }) {
     }
   }, [workspaceId]);
   useEffect(() => {
-    setServerUsage({ summary: null, events: [], nextCursor: null });
+    setServerUsage({ summary: null, runSummaries: [], events: [], nextCursor: null });
     if (workspaceId) void loadServerUsage();
   }, [workspaceId, loadServerUsage]);
+  const runSummaries = serverUsage.runSummaries || [];
+  const baselineRun = runSummaries.find((run) => run.runId === baselineRunId) || null;
+  const candidateRun = runSummaries.find((run) => run.runId === candidateRunId) || null;
+  const hasCompleteUsage = (run) => Boolean(run && run.reportedEvents === run.providerCalls
+    && run.partialEvents === 0 && run.missingEvents === 0 && run.unresolvedEvents === 0
+    && run.inputTokens !== null && run.outputTokens !== null);
+  const baselineTokens = hasCompleteUsage(baselineRun) ? baselineRun.inputTokens + baselineRun.outputTokens : null;
+  const candidateTokens = hasCompleteUsage(candidateRun) ? candidateRun.inputTokens + candidateRun.outputTokens : null;
+  const tokenDelta = baselineTokens !== null && candidateTokens !== null ? baselineTokens - candidateTokens : null;
+  const tokenDeltaPercent = tokenDelta !== null && baselineTokens > 0 ? (tokenDelta / baselineTokens) * 100 : null;
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const rows = useMemo(() => buildUsageLedgerRows(runs), [runs]);
@@ -2293,6 +2306,44 @@ function UsageCostWorkspace({ runs, workspaceId }) {
             <div><div className="text-slate-400">Partial</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.partialEvents}</div></div>
             <div><div className="text-slate-400">Missing</div><div className="mt-1 font-semibold text-slate-800">{serverUsage.summary.missingEvents}</div></div>
             <div><div className="text-slate-400">Unresolved</div><div className="mt-1 font-semibold text-amber-700">{serverUsage.summary.unresolvedEvents}</div></div>
+          </div>
+        )}
+        {runSummaries.length > 0 && (
+          <div className="border-b border-slate-100 px-4 py-4 space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-800">Whole-run token comparison</div>
+              <p className="mt-1 text-[10px] leading-relaxed text-slate-500">Compares provider-reported input and output tokens across every recorded attempt in two runs, including fallback calls and handoff-generation output.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="space-y-1 text-[10px] font-medium text-slate-600">Baseline run
+                <select value={baselineRunId} onChange={(event) => setBaselineRunId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                  <option value="">Select baseline run</option>
+                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.taskCount} tasks</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[10px] font-medium text-slate-600">Candidate run
+                <select value={candidateRunId} onChange={(event) => setCandidateRunId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                  <option value="">Select candidate run</option>
+                  {runSummaries.map((run) => <option key={run.runId} value={run.runId}>Run {run.runId.slice(0, 8)} · {run.taskCount} tasks</option>)}
+                </select>
+              </label>
+            </div>
+            {baselineRunId && candidateRunId && baselineRunId === candidateRunId ? (
+              <p className="text-[11px] text-amber-700">Choose two different runs to compare.</p>
+            ) : baselineRunId && candidateRunId ? (
+              baselineTokens === null || candidateTokens === null ? (
+                <p className="text-[11px] text-amber-700">Comparison unavailable: at least one run has missing, partial, or unresolved provider usage. No savings estimate is shown.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl bg-slate-50 p-3 text-[11px] tabular-nums">
+                  <div><div className="text-slate-500">Baseline total</div><div className="mt-1 font-semibold text-slate-900">{baselineTokens.toLocaleString()}</div></div>
+                  <div><div className="text-slate-500">Candidate total</div><div className="mt-1 font-semibold text-slate-900">{candidateTokens.toLocaleString()}</div></div>
+                  <div><div className="text-slate-500">{tokenDelta >= 0 ? 'Fewer tokens' : 'More tokens'}</div><div className="mt-1 font-semibold text-slate-900">{Math.abs(tokenDelta).toLocaleString()}{tokenDeltaPercent === null ? '' : ` · ${Math.abs(tokenDeltaPercent).toFixed(1)}%`}</div></div>
+                </div>
+              )
+            ) : (
+              <p className="text-[10px] text-slate-400">Select two runs with complete usage data to compare total tokens.</p>
+            )}
+            <p className="text-[10px] leading-relaxed text-slate-400">A lower count is not proof of a better result. Compare equivalent objectives, task graphs, provider/model routes and deliverable quality before claiming savings. This view does not certify output equivalence.</p>
           </div>
         )}
         {serverUsage.events.length ? (
