@@ -416,7 +416,9 @@ export default function KeyCompanion() {
   const requestMaxAssistantReply = useCallback(async (query) => {
     setAssistantState({ status: 'running' });
     try {
-      const history = [...messages.slice(-10).map((message) => ({ role: message.role, content: message.text })), { role: 'user', content: query }];
+      const history = messages.slice(-10).map((message) => ({ role: message.role, content: String(message.text || '').slice(-4000) }));
+      while (history.length && history.reduce((total, message) => total + message.content.length, query.length) > 12000) history.shift();
+      history.push({ role: 'user', content: query });
       const response = await fetch('/api/v1/max/chat', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, includeWorkspaceContext: isMaxPro && workspaceContextEnabled, workspaceId: localStorage.getItem('key_workspace_id') || undefined }) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -443,6 +445,10 @@ export default function KeyCompanion() {
   const sendMessage = useCallback((text) => {
     const query = String(text || '').trim();
     if (!query || assistantState.status === 'running') return;
+    if (query.length > 4000) {
+      showBubble('Messages to MAX are limited to 4,000 characters. Please split this into a couple of shorter messages.');
+      return;
+    }
     setMessages((items) => [...items, { role: 'user', text: query }]);
     setDraft('');
     const lower = query.toLowerCase();
