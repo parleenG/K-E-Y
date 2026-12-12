@@ -99,3 +99,5 @@
 .key-companion-intelligence input[aria-label="Search workspace index"]:focus{border-color:#0284c7;box-shadow:0 0 0 2px rgba(2,132,199,.12)}
 .key-companion-index-results{display:grid;gap:5px;margin-top:7px;max-height:160px;overflow:auto}
 .key-companion-index-results>small{color:#64748b;font-size:9px}
+
+.key-companion-intelligence-usage small{display:block;line-height:1.45;overflow-wrap:anywhere}
