@@ -4,13 +4,23 @@ const CHARS_PER_TOKEN=3;
 const STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','between','both','could','does','each','from','have','into','more','most','must','only','other','over','same','should','some','such','than','that','their','them','then','there','these','they','this','those','through','under','using','very','was','were','what','when','where','which','while','with','would','your','task','work','make','need','ensure','provide']);
 
 function words(value) {
-  return String(value||'').toLowerCase().match(/[a-z0-9_]{3,}/g)||[];
+  return String(value||'').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)||[];
 }
 function normalizeOutput(value) {
-  return String(value||'').replace(/\s+/g,' ').trim().toLowerCase();
+  return String(value||'').replace(/\s+/g,' ').trim();
 }
 function safeText(value,max=5000) {
   return typeof value==='string'?value.slice(0,max):'';
+}
+function sourceReference(item,taskKey,title) {
+  return {
+    task_key:taskKey,title,
+    source_type:safeText(item.source_type,80)||'task_dependency',
+    authority:safeText(item.authority,80)||'task_output',
+    verification_status:safeText(item.verification_status,80)||'not_applicable',
+    source_run_id:safeText(item.source_run_id,80)||null,
+    source_task_id:safeText(item.source_task_id,80)||null
+  };
 }
 function excerpt(value,maxChars) {
   if(value.length<=maxChars) return {text:value,truncated:false};
@@ -57,14 +67,17 @@ export function compileDependencyContext({
     const fingerprint=normalizeOutput(output);
     const existing=grouped.get(fingerprint);
     if(existing) {
-      existing.sources.push({task_key:taskKey,title});
+      existing.sources.push(sourceReference(item,taskKey,title));
       existing.sourceTruncated=existing.sourceTruncated||item.output_truncated===true||item.outputTruncated===true;
       continue;
     }
     grouped.set(fingerprint,{
       task_key:taskKey,title,output,index,
+      source_type:safeText(item.source_type,80),authority:safeText(item.authority,80),
+      verification_status:safeText(item.verification_status,80),
+      source_run_id:safeText(item.source_run_id,80),source_task_id:safeText(item.source_task_id,80),
       sourceTruncated:item.output_truncated===true||item.outputTruncated===true,
-      sources:[{task_key:taskKey,title}]
+      sources:[sourceReference(item,taskKey,title)]
     });
   }
 
@@ -76,7 +89,7 @@ export function compileDependencyContext({
   let truncatedCount=0;
 
   for(const item of candidates) {
-    const base={task_key:item.task_key,title:item.title,sources:item.sources};
+    const base={task_key:item.task_key,title:item.title,source_type:item.source_type||'task_dependency',authority:item.authority||'task_output',verification_status:item.verification_status||'not_applicable',sources:item.sources};
     const overhead=JSON.stringify({...base,output:'',partial:false}).length+1;
     const available=budgetChars-usedChars-overhead;
     if(available<80) {

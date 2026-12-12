@@ -166,7 +166,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
       return result.rows.map((row)=>({
         id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata?.category||'discovery',
         title:row.metadata?.title||'Project memory',summary:row.content,source:row.metadata?.source||row.source_type,
-        createdAt:row.created_at,updatedAt:row.updated_at
+        createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata?.authority||'user_curated',verificationStatus:row.metadata?.verificationStatus||'user_curated',sourceRunId:row.metadata?.runId||null,sourceTaskId:row.metadata?.taskId||null
       }));
     });
     res.setHeader('Cache-Control','no-store');return res.json({memories});
@@ -188,7 +188,7 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
       const row=inserted.rows[0];
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'memory.created','memory_item',row.id,{projectId,category}]);
-      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at};
+      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata.authority||'user_curated',verificationStatus:row.metadata.verificationStatus||'user_curated',sourceRunId:row.metadata.runId||null,sourceTaskId:row.metadata.taskId||null};
     });
     res.setHeader('Cache-Control','no-store');return res.status(201).json({memory});
   }));
@@ -202,13 +202,13 @@ export function createWorkspaceRouter({production=false,webOrigin='http://localh
     if(!title||title.length>160||!summary||summary.length>10000||!['decision','discovery'].includes(category))throw apiError(400,'INVALID_MEMORY','Memory title, summary or category is invalid.');
     if(/(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/.test(summary))throw apiError(400,'SECRET_LIKE_MEMORY','Provider credentials and private keys must not be stored in project memory.');
     const memory=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const updated=await db.query("UPDATE memory_items SET content=$4,metadata=$5,updated_at=now() WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND scope='project' RETURNING id,workspace_id,project_id,source_type,content,metadata,created_at,updated_at",
+      const updated=await db.query("UPDATE memory_items SET content=$4,metadata=memory_items.metadata||$5::jsonb,updated_at=now() WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND scope='project' RETURNING id,workspace_id,project_id,source_type,content,metadata,created_at,updated_at",
         [workspaceId,projectId,req.params.id,summary,{title,category,source}]);
       if(!updated.rowCount)throw apiError(404,'MEMORY_NOT_FOUND','Project memory item not found.');
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',
         [workspaceId,req.auth.userId,'memory.updated','memory_item',req.params.id,{projectId,category}]);
       const row=updated.rows[0];
-      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at};
+      return{id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,category:row.metadata.category,title:row.metadata.title,summary:row.content,source:row.metadata.source,createdAt:row.created_at,updatedAt:row.updated_at,authority:row.metadata.authority||'user_curated',verificationStatus:row.metadata.verificationStatus||'user_curated',sourceRunId:row.metadata.runId||null,sourceTaskId:row.metadata.taskId||null};
     });
     res.setHeader('Cache-Control','no-store');return res.json({memory});
   }));
