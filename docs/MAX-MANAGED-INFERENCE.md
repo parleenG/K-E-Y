@@ -38,3 +38,8 @@ When the authenticated MAX Pro client requests workspace context, the chat API l
 The inference request may include a compact allowlisted summary of project names, agent roles/status/model IDs, recent run/task metadata, build status/version and provider connection status. Chat-session rows, event contents, prompts, task instructions, provider credentials, usage-ledger rows and generated source are not included. Context is bounded to a small recent sample and carries the index timestamp and 500-record coverage caveat. If no index exists, MAX is explicitly told that workspace-specific claims cannot be made and the API reports `not-indexed`.
 
 MAX Free conversations remain independent of workspace index data. MAX Pro workspace context is opt-in, read-only and never triggers indexing, retries, builds or other mutations.
+
+
+## Readiness status
+
+The authenticated endpoint `GET /api/v1/max/chat/status` returns only whether the independent managed inference adapter is configured. It does not return the model identifier, endpoint, API key, or any provider credentials. MAX's companion UI uses this status to distinguish an unconfigured managed service from ordinary workspace guidance and report functionality. It never falls back to customer BYOK credentials.
