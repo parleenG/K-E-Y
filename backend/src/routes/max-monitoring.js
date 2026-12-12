@@ -38,12 +38,13 @@ export function createMaxMonitoringRouter({
       notificationsEnabled: row.notifications_enabled !== false,
       reportAcknowledged: acknowledged,
       acknowledgedAt: acknowledged ? row.acknowledged_at : null,
-      hasUnacknowledgedReport: hasReport && !acknowledged && row.notifications_enabled !== false
+      hasUnacknowledgedReport: hasReport && !acknowledged,
+      showInAppAlert: hasReport && !acknowledged && row.notifications_enabled !== false
     } : {
       enabled: false, intervalSeconds: 21600, lastScannedAt: null,
       nextRunAt: null, lastErrorCode: null, report: null,
       notificationsEnabled: true, reportAcknowledged: false,
-      acknowledgedAt: null, hasUnacknowledgedReport: false
+      acknowledgedAt: null, hasUnacknowledgedReport: false, showInAppAlert: false
     };
   }
 
