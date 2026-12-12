@@ -53,3 +53,10 @@ test('MAX shows a visible companion indicator for an unacknowledged, unmuted mon
   assert.match(source, /New MAX monitoring report needs review/);
   assert.match(source, /monitoringState\.showInAppAlert/);
 });
+
+
+test('MAX monitoring follows the active authenticated workspace selection', () => {
+  assert.match(source, /localStorage\.getItem\('key_workspace_id'\)/);
+  assert.match(source, /identity\.workspaces\?\.find\(\(workspace\) => workspace\.id === preferredWorkspaceId\)/);
+  assert.match(source, /window\.setInterval\(refresh, 60000\)/);
+});
