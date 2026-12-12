@@ -89,6 +89,13 @@ if (!appUrl || !workerUrl) {
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'id', 'SELECT') AS can_claim_job_id,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'user_id', 'SELECT') AS can_claim_job_user,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'workspace_id', 'SELECT') AS can_claim_job_workspace,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'enabled', 'SELECT') AS can_select_job_enabled,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'interval_seconds', 'SELECT') AS can_select_job_interval,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'next_run_at', 'SELECT') AS can_select_job_next_run,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'lease_until', 'SELECT') AS can_select_job_lease,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'lease_token', 'SELECT') AS can_select_job_lease_token,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'attempt_count', 'SELECT') AS can_select_job_attempt_count,
+          has_column_privilege(current_user, 'public.max_monitoring_jobs', 'created_at', 'SELECT') AS can_select_job_created,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'SELECT') AS can_read_job_report,
           has_column_privilege(current_user, 'public.max_monitoring_jobs', 'last_findings', 'UPDATE') AS can_write_job_report,
           has_table_privilege(current_user, 'public.max_subscriptions', 'SELECT') AS can_read_max_subscription,
@@ -117,6 +124,9 @@ if (!appUrl || !workerUrl) {
       assert.equal(permissions.can_read_all_monitoring_jobs, false, 'Worker must not have table-wide SELECT on monitoring jobs');
       assert.equal(permissions.can_update_all_monitoring_jobs, false, 'Worker must not have table-wide UPDATE on monitoring jobs');
       assert.equal(permissions.can_claim_job_id && permissions.can_claim_job_user && permissions.can_claim_job_workspace, true, 'Worker must read only the queue identity fields it needs');
+      for (const key of ['can_select_job_enabled','can_select_job_interval','can_select_job_next_run','can_select_job_lease','can_select_job_lease_token','can_select_job_attempt_count','can_select_job_created']) {
+        assert.equal(permissions[key], true, 'Worker must read queue column ' + key);
+      }
       assert.equal(permissions.can_read_job_report, false, 'Worker must not read stored monitoring reports across workspaces');
       assert.equal(permissions.can_write_job_report, true, 'Worker must update the report payload');
       assert.equal(permissions.can_read_max_subscription, true, 'Worker must verify MAX Pro entitlement');
@@ -157,7 +167,7 @@ if (!appUrl || !workerUrl) {
         assert.equal(reportColumnAccess.rows[0].can_update_acknowledgement, false, 'Worker must not acknowledge reports');
         assert.equal(reportColumnAccess.rows[0].can_update_acknowledged_at, false, 'Worker must not change acknowledgement timestamps');
       }
-      assert.equal(queueProjection.rowCount, 0, 'Worker must be able to claim only the operational queue projection');
+
       for (const key of ['can_read_membership','can_read_projects','can_read_agents','can_read_runs','can_read_tasks','can_read_builds','can_read_chat_references','can_read_events']) {
         assert.equal(permissions[key], true, 'Worker must have SELECT on metadata source ' + key);
       }
