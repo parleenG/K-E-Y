@@ -38,3 +38,12 @@ test('MAX recognizes navigation commands using word boundaries', () => {
   assert.ok(source.includes(String.raw`/\b(connect providers|show agents|open settings)`));
   assert.ok(!source.includes(String.raw`navigate to)\\b`));
 });
+
+
+test('MAX includes persistent in-app alert preferences and exact-report acknowledgement controls', () => {
+  assert.match(source, /\/api\/v1\/max\/monitoring\/preferences/);
+  assert.match(source, /\/api\/v1\/max\/monitoring\/acknowledge/);
+  assert.match(source, /reportHash: monitoringState\.reportHash/);
+  assert.match(source, /Mark report as reviewed/);
+  assert.match(source, /Muting alerts does not stop scheduled monitoring/);
+});
