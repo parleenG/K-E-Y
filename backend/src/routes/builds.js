@@ -57,6 +57,11 @@ function publicBuild(row) {
   return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,title:row.title,objective:row.objective,
     currentVersion:row.current_version,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at};
 }
+function sameSourceFiles(left,right) {
+  if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length) return false;
+  return left.every((file,index)=>file?.path===right[index]?.path&&file?.content===right[index]?.content&&
+    (file?.language||'text')===(right[index]?.language||'text'));
+}
 function publicVersion(row,sourceRunResult=row.source_run_result) {
   const verification=sourceRunResult&&typeof sourceRunResult==='object'?sourceRunResult:null;
   return {id:row.id,buildId:row.build_id,version:row.version,sourceRunId:row.source_run_id,
@@ -134,7 +139,7 @@ export function createBuildRouter({production=false,webOrigin='http://localhost:
         const savedVersion=existingVersion.rows[0];
         const sameArtifact=existingBuild.project_id===projectId&&existingBuild.title===title&&existingBuild.objective===objective&&
           savedVersion&&savedVersion.source_run_id===sourceRunId&&savedVersion.language===artifact.language&&
-          savedVersion.html_doc===artifact.htmlDoc&&JSON.stringify(savedVersion.source_files||[])===JSON.stringify(artifact.sourceFiles);
+          savedVersion.html_doc===artifact.htmlDoc&&sameSourceFiles(savedVersion.source_files||[],artifact.sourceFiles);
         if(!sameArtifact) throw apiError(409,'BUILD_IDEMPOTENCY_CONFLICT','This client build ID was already used for different build content.');
         return {build:existingBuild,version:savedVersion,sourceRunResult:savedVersion.source_run_result,reused:true};
       }
