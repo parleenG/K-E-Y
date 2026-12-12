@@ -83,7 +83,9 @@ export function createMaxChatRouter({
       }
     }
 
-    const result = await inferenceAdapter.generate({ messages: req.body?.messages, workspaceContext });
+    const result = workspaceContext
+      ? await inferenceAdapter.generate({ messages: req.body?.messages, workspaceContext })
+      : await inferenceAdapter.generate({ messages: req.body?.messages });
     if (typeof result?.text !== 'string' || !result.text.trim()) throw apiError(502, 'MAX_INFERENCE_RESPONSE_INVALID', 'MAX managed intelligence returned an empty response.');
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ reply: result.text.trim().slice(0, 6000), model: result.model || null, inference: 'key-managed', workspaceContext: workspaceContext ? (workspaceContext.available === false ? 'not-indexed' : 'included') : 'not-requested' });
