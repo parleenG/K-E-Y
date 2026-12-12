@@ -112,7 +112,10 @@ export function createMaxInferenceAdapter({
             stream: false
           })
         });
-        if (!response.ok) throw inferenceError(502, 'MAX_INFERENCE_UPSTREAM_ERROR', 'MAX managed intelligence could not complete this response.');
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw inferenceError(502, 'MAX_INFERENCE_UPSTREAM_ERROR', 'MAX managed intelligence could not complete this response.');
+        }
         const bytes = await readLimitedBody(response);
         let payload;
         try { payload = JSON.parse(bytes.toString('utf8')); }
