@@ -31,6 +31,8 @@ By default, the chat endpoint sends only the recent MAX conversation messages. W
 
 ## Workspace-aware MAX Pro conversations
 
+Workspace context is disabled by default. A MAX Pro user must explicitly enable the persistent companion setting before the client requests workspace context; turning it off immediately returns MAX to ordinary conversation-only requests.
+
 When the authenticated MAX Pro client requests workspace context, the chat API loads the selected workspace metadata index inside a workspace-scoped database transaction. The browser may identify the active workspace, but the server resolves that ID against the authenticated session's membership list before reading it; arbitrary workspace IDs are rejected. If no active workspace is available, the request fails clearly instead of silently answering without workspace context. Subscription entitlement is checked server-side before reading the index.
 
 The inference request may include a compact allowlisted summary of project names, agent roles/status/model IDs, recent run/task metadata, build status/version and provider connection status. Chat-session rows, event contents, prompts, task instructions, provider credentials, usage-ledger rows and generated source are not included. Context is bounded to a small recent sample and carries the index timestamp and 500-record coverage caveat. If no index exists, MAX is explicitly told that workspace-specific claims cannot be made and the API reports `not-indexed`.
