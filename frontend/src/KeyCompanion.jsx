@@ -447,12 +447,15 @@ export default function KeyCompanion() {
       void startTokenReport(period);
       return;
     }
-    const guided = findAndGuide(query);
-    if (guided) {
-      const reply = 'On it! I will guide you to the right place.';
-      setMessages((items) => [...items, { role: 'assistant', text: reply }]);
-      speak(reply);
-      return;
+    const navigationIntent = /^(open|show|go to|take me to|find|where is|navigate to)\\b/.test(lower) || /\\b(connect providers|show agents|open settings)\\b/.test(lower);
+    if (navigationIntent) {
+      const guided = findAndGuide(query);
+      if (guided) {
+        const reply = 'On it! I will guide you to the right place.';
+        setMessages((items) => [...items, { role: 'assistant', text: reply }]);
+        speak(reply);
+        return;
+      }
     }
     void requestMaxAssistantReply(query);
   }, [assistantState.status, findAndGuide, requestMaxAssistantReply, speak, startTokenReport, startWatchtower, startWorkspaceAnalysis]);
@@ -935,7 +938,7 @@ export default function KeyCompanion() {
             </div>
           )}
           <div className="key-companion-messages" aria-live="polite">{messages.slice(-30).map((message, index) => <div key={index + '-' + message.role} className={'key-companion-message ' + message.role}>{message.text}</div>)}{assistantState.status === 'running' && <div className="key-companion-message assistant key-companion-thinking">MAX is thinking…</div>}</div>
-          <small className="key-companion-managed-note">MAX replies use K.E.Y.'s managed assistant service, not your connected provider accounts or their quotas.</small>
+          <small className="key-companion-managed-note">When available, MAX replies use K.E.Y.'s managed assistant service, not your connected provider accounts or their quotas.</small>
           <div className="key-companion-shortcuts">
             <button type="button" onClick={() => sendMessage('connect providers')}>Providers</button><button type="button" onClick={startWorkspaceAnalysis} disabled={analysisState.status === 'running'}>{analysisState.status === 'running' ? 'Analyzing…' : isMaxPro ? 'Analyze workspace' : 'Analyze · Pro'}</button><button type="button" onClick={startWorkspaceScan} disabled={scanState.status === 'scanning'}>{scanState.status === 'scanning' ? 'Scanning…' : 'Workspace scan'}</button><button type="button" onClick={startWorkspaceIndex} disabled={indexState.status === 'scanning'}>{indexState.status === 'scanning' ? 'Indexing…' : isMaxPro ? 'Index workspace' : 'Index · Pro'}</button><button type="button" onClick={() => sendMessage('open agents')}>Agents</button><button type="button" onClick={startWatchtower} disabled={watchtowerState.status === 'running'}>{watchtowerState.status === 'running' ? 'Watching…' : isMaxPro ? 'Watchtower' : 'Watchtower · Pro'}</button><button type="button" onClick={() => startTokenReport('week')} disabled={usageReportState.status === 'running'}>{isMaxPro ? 'Token report' : 'Token report · Pro'}</button><button type="button" onClick={() => sendMessage('open usage')}>Usage</button><button type="button" onClick={() => setGiftOpen((value) => !value)}>🎁 Gifts</button><button type="button" onClick={() => setSettingsOpen((value) => !value)}>⚙ Settings</button>
           </div>
