@@ -144,6 +144,28 @@ test('provider executor fails over to a distinct workspace connection after a ra
   assert.equal(JSON.stringify(result).includes('fallback-secret'),false);
 });
 
+test('provider executor aborts a cancelled request without trying fallback providers',async()=>{
+  const controller=new AbortController();
+  let calls=0,requestStarted;
+  const started=new Promise(resolve=>{requestStarted=resolve;});
+  const execute=createProviderTaskExecutor({
+    databaseContext:context,credentialBroker,
+    fetchImpl:async(_url,options)=>{
+      calls++;
+      requestStarted();
+      return new Promise((_resolve,reject)=>{
+        if(options.signal.aborted) { reject(Object.assign(new Error('Aborted'),{name:'AbortError'})); return; }
+        options.signal.addEventListener('abort',()=>reject(Object.assign(new Error('Aborted'),{name:'AbortError'})),{once:true});
+      });
+    }
+  });
+  const pending=execute({userId:'user-1',workspaceId:'workspace-1',signal:controller.signal,task:{...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}}});
+  await started;
+  controller.abort();
+  await assert.rejects(pending,{code:'TASK_CANCELLED'});
+  assert.equal(calls,1);
+});
+
 test('provider executor does not fail over on a non-retryable model rejection',async()=>{
   let calls=0;
   const execute=createProviderTaskExecutor({

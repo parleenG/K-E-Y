@@ -21,12 +21,14 @@ export function createTaskWorker({
   concurrency=2,
   leaseDurationMs=90000,
   heartbeatIntervalMs=30000,
+  cancellationPollIntervalMs=1000,
   logger={error(){}}
 }={}) {
   if(typeof executeTask!=='function') throw new TypeError('executeTask adapter is required.');
   if(typeof findCandidates!=='function') throw new TypeError('findCandidates service query is required.');
   const leaseMs=Math.max(10,Math.min(900000,Number(leaseDurationMs)||90000));
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
+  const cancellationPollMs=Math.max(10,Math.min(30000,Number(cancellationPollIntervalMs)||1000));
   let stopped=false;
 
   async function claim(candidate) {
@@ -195,6 +197,13 @@ export function createTaskWorker({
     });
   }
 
+  async function runIsActive(candidate) {
+    return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const result=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
+      return result.rowCount===1&&['queued','running'].includes(result.rows[0].status);
+    });
+  }
+
   async function processCandidate(candidate) {
     const currentRun=await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const result=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
@@ -215,6 +224,23 @@ export function createTaskWorker({
     await releaseCandidate(candidate);
     if(!task) return false;
     let outcome;
+    const controller=new AbortController();
+    let cancellationCheckInFlight=null;
+    const checkCancellation=async()=>{
+      if(controller.signal.aborted||cancellationCheckInFlight) return cancellationCheckInFlight;
+      cancellationCheckInFlight=(async()=>{
+        try {
+          if(!await runIsActive(candidate)) controller.abort();
+        } catch(error) {
+          logger.error('KEY worker cancellation check failed',{runId:candidate.runId,code:failure(error).code});
+        }
+      })().finally(()=>{cancellationCheckInFlight=null;});
+      return cancellationCheckInFlight;
+    };
+    await checkCancellation();
+    if(controller.signal.aborted) return true;
+    const cancellationTimer=setInterval(()=>{void checkCancellation();},cancellationPollMs);
+    cancellationTimer.unref?.();
     let heartbeatInFlight=null;
     const heartbeat=async()=>{
       if(heartbeatInFlight) return heartbeatInFlight;
@@ -231,15 +257,18 @@ export function createTaskWorker({
     const timer=setInterval(()=>{void heartbeat();},heartbeatMs);
     timer.unref?.();
     try {
-      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
+      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
       outcome={ok:true,result};
     } catch(error) {
       logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
       outcome={ok:false,error};
     } finally {
       clearInterval(timer);
+      clearInterval(cancellationTimer);
       if(heartbeatInFlight) await heartbeatInFlight;
+      if(cancellationCheckInFlight) await cancellationCheckInFlight;
     }
+    if(controller.signal.aborted) return true;
     await settle(candidate,task,outcome);
     return true;
   }
