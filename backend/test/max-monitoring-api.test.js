@@ -16,7 +16,7 @@ function fixture(subscription = { plan_code: 'pro', subscription_status: 'active
       if (sql.includes('FROM public.max_monitoring_jobs')) return { rowCount: saved ? 1 : 0, rows: saved ? [saved] : [] };
       if (sql.includes('INSERT INTO public.max_monitoring_jobs')) {
         const preferencesOnly = sql.includes('notifications_enabled');
-        saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: {}, notifications_enabled: preferencesOnly ? values[3] : (saved?.notifications_enabled ?? true), last_findings_hash: null, acknowledged_report_hash: null, acknowledged_at: null };
+        saved = { ...(saved || {}), enabled: preferencesOnly ? false : values[3], interval_seconds: 21600, last_scanned_at: null, next_run_at: new Date(), last_error_code: null, last_findings: saved?.last_findings ?? {}, notifications_enabled: preferencesOnly ? values[3] : (saved?.notifications_enabled ?? true), last_findings_hash: saved?.last_findings_hash ?? null, acknowledged_report_hash: saved?.acknowledged_report_hash ?? null, acknowledged_at: saved?.acknowledged_at ?? null };
         return { rowCount: 1, rows: [saved] };
       }
       if (sql.includes('UPDATE public.max_monitoring_jobs')) {
@@ -80,6 +80,9 @@ test('MAX Pro can independently control in-app alert visibility and acknowledge 
     assert.equal(preference.status, 200);
     assert.equal((await preference.json()).monitoring.notificationsEnabled, false);
     assert.equal(fx.getSaved().enabled, false, 'notification preference must not enable or pause monitoring');
+    const monitoring = await fetch(base, { method: 'PUT', headers, body: JSON.stringify({ workspaceId: fx.workspaceId, enabled: true }) });
+    assert.equal(monitoring.status, 200);
+    assert.equal((await monitoring.json()).monitoring.notificationsEnabled, false, 'enabling monitoring must preserve the alert preference');
 
     fx.getSaved().last_findings = { generatedAt: '2026-12-12T12:00:00.000Z', findings: [{ type: 'failed_workflows' }] };
     fx.getSaved().last_findings_hash = 'a'.repeat(64);
