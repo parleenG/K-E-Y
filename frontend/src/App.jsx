@@ -4,6 +4,7 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
+import LandingPage from './LandingPage.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -4932,6 +4933,31 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 // ============================================================================
 
 function KEYOSApp() {
+  const [showLanding, setShowLanding] = useState(true);
+
+  // Transition from landing page to authenticated workspace after first interaction
+  useEffect(() => {
+    const handleInteraction = () => {
+      setShowLanding(false);
+    };
+
+    const timeoutId = setTimeout(() => {
+      // Auto-transition after 3 seconds
+      setShowLanding(false);
+    }, 3000);
+
+    const cleanup = () => {
+      clearTimeout(timeoutId);
+      window.removeEventListener('click', handleInteraction);
+      window.removeEventListener('keydown', handleInteraction);
+    };
+
+    window.addEventListener('click', handleInteraction);
+    window.addEventListener('keydown', handleInteraction);
+
+    return cleanup;
+  }, []);
+
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -6622,10 +6648,10 @@ Return ONLY valid JSON matching this schema:
   const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
 
   return (
-    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
+    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-col bg-white text-slate-900">
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-lg lg:hidden"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
@@ -6633,58 +6659,58 @@ Return ONLY valid JSON matching this schema:
             role="dialog"
             aria-modal="true"
             aria-label="Main navigation"
-            className="key-mobile-nav w-64 max-w-[82vw] h-full bg-white border-r border-slate-200 p-3 flex flex-col justify-between overflow-y-auto"
+            className="key-mobile-nav w-full max-w-full h-full bg-white border-t border-slate-200 p-4 flex flex-col justify-between overflow-y-auto rounded-b-lg space-y-2"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between px-2 py-1.5">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-slate-950 flex items-center justify-center overflow-hidden"><img src="/key-logo.svg" alt="K.E.Y." className="w-7 h-7 object-contain" /></div>
-                  <span className="text-sm font-semibold text-slate-900">K.E.Y.</span>
+            <div className="flex items-center justify-between px-2 py-1.5 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden">
+                  <img src="/key-logo.svg" alt="K.E.Y." className="w-7 h-7 object-contain" />
                 </div>
-                <button ref={mobileNavCloseRef} type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" className="p-1 text-slate-500">
-                  <X className="w-4 h-4" />
-                </button>
+                <span className="text-sm font-semibold text-slate-900">K.E.Y.</span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => { handleNewChat(); setMobileNavOpen(false); }}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
-              >
-                <MessageSquarePlus className="w-3.5 h-3.5" />
-                <span>New Chat</span>
+              <button ref={mobileNavCloseRef} type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" className="p-1.5 text-slate-500">
+                <X className="w-4 h-4" />
               </button>
-
-              <nav className="space-y-0.5">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMobileNavOpen(false);
-                      }}
-                      aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition ${
-                        active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.count != null && (
-                        <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </nav>
             </div>
+
+            <button
+              type="button"
+              onClick={() => { handleNewChat(); setMobileNavOpen(false); }}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-xs"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>New Chat</span>
+            </button>
+
+            <nav className="space-y-1.5 w-full">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileNavOpen(false);
+                    }}
+                    aria-current={active ? 'page' : undefined}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.count != null && (
+                      <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </aside>
         </div>
       )}
@@ -6695,9 +6721,9 @@ Return ONLY valid JSON matching this schema:
         }`}
       >
         <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
-          <div className="flex items-center justify-between px-1.5 py-1">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-black flex items-center justify-center shrink-0 overflow-hidden">
+          <div className="flex items-center justify-between px-1.5 py-1 border-b border-slate-200">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
                 <img src="/key-mark.svg" alt="K.E.Y." className="w-full h-full object-contain" />
               </div>
               {!sidebarCollapsed && (
@@ -6712,7 +6738,7 @@ Return ONLY valid JSON matching this schema:
               onClick={() => setSidebarCollapsed((c) => !c)}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-expanded={!sidebarCollapsed}
-              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+              className="p-1.5 rounded-md hover:text-slate-700 hover:bg-slate-100 transition-colors"
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
               {sidebarCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
@@ -6723,13 +6749,13 @@ Return ONLY valid JSON matching this schema:
             type="button"
             onClick={handleNewChat}
             title="Start a new chat thread"
-            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-2xs"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-xs"
           >
             <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
             {!sidebarCollapsed && <span>New Chat</span>}
           </button>
 
-          <nav className="space-y-0.5">
+          <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -6740,20 +6766,16 @@ Return ONLY valid JSON matching this schema:
                   onClick={() => setActiveTab(item.id)}
                   title={sidebarCollapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                    active
-                      ? 'bg-blue-50 text-blue-700'
-                      : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-500'}`} />
-                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
                   </span>
-                  {!sidebarCollapsed && item.count != null && (
-                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 tabular-nums">
-                      {item.count}
-                    </span>
+                  {item.count != null && (
+                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
                   )}
                 </button>
               );
@@ -6819,7 +6841,22 @@ Return ONLY valid JSON matching this schema:
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      {showLanding ? (
+        <LandingPage />
+      ) : (
+        <>
+          <main className="flex-1 overflow-y-auto p-4 lg:p-6 lg:w-0">
+          </main>
+
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+
+          <main className="flex-1 overflow-y-auto p-4 lg:p-6 lg:w-0">
+          </main>
+
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
           <div className="flex items-center gap-2 min-w-0">
             <button
