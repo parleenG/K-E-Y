@@ -2826,9 +2826,16 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast(data.message || 'Payment provider checkout unavailable.', 'error');
         return;
       }
-      if (data.checkoutUrl) {
-        window.location.assign(data.checkoutUrl);
+      if (!data.checkoutUrl) {
+        showToast('The billing service did not return a checkout destination.', 'error');
+        return;
       }
+      const checkoutUrl = new URL(data.checkoutUrl, window.location.origin);
+      if (checkoutUrl.protocol !== 'https:' && checkoutUrl.origin !== window.location.origin) {
+        showToast('The billing service returned an invalid checkout destination.', 'error');
+        return;
+      }
+      window.location.assign(checkoutUrl.href);
     } catch {
       showToast('Unable to reach billing service.', 'error');
     } finally {
@@ -2849,7 +2856,7 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast(data.message || 'Cancellation failed.', 'error');
       } else {
         showToast('Subscription set to cancel at period end.', 'info');
-        loadBilling();
+        await loadBilling();
       }
     } catch {
       showToast('Unable to reach the billing service. Your subscription status was not changed.', 'error');
