@@ -19,7 +19,7 @@ import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from
 import { createAllowedOrigins, isAllowedOrigin } from './security/origin-policy.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
-const allowedOrigins=createAllowedOrigins(allowedOrigin);
+const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
 const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
   ? (options)=>createRedisRateLimiter({credentialBroker,...options})
