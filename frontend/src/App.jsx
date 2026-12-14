@@ -4,7 +4,6 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import LandingPage from './LandingPage.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -4605,8 +4604,8 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       if (!res.ok) {
         setErrorMsg(
           data?.error?.code === 'AGE_GATE'
-            ? 'Registration denied: 18+ age verification failed on server.'
-            : 'Unable to complete registration. Verify your details and password length (12+ chars).'
+            ? 'Registration denied: the server could not verify the required 18+ eligibility.'
+            : data?.error?.message || 'Registration could not be completed. Check the details and password requirements.'
         );
         return;
       }
@@ -5059,31 +5058,6 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 // ============================================================================
 
 function KEYOSApp() {
-  const [showLanding, setShowLanding] = useState(true);
-
-  // Transition from landing page to authenticated workspace after first interaction
-  useEffect(() => {
-    const handleInteraction = () => {
-      setShowLanding(false);
-    };
-
-    const timeoutId = setTimeout(() => {
-      // Auto-transition after 3 seconds
-      setShowLanding(false);
-    }, 3000);
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('click', handleInteraction);
-      window.removeEventListener('keydown', handleInteraction);
-    };
-
-    window.addEventListener('click', handleInteraction);
-    window.addEventListener('keydown', handleInteraction);
-
-    return cleanup;
-  }, []);
-
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -6985,10 +6959,7 @@ Return ONLY valid JSON matching this schema:
         </div>
       </aside>
 
-      {showLanding ? (
-        <LandingPage />
-      ) : (
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <header className="key-app-header h-12 px-3 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
             <div className="key-app-header-left flex items-center gap-2 min-w-0">
               <button
@@ -7467,7 +7438,6 @@ Return ONLY valid JSON matching this schema:
           </main>
         )}
       </div>
-    )}
       {inspectedTask && (
         <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
           <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
