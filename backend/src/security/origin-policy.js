@@ -7,11 +7,11 @@ export function normalizeOrigin(value) {
   }
 }
 
-export function createAllowedOrigins(configuredOrigins = '') {
+export function createAllowedOrigins(configuredOrigins = '', production = false) {
   const configured = Array.isArray(configuredOrigins)
     ? configuredOrigins
     : String(configuredOrigins || '').split(',');
-  const values = [...configured, 'http://localhost:5173', 'http://127.0.0.1:5173'];
+  const values = production ? configured : [...configured, 'http://localhost:5173', 'http://127.0.0.1:5173'];
   return new Set(values.map(normalizeOrigin).filter(Boolean));
 }
 
