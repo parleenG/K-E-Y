@@ -2771,25 +2771,36 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
   const [billing, setBilling] = useState(null);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadingBilling, setLoadingBilling] = useState(true);
+  const [billingError, setBillingError] = useState('');
 
   const loadBilling = useCallback(async () => {
+    setLoadingBilling(true);
+    setBillingError('');
     try {
       const plansRes = await fetch('/api/v1/billing/plans');
-      if (plansRes.ok) {
-        const pd = await plansRes.json();
-        setPlans(pd.plans || []);
-      }
+      if (!plansRes.ok) throw new Error('Plans are temporarily unavailable.');
+      const plansData = await plansRes.json();
+      setPlans(Array.isArray(plansData.plans) ? plansData.plans : []);
+
       if (authUser) {
-        const stRes = await fetch('/api/v1/billing/status', {
+        const statusRes = await fetch('/api/v1/billing/status', {
           credentials: 'include',
           headers: { 'x-workspace-id': workspaceId }
         });
-        if (stRes.ok) {
-          setBilling(await stRes.json());
+        if (!statusRes.ok) {
+          throw new Error(statusRes.status === 401
+            ? 'Sign in again to view workspace billing.'
+            : 'Unable to load workspace billing details.');
         }
+        setBilling(await statusRes.json());
+      } else {
+        setBilling(null);
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      setBillingError(error.message || 'Unable to load billing information.');
+    } finally {
+      setLoadingBilling(false);
     }
   }, [authUser, workspaceId]);
 
@@ -2843,6 +2854,30 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast('Subscription set to cancel at period end.', 'info');
         loadBilling();
       }
+    } catch {
+      showToast('Unable to reach the billing service. Your subscription status was not changed.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefundRequest = async (invoiceId) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(invoiceId)}/refund`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-workspace-id': workspaceId }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Refund request could not be submitted.', 'error');
+        return;
+      }
+      showToast('Refund request recorded.', 'info');
+      await loadBilling();
+    } catch {
+      showToast('Unable to reach the billing service. No refund confirmation was received.', 'error');
     } finally {
       setLoading(false);
     }
@@ -2866,6 +2901,25 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
           )
         }
       />
+
+      {billingError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800" role="alert">
+          <span>{billingError}</span>
+          <button type="button" onClick={loadBilling} disabled={loadingBilling} className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-medium text-rose-700 disabled:opacity-50">
+            {loadingBilling ? 'Retrying…' : 'Retry'}
+          </button>
+        </div>
+      )}
+      {loadingBilling && plans.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-500" role="status">
+          Loading available plans…
+        </div>
+      )}
+      {!loadingBilling && !billingError && plans.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-500">
+          No plans are currently available.
+        </div>
+      )}
 
       {billing && !billing.providerConfigured && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -2937,18 +2991,9 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
                 {inv.status === 'paid' && !inv.refund_status && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(inv.id)}/refund`, {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: { 'x-workspace-id': workspaceId }
-                      });
-                      if (res.ok) {
-                        showToast('Refund request recorded.', 'info');
-                        loadBilling();
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
+                    disabled={loading}
+                    onClick={() => handleRefundRequest(inv.id)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
                   >
                     Request Refund
                   </button>
