@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { withUserTransaction } from '../db/pool.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 const scrypt=promisify(scryptCallback);
 const SESSION_DAYS=30;
@@ -117,11 +118,11 @@ export function createAuthRouter({
 
   const allowedOrigins = webOrigin instanceof Set
     ? webOrigin
-    : new Set(String(webOrigin).split(',').map((value) => value.trim()).filter(Boolean));
+    : createAllowedOrigins(webOrigin,production);
 
   function assertSameOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&!allowedOrigins.has(origin))) {
+    if(!isAllowedOrigin(origin,allowedOrigins,production)) {
       throw new AuthInputError('Request origin is not allowed.',403,'ORIGIN_NOT_ALLOWED');
     }
   }

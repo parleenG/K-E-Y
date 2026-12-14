@@ -9,7 +9,7 @@ test('orchestrator workspace exposes distinct empty and active polish hooks', ()
   assert.match(app, /key-orchestrator--empty/);
   assert.match(app, /key-orchestrator--active/);
   assert.match(app, /key-orchestrator__composer/);
-  assert.match(app, /key-orchestrator__suggestions/);
+  assert.doesNotMatch(app, /key-orchestrator__intro|key-orchestrator__suggestions/);
 });
 
 test('orchestrator prompt fields have accessible labels', () => {

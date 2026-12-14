@@ -1281,36 +1281,18 @@ function OrchestratorWorkspace({
     setRoutingPopoverOpen(false);
   };
 
-  const starterWorkflows = [
-    {
-      label: 'Build a scientific calculator app',
-      prompt: 'Build a sleek, fully functional scientific calculator web app with keyboard support, calculation history tape, and clean responsive design.'
-    },
-    {
-      label: 'Design resilient API architecture',
-      prompt: 'Design a multi-tenant REST & SSE orchestration API with rate limiting, idempotency keys, and PostgreSQL schema migrations.'
-    },
-    {
-      label: 'Security & BYOK threat audit',
-      prompt: 'Audit a local-first AI application for SSRF, XSS, credential leakage, and session fixation vulnerabilities with concrete mitigations.'
-    }
-  ];
-
   if (orderedRuns.length === 0) {
     return (
       <div className="key-orchestrator key-orchestrator--empty flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-8 overflow-y-auto">
         <div className="w-full max-w-2xl space-y-6">
-          <div className="key-orchestrator__intro text-center space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-medium">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{activeProject?.name || 'Core Workspace'} · {eligibleModelCount} Active Models</span>
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div>
+              <h1 className="text-base font-semibold text-slate-900">New task</h1>
+              <p className="mt-0.5 text-xs text-slate-500">{activeProject?.name || 'Core Workspace'}</p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight">
-              What should KEY orchestrate?
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
-              Describe a complex objective. KEY decomposes it into a verified multi-agent DAG, shares selective context, and synthesizes the deliverable.
-            </p>
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">
+              {eligibleModelCount} connected models
+            </span>
           </div>
 
           <form
@@ -1444,18 +1426,6 @@ function OrchestratorWorkspace({
             </div>
           </form>
 
-          <div className="key-orchestrator__suggestions flex flex-wrap items-center justify-center gap-2">
-            {starterWorkflows.map((sw, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setPrompt(sw.prompt)}
-                className="px-3 py-1.5 rounded-full bg-white hover:bg-slate-100 border border-slate-200/80 text-xs text-slate-600 hover:text-slate-900 transition"
-              >
-                {sw.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
     );
@@ -7519,7 +7489,7 @@ Return ONLY valid JSON matching this schema:
         onNewChat={handleNewChat}
       />
 
-      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} />
+      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} onSubmitObjective={handleSubmitObjective} canOrchestrate={backendOnline && Boolean(authUser?.id)} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
