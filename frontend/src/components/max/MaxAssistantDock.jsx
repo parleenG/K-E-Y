@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowUpRight, Box, Command, Mic, MicOff, Send, Server, Volume2, VolumeX, X } from 'lucide-react';
+import { isBuildObjective } from './max-intent.js';
 const Max3DCharacter = lazy(() => import('./Max3DCharacter.jsx').then((module) => ({ default: module.Max3DCharacter })));
 
 function MaxCharacterFallback({ size = 220 }) {
@@ -98,11 +99,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       return;
     }
 
-    const isBuildObjective = /^(build|create|develop|implement|generate|make|execute|run)\b/i.test(objective)
-      || /\b(please|could you|can you)\s+(build|create|develop|implement|generate)\b/i.test(objective)
-      || /\bi want you to\s+(build|create|develop|implement|generate)\b/i.test(objective);
-
-    if (isBuildObjective) {
+    if (isBuildObjective(objective)) {
       if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
         addMaxMessage('Sign in to an available K.E.Y. workspace before I can hand a build objective to the Orchestrator.');
         return;
