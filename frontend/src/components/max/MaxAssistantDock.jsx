@@ -29,6 +29,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [thinking, setThinking] = useState(false);
   const [characterState, setCharacterState] = useState('idle');
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([
@@ -73,7 +74,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
 
   const submitMessage = async (raw) => {
     const objective = String(raw || '').trim();
-    if (!objective) return;
+    if (!objective || thinking) return;
     setInput('');
     setMessages((previous) => [...previous, { id: `user-${Date.now()}`, role: 'user', text: objective }]);
 
@@ -84,21 +85,69 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       return;
     }
 
-    if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
-      addMaxMessage('I can open workspace areas, but starting a run requires an authenticated workspace and a connected provider session.');
+    const isBuildObjective = /^(build|create|develop|implement|generate|make|execute|run)\\b/i.test(objective)
+      || /\\b(please|could you|can you)\\s+(build|create|develop|implement|generate)\\b/i.test(objective)
+      || /\\bi want you to\\s+(build|create|develop|implement|generate)\\b/i.test(objective);
+
+    if (isBuildObjective) {
+      if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
+        addMaxMessage('Sign in to an available K.E.Y. workspace before I can hand a build objective to the Orchestrator.');
+        return;
+      }
+      setCharacterState('thinking');
+      onNavigate?.('orchestrator');
+      setOpen(false);
+      try {
+        void Promise.resolve(onSubmitObjective({ objective, attachments: [], buildId: null })).catch((error) => {
+          addMaxMessage(error?.message || 'The Orchestrator could not accept that objective. Please try again from its workspace.');
+        });
+        setCharacterState('idle');
+        addMaxMessage('I’m handing that build objective to the K.E.Y. Orchestrator. You can follow its live run in the Orchestrator workspace.');
+      } catch (error) {
+        setCharacterState('idle');
+        addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from its workspace.');
+      }
       return;
     }
 
+    if (!canOrchestrate) {
+      addMaxMessage('Sign in and make sure the K.E.Y. backend is available before starting a conversation with me.');
+      return;
+    }
+
+    const history = [
+      ...messages.slice(-10).map((message) => ({
+        role: message.role === 'user' ? 'user' : 'assistant',
+        content: message.text
+      })),
+      { role: 'user', content: objective }
+    ];
+    setThinking(true);
     setCharacterState('thinking');
-    onNavigate?.('orchestrator');
-    setOpen(false);
     try {
-      void onSubmitObjective({ objective, attachments: [], buildId: null });
-      setCharacterState('idle');
-      addMaxMessage('I’m handing that objective to the K.E.Y. Orchestrator now. Check the Orchestrator workspace for its live run status.');
+      const response = await fetch('/api/v1/max/chat', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(body?.error?.message || 'MAX could not complete this response.');
+        error.code = body?.error?.code;
+        throw error;
+      }
+      const reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+      if (!reply) throw new Error('MAX returned an empty response.');
+      addMaxMessage(reply);
     } catch (error) {
+      const message = error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
+        ? 'My independent reasoning service is not connected yet. I can still open workspace areas and hand build objectives to the Orchestrator.'
+        : error.message || 'I could not complete that response. Please try again.';
+      addMaxMessage(message);
+    } finally {
+      setThinking(false);
       setCharacterState('idle');
-      addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from the Orchestrator workspace.');
     }
   };
 
@@ -184,7 +233,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-blue-700">Personal workspace companion</p>
                   <h3 className="mt-2 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">At your service.</h3>
                   <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Give me an objective and I’ll pass it to the Orchestrator, or ask me to open a workspace area.
+                    Ask me questions about K.E.Y. or general topics. For build objectives, I’ll hand the work to the Orchestrator.
                   </p>
                   <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-2.5 py-1.5 text-[10px] text-slate-600">
                     <span className={`h-2 w-2 rounded-full ${characterState === 'listening' ? 'animate-pulse bg-emerald-500' : characterState === 'thinking' ? 'animate-pulse bg-amber-500' : 'bg-slate-400'}`} />
@@ -203,6 +252,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
                     </div>
                   </div>
                 ))}
+                {thinking && <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs italic text-slate-500">MAX is thinking…</div>}
                 <div ref={messagesEndRef} />
               </div>
 
@@ -226,12 +276,12 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
                   <button type="button" onClick={listening ? stopListening : startListening} aria-label={listening ? 'Stop listening' : 'Talk to MAX'} className={`mb-0.5 rounded-xl p-2.5 transition ${listening ? 'bg-rose-50 text-rose-600' : 'text-slate-600 hover:bg-slate-200'}`}>
                     {listening ? <MicOff size={18} /> : <Mic size={18} />}
                   </button>
-                  <button type="submit" disabled={!input.trim()} aria-label="Send to MAX" className="mb-0.5 rounded-xl bg-blue-600 p-2.5 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="submit" disabled={!input.trim() || thinking} aria-label="Send to MAX" className="mb-0.5 rounded-xl bg-blue-600 p-2.5 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
                     <Send size={17} />
                   </button>
                 </form>
                 <div className="mt-2 flex items-center justify-between gap-3 px-1">
-                  <p className="text-[10px] text-slate-400">Objectives are sent to the K.E.Y. Orchestrator; workspace navigation stays local.</p>
+                  <p className="text-[10px] text-slate-400">MAX answers through its separate managed service; build execution stays with the Orchestrator.</p>
                   <button type="button" onClick={() => setVoiceEnabled((value) => !value)} aria-label={voiceEnabled ? 'Mute MAX' : 'Enable MAX voice'} className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-slate-500 hover:text-slate-800">
                     {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
                     {voiceEnabled ? 'Voice on' : 'Voice off'}
