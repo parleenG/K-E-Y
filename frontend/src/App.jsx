@@ -67,7 +67,7 @@ import {
   VolumeX,
   CircleHelp
 } from 'lucide-react';
-import { ToastProvider } from './context/ToastContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
 
 // ============================================================================
@@ -1509,7 +1509,7 @@ function OrchestratorWorkspace({
                           onClick={() => onRetryRun(run.id)}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium transition"
                         >
-                          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                          <RefreshCw className="w-2.5 h-2.5" />
                           <span>Retry</span>
                         </button>
                       )}
@@ -1634,8 +1634,11 @@ function OrchestratorWorkspace({
                         <CitationRenderer
                           content={run.finalOutput || ''}
                           citations={run.citations.map((cit) => ({
-                            url: `key://citation/${cit.source}:${cit.id}`,
-                            title: cit.source
+                            url: `key://citation/${cit.source || 'unknown'}:${cit.id ?? 'unknown'}`,
+                            title: cit.title || cit.source || 'Source details',
+                            source: cit.source,
+                            id: cit.id,
+                            excerpt: cit.excerpt
                           }))}
                         />
                       )}
@@ -2352,7 +2355,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
         )}
         {serverUsage.events.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-left text-[11px]">
+            <table className="w-full text-left text-[11px]">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                 <tr><th className="px-3 py-2">Provider / model</th><th className="px-3 py-2">Outcome</th><th className="px-3 py-2">Usage</th><th className="px-3 py-2 text-right">Input</th><th className="px-3 py-2 text-right">Output</th><th className="px-3 py-2 text-right">Cached input</th><th className="px-3 py-2 text-right">Cache creation</th><th className="px-3 py-2 text-right">Reasoning</th><th className="px-3 py-2 text-right">Server estimate</th><th className="px-3 py-2">Pricing</th><th className="px-3 py-2">Started</th></tr>
               </thead>
@@ -2433,7 +2436,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
         </div>
         {filteredRows.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-left text-xs">
+            <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Run / task</th>
@@ -2768,25 +2771,33 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
   const [billing, setBilling] = useState(null);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadingBilling, setLoadingBilling] = useState(true);
+  const [billingError, setBillingError] = useState('');
 
   const loadBilling = useCallback(async () => {
+    setLoadingBilling(true);
+    setBillingError('');
     try {
       const plansRes = await fetch('/api/v1/billing/plans');
-      if (plansRes.ok) {
-        const pd = await plansRes.json();
-        setPlans(pd.plans || []);
-      }
+      if (!plansRes.ok) throw new Error('Plans are temporarily unavailable.');
+      const plansData = await plansRes.json();
+      setPlans(Array.isArray(plansData.plans) ? plansData.plans : []);
       if (authUser) {
-        const stRes = await fetch('/api/v1/billing/status', {
+        const statusRes = await fetch('/api/v1/billing/status', {
           credentials: 'include',
           headers: { 'x-workspace-id': workspaceId }
         });
-        if (stRes.ok) {
-          setBilling(await stRes.json());
+        if (!statusRes.ok) {
+          throw new Error(statusRes.status === 401 ? 'Sign in again to view workspace billing.' : 'Unable to load workspace billing details.');
         }
+        setBilling(await statusRes.json());
+      } else {
+        setBilling(null);
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      setBillingError(error.message || 'Unable to load billing information.');
+    } finally {
+      setLoadingBilling(false);
     }
   }, [authUser, workspaceId]);
 
@@ -2815,9 +2826,16 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast(data.message || 'Payment provider checkout unavailable.', 'error');
         return;
       }
-      if (data.checkoutUrl) {
-        window.location.assign(data.checkoutUrl);
+      if (!data.checkoutUrl) {
+        showToast('The billing service did not return a checkout destination.', 'error');
+        return;
       }
+      const checkoutUrl = new URL(data.checkoutUrl, window.location.origin);
+      if (checkoutUrl.protocol !== 'https:' && checkoutUrl.origin !== window.location.origin) {
+        showToast('The billing service returned an invalid checkout destination.', 'error');
+        return;
+      }
+      window.location.assign(checkoutUrl.href);
     } catch {
       showToast('Unable to reach billing service.', 'error');
     } finally {
@@ -2838,8 +2856,32 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast(data.message || 'Cancellation failed.', 'error');
       } else {
         showToast('Subscription set to cancel at period end.', 'info');
-        loadBilling();
+        await loadBilling();
       }
+    } catch {
+      showToast('Unable to reach the billing service. Your subscription status was not changed.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefundRequest = async (invoiceId) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(invoiceId)}/refund`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-workspace-id': workspaceId }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Refund request could not be submitted.', 'error');
+        return;
+      }
+      showToast('Refund request recorded.', 'info');
+      await loadBilling();
+    } catch {
+      showToast('Unable to reach the billing service. No refund confirmation was received.', 'error');
     } finally {
       setLoading(false);
     }
@@ -2864,6 +2906,20 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         }
       />
 
+      {billingError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800" role="alert">
+          <span>{billingError}</span>
+          <button type="button" onClick={loadBilling} disabled={loadingBilling} className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-medium text-rose-700 disabled:opacity-50">
+            {loadingBilling ? 'Retrying…' : 'Retry'}
+          </button>
+        </div>
+      )}
+      {loadingBilling && plans.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-500" role="status">Loading available plans…</div>
+      )}
+      {!loadingBilling && !billingError && plans.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs text-slate-500">No plans are currently available.</div>
+      )}
       {billing && !billing.providerConfigured && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
           Live Stripe checkout keys (`STRIPE_SECRET_KEY`) are not configured on this server. Paid upgrades remain disabled until verified payment credentials are set.
@@ -2934,18 +2990,9 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
                 {inv.status === 'paid' && !inv.refund_status && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(inv.id)}/refund`, {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: { 'x-workspace-id': workspaceId }
-                      });
-                      if (res.ok) {
-                        showToast('Refund request recorded.', 'info');
-                        loadBilling();
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
+                    disabled={loading}
+                    onClick={() => handleRefundRequest(inv.id)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 disabled:opacity-50"
                   >
                     Request Refund
                   </button>
@@ -3117,70 +3164,103 @@ function SettingsWorkspace({
   const [inviteRole, setInviteRole] = useState('member');
   const [invitations, setInvitations] = useState([]);
   const [lastToken, setLastToken] = useState('');
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [dataActionLoading, setDataActionLoading] = useState(false);
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser) {
+      setInvitations([]);
+      return undefined;
+    }
+    let cancelled = false;
     fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
       credentials: 'include',
       headers: { 'x-workspace-id': workspaceId }
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.invitations) setInvitations(d.invitations);
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load workspace invitations.');
+        return response.json();
       })
-      .catch(() => {});
-  }, [authUser, workspaceId]);
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.invitations)) setInvitations(data.invitations);
+      })
+      .catch((error) => {
+        if (!cancelled) showToast(error.message || 'Unable to load invitations.', 'warning');
+      });
+    return () => { cancelled = true; };
+  }, [authUser, workspaceId, showToast]);
 
   const handleInviteMember = async (e) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-workspace-id': workspaceId
-      },
-      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
-    });
-    const data = await res.json();
-    if (res.ok) {
+    if (!inviteEmail.trim() || inviteLoading) return;
+    setInviteLoading(true);
+    try {
+      const response = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'x-workspace-id': workspaceId },
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Failed to create invitation.', 'error');
+        return;
+      }
       setInviteEmail('');
       setLastToken(data.inviteToken || '');
-      setInvitations((prev) => [data.invitation, ...prev]);
+      if (data.invitation) setInvitations((prev) => [data.invitation, ...prev]);
       showToast('Workspace invitation created.', 'success');
-    } else {
-      showToast(data.message || 'Failed to create invitation.', 'error');
+    } catch {
+      showToast('Unable to reach the workspace invitation service.', 'error');
+    } finally {
+      setInviteLoading(false);
     }
   };
 
   const handleExportPersonalData = async () => {
-    const res = await fetch('/api/v1/account/export', { credentials: 'include' });
-    if (!res.ok) {
-      showToast('Sign in to export personal data.', 'error');
-      return;
+    if (dataActionLoading) return;
+    setDataActionLoading(true);
+    try {
+      const response = await fetch('/api/v1/account/export', { credentials: 'include' });
+      if (!response.ok) {
+        showToast(response.status === 401 ? 'Sign in to export personal data.' : 'Unable to export account data.', 'error');
+        return;
+      }
+      const data = await response.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `key-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Exported portable GDPR JSON archive.', 'success');
+    } catch {
+      showToast('Unable to export account data. Please try again.', 'error');
+    } finally {
+      setDataActionLoading(false);
     }
-    const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `key-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Exported portable GDPR JSON archive.', 'success');
   };
 
   const handleDeleteAccount = async () => {
-    if (!window.confirm('Permanently delete your account, owned workspaces, stored keys, and runs? This cannot be undone.')) {
-      return;
-    }
-    const res = await fetch('/api/v1/account', { method: 'DELETE', credentials: 'include' });
-    if (res.ok) {
+    if (dataActionLoading) return;
+    if (!window.confirm('Permanently delete your account, owned workspaces, stored keys, and runs? This cannot be undone.')) return;
+    setDataActionLoading(true);
+    try {
+      const response = await fetch('/api/v1/account', { method: 'DELETE', credentials: 'include' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Unable to delete account.', 'error');
+        return;
+      }
       onAuthCleared?.();
       showToast('Account and owned workspace data permanently erased.', 'info');
-    } else {
-      showToast('Unable to delete account.', 'error');
+    } catch {
+      showToast('Unable to reach the account service. The deletion status could not be confirmed.', 'error');
+    } finally {
+      setDataActionLoading(false);
     }
   };
 
@@ -3251,8 +3331,8 @@ function SettingsWorkspace({
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
               </select>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-                Send Invite
+              <button type="submit" disabled={inviteLoading || !inviteEmail.trim()} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium disabled:cursor-not-allowed disabled:opacity-50">
+                {inviteLoading ? 'Sending…' : 'Send Invite'}
               </button>
             </form>
             {lastToken && (
@@ -3276,14 +3356,16 @@ function SettingsWorkspace({
               <button
                 type="button"
                 onClick={handleExportPersonalData}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
+                disabled={dataActionLoading}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium disabled:opacity-50"
               >
                 Export Personal Data (.json)
               </button>
               <button
                 type="button"
                 onClick={handleDeleteAccount}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium"
+                disabled={dataActionLoading}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium disabled:opacity-50"
               >
                 Delete Account
               </button>
@@ -5025,12 +5107,7 @@ function KEYOSApp() {
   const [authUser, setAuthUser] = useState(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
-  const [toast, setToast] = useState(null);
-
-  const showToast = useCallback((message, type = 'info') => {
-    setToast({ id: Date.now(), message, type });
-    setTimeout(() => setToast(null), 3600);
-  }, []);
+  const { addToast: showToast } = useToast();
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
@@ -5040,6 +5117,7 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
+  const retryingRunIdsRef = useRef(new Set());
   // These refs are initialized before state declarations, then synchronized
   // once the corresponding state values have been created below.
   const projectsRef = useRef(null);
@@ -6642,41 +6720,6 @@ Return ONLY valid JSON matching this schema:
         }
       }
 
-
-      const handleRetryRun = useCallback(
-        async (runId) => {
-          const runToRetry = runs.find((run) => run.id === runId);
-          if (!runToRetry) {
-            showToast('Run not found for retry.', 'error');
-            return;
-          }
-          showToast(`Retrying orchestration run ${runId}...`, 'info');
-          // Reset run status and re-dispatch objective
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId
-                ? {
-                    ...run,
-                    status: 'planning',
-                    error: null,
-                    finalOutput: '',
-                    tasks: [],
-                    verificationStatus: 'pending',
-                    verificationNote: ''
-                  }
-                : run
-            )
-          );
-          // Re-submit the objective
-          await handleSubmitObjective({
-            objective: runToRetry.objective,
-            attachments: runToRetry.attachments || [],
-            buildId: runToRetry.buildId || null
-          });
-        },
-        [runs, handleSubmitObjective]
-      );
-
       setMemories((prev) => [
         {
           id: `mem-${Date.now()}`,
@@ -6710,6 +6753,29 @@ Return ONLY valid JSON matching this schema:
       });
     } finally {
       runControllersRef.current.delete(runId);
+    }
+  };
+
+
+  const handleRetryRun = async (runId) => {
+    const runToRetry = runs.find((run) => run.id === runId);
+    if (!runToRetry) {
+      showToast('Run not found for retry.', 'error');
+      return;
+    }
+    if (retryingRunIdsRef.current.has(runId)) return;
+    retryingRunIdsRef.current.add(runId);
+    try {
+      showToast('Starting a new attempt. The previous run remains in history.', 'info');
+      await handleSubmitObjective({
+        objective: runToRetry.objective,
+        attachments: runToRetry.attachments || [],
+        buildId: runToRetry.buildId || null
+      });
+    } catch (error) {
+      showToast(error?.message || 'Unable to start a retry attempt.', 'error');
+    } finally {
+      retryingRunIdsRef.current.delete(runId);
     }
   };
 
@@ -7528,12 +7594,6 @@ Return ONLY valid JSON matching this schema:
         </div>
       )}
 
-      {toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-[90vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
-          <Info className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span className="truncate">{toast.message}</span>
-        </div>
-      )}
     </div>
   );
 }
