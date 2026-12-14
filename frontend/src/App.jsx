@@ -4824,6 +4824,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 </button>
               ))}
             </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">Email OTP and password reset are not connected to this backend yet. Use email and password sign-in.</p>
 
             {errorMsg && (
               <div className="p-3 rounded-lg bg-rose-950/70 border border-rose-800/80 text-xs text-rose-200">
