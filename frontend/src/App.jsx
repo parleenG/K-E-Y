@@ -69,6 +69,7 @@ import {
 } from 'lucide-react';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
+import MaxAssistantDock from './components/max/MaxAssistantDock.jsx';
 
 // ============================================================================
 // 1. ERROR BOUNDARY
@@ -4558,11 +4559,14 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg('Invalid email or password.');
+        const message = data?.error?.message || data?.message;
+        setErrorMsg(message || (res.status >= 500
+          ? 'The API is reachable, but its database or authentication service is unavailable. Check backend configuration.'
+          : 'Email or password is incorrect.'));
         return;
       }
-      const data = await res.json();
       onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageAttested18Plus: true });
       showToast('Signed in with HttpOnly session cookie.', 'success');
       onClose();
@@ -4904,11 +4908,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-slate-300 mb-1">Password (10+ chars)</label>
+                    <label className="block text-slate-300 mb-1">Password (12+ chars)</label>
                     <input
                       type="password"
                       required
-                      minLength={10}
+                      minLength={12}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Min 10 characters"
@@ -5345,7 +5349,7 @@ function KEYOSApp() {
     let cancelled = false;
     let es = null;
 
-    fetch('/api/v1/health')
+    fetch('/api/health')
       .then(async (res) => {
         if (!cancelled) setBackendOnline(res.ok);
         if (!res.ok) return;
@@ -7001,8 +7005,8 @@ Return ONLY valid JSON matching this schema:
         <LandingPage />
       ) : (
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="key-app-header h-12 px-3 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+            <div className="key-app-header-left flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 ref={mobileNavTriggerRef}
@@ -7018,7 +7022,7 @@ Return ONLY valid JSON matching this schema:
               aria-label="Select active project"
               value={activeProjectId}
               onChange={(e) => setActiveProjectId(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[130px] sm:max-w-[200px] truncate focus:outline-none"
+              className="px-2 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[108px] sm:max-w-[200px] truncate focus:outline-none"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -7027,8 +7031,8 @@ Return ONLY valid JSON matching this schema:
               ))}
             </select>
 
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-            <span className="text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
+            <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <span className="hidden sm:block text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
             <div
               className={`key-shell-status hidden md:inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-medium ${backendOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
               role="status"
@@ -7045,7 +7049,7 @@ Return ONLY valid JSON matching this schema:
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="key-app-header-actions flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('legal')}
@@ -7560,6 +7564,8 @@ Return ONLY valid JSON matching this schema:
         onOpenVault={() => setVaultOpen(true)}
         onNewChat={handleNewChat}
       />
+
+      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
