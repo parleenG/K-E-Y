@@ -16,19 +16,10 @@ import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { DatabaseConfigurationError } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
+import { createAllowedOrigins, isAllowedOrigin } from './security/origin-policy.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
-const configuredOrigins=String(allowedOrigin).split(',').map((value)=>value.trim()).filter(Boolean);
-const allowedOrigins=new Set([...configuredOrigins,'http://localhost:5173','http://127.0.0.1:5173'].map((value)=>{
-  try { return new URL(value).origin; } catch { return null; }
-}).filter(Boolean));
-function isAllowedWebOrigin(origin) {
-  if (!origin) return true;
-  let normalized;
-  try { normalized=new URL(origin).origin; } catch { return false; }
-  if (allowedOrigins.has(normalized)) return true;
-  return !isProduction && /^http:\/\/(localhost|127\.0\.0\.1):5173$/.test(normalized);
-}
+const allowedOrigins=createAllowedOrigins(allowedOrigin);
 const credentialBroker=getEnvironmentCredentialBroker();
 const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
   ? (options)=>createRedisRateLimiter({credentialBroker,...options})
@@ -39,7 +30,7 @@ const globalRateLimiter=rateLimitFactory
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
-app.use(cors({origin(origin,cb){if(isAllowedWebOrigin(origin))return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
+app.use(cors({origin(origin,cb){if(isAllowedOrigin(origin,allowedOrigins,isProduction))return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
 app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
