@@ -5,10 +5,9 @@
   --key-muted: #64748b;
 }
 
-.key-orchestrator--empty {
-  background:
-    radial-gradient(ellipse at 50% 28%, rgba(219, 234, 254, 0.34), transparent 58%),
-    #f8fafc;
+.key-orchestrator--empty,
+.key-orchestrator--active {
+  background: #f8fafc;
 }
 
 .key-orchestrator__composer {
@@ -42,10 +41,6 @@
   outline-offset: 2px;
 }
 
-.key-orchestrator--active {
-  background: #f8fafc;
-}
-
 .key-orchestrator--active > .flex-1 {
   scrollbar-gutter: stable;
 }
@@ -67,16 +62,8 @@
     padding-top: clamp(2.5rem, 10vh, 5rem);
   }
 
-  .key-orchestrator__intro h1 {
-    font-size: 1.7rem;
-  }
-
   .key-orchestrator__composer {
     padding: 0.85rem;
-  }
-
-  .key-orchestrator__suggestions {
-    justify-content: flex-start;
   }
 
   .key-orchestrator__composer--compact {
@@ -85,6 +72,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .key-orchestrator__composer,
-
+  .key-orchestrator__composer {
+    transition: none;
+  }
 }
