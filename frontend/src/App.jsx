@@ -4,7 +4,6 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import LandingPage from './LandingPage.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -69,6 +68,7 @@ import {
 } from 'lucide-react';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
+import MaxAssistantDock from './components/max/MaxAssistantDock.jsx';
 
 // ============================================================================
 // 1. ERROR BOUNDARY
@@ -4558,11 +4558,14 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg('Invalid email or password.');
+        const message = data?.error?.message || data?.message;
+        setErrorMsg(message || (res.status >= 500
+          ? 'The API is reachable, but its database or authentication service is unavailable. Check backend configuration.'
+          : 'Email or password is incorrect.'));
         return;
       }
-      const data = await res.json();
       onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageAttested18Plus: true });
       showToast('Signed in with HttpOnly session cookie.', 'success');
       onClose();
@@ -4601,8 +4604,8 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       if (!res.ok) {
         setErrorMsg(
           data?.error?.code === 'AGE_GATE'
-            ? 'Registration denied: 18+ age verification failed on server.'
-            : 'Unable to complete registration. Verify your details and password length (12+ chars).'
+            ? 'Registration denied: the server could not verify the required 18+ eligibility.'
+            : data?.error?.message || 'Registration could not be completed. Check the details and password requirements.'
         );
         return;
       }
@@ -4788,29 +4791,10 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
             </div>
 
             {!authUser.twoFactorEnabled && (
-              <form onSubmit={handleEnable2FA} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <div className="font-semibold text-white">Enable Two-Factor Authentication (TOTP)</div>
-                <input
-                  type="password"
-                  required
-                  value={twoFactorPassword}
-                  onChange={(e) => setTwoFactorPassword(e.target.value)}
-                  placeholder="Confirm current password"
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
-                >
-                  Generate TOTP Secret
-                </button>
-                {twoFactorUri && (
-                  <div className="p-2 rounded bg-slate-900 font-mono text-[10.5px] text-emerald-300 break-all">
-                    {twoFactorUri}
-                  </div>
-                )}
-              </form>
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div className="font-semibold text-white">Two-Factor Authentication</div>
+                <p className="text-[11px] leading-relaxed text-slate-400">TOTP setup is not connected to this backend yet, so this control is temporarily unavailable.</p>
+              </div>
             )}
           </div>
         ) : (
@@ -4825,11 +4809,13 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 <button
                   key={t.id}
                   type="button"
+                  disabled={t.id === 'otp' || t.id === 'reset'}
+                  title={t.id === 'otp' || t.id === 'reset' ? 'This sign-in method is not available in the current backend.' : undefined}
                   onClick={() => {
                     setMode(t.id);
                     setErrorMsg('');
                   }}
-                  className={`py-1.5 rounded-lg font-medium transition ${
+                  className={`py-1.5 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                     mode === t.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -4837,6 +4823,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 </button>
               ))}
             </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">Email OTP and password reset are not connected to this backend yet. Use email and password sign-in.</p>
 
             {errorMsg && (
               <div className="p-3 rounded-lg bg-rose-950/70 border border-rose-800/80 text-xs text-rose-200">
@@ -4904,14 +4891,14 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-slate-300 mb-1">Password (10+ chars)</label>
+                    <label className="block text-slate-300 mb-1">Password (12+ chars)</label>
                     <input
                       type="password"
                       required
-                      minLength={10}
+                      minLength={12}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min 10 characters"
+                      placeholder="Min 12 characters"
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                     />
                   </div>
@@ -5071,31 +5058,6 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 // ============================================================================
 
 function KEYOSApp() {
-  const [showLanding, setShowLanding] = useState(true);
-
-  // Transition from landing page to authenticated workspace after first interaction
-  useEffect(() => {
-    const handleInteraction = () => {
-      setShowLanding(false);
-    };
-
-    const timeoutId = setTimeout(() => {
-      // Auto-transition after 3 seconds
-      setShowLanding(false);
-    }, 3000);
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('click', handleInteraction);
-      window.removeEventListener('keydown', handleInteraction);
-    };
-
-    window.addEventListener('click', handleInteraction);
-    window.addEventListener('keydown', handleInteraction);
-
-    return cleanup;
-  }, []);
-
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -5345,7 +5307,7 @@ function KEYOSApp() {
     let cancelled = false;
     let es = null;
 
-    fetch('/api/v1/health')
+    fetch('/api/health')
       .then(async (res) => {
         if (!cancelled) setBackendOnline(res.ok);
         if (!res.ok) return;
@@ -6997,12 +6959,9 @@ Return ONLY valid JSON matching this schema:
         </div>
       </aside>
 
-      {showLanding ? (
-        <LandingPage />
-      ) : (
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
-            <div className="flex items-center gap-2 min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          <header className="key-app-header h-12 px-3 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+            <div className="key-app-header-left flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 ref={mobileNavTriggerRef}
@@ -7018,7 +6977,7 @@ Return ONLY valid JSON matching this schema:
               aria-label="Select active project"
               value={activeProjectId}
               onChange={(e) => setActiveProjectId(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[130px] sm:max-w-[200px] truncate focus:outline-none"
+              className="px-2 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[108px] sm:max-w-[200px] truncate focus:outline-none"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -7027,8 +6986,8 @@ Return ONLY valid JSON matching this schema:
               ))}
             </select>
 
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-            <span className="text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
+            <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <span className="hidden sm:block text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
             <div
               className={`key-shell-status hidden md:inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-medium ${backendOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
               role="status"
@@ -7045,7 +7004,7 @@ Return ONLY valid JSON matching this schema:
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="key-app-header-actions flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('legal')}
@@ -7479,7 +7438,6 @@ Return ONLY valid JSON matching this schema:
           </main>
         )}
       </div>
-    )}
       {inspectedTask && (
         <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
           <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -7560,6 +7518,8 @@ Return ONLY valid JSON matching this schema:
         onOpenVault={() => setVaultOpen(true)}
         onNewChat={handleNewChat}
       />
+
+      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (

@@ -104,7 +104,7 @@ export default function HelpCenter({ onOpenProviders }) {
 
       <div className="hc-status-note">
         <div className="hc-status-note-icon"><ShieldAlert size={18}/></div>
-        <div><strong>Credential architecture notice</strong><p>Provider credentials use a shared volatile Redis-compatible broker with a 24-hour sliding expiry. API keys are not written to PostgreSQL or task queues. If the broker restarts, its in-memory sessions are lost and providers must be reconnected.</p></div>
+        <div><strong>How provider credentials are handled</strong><p>Your provider API keys are kept in temporary server-side sessions rather than browser storage or the workspace database. Sessions can expire or be cleared when the credential service restarts; if a provider asks you to reconnect, enter a fresh key in Providers &amp; Models.</p></div>
       </div>
 
       <div className="hc-layout">
@@ -145,21 +145,21 @@ export default function HelpCenter({ onOpenProviders }) {
 
           <section id="hc-sessions" className="hc-section">
             <div className="hc-section-kicker">04 / SESSION LIFECYCLE</div><h2>Sessions, expiry, and reconnecting</h2>
-            <div className="hc-future-note"><Clock3 size={18}/><div><strong>Zero-persistence reconnect flow — active</strong><p>K.E.Y. keeps credentials in a shared volatile broker for 24 hours. Provider requests and active-app heartbeats renew the expiry. Closing the app does not immediately disconnect providers: reopening within the remaining session lifetime should work. If 24 hours pass without renewal, or the broker restarts, reconnect the provider.</p></div></div>
-            <h3>What the future reconnect flow should look like</h3>
+            <div className="hc-future-note"><Clock3 size={18}/><div><strong>Temporary provider sessions</strong><p>K.E.Y. keeps provider credentials in temporary server-side sessions. Returning to the app does not normally require reconnecting immediately, but a session can expire or be cleared if the credential service restarts. If a provider is marked as needing reconnection, reconnect it from Providers &amp; Models.</p></div></div>
+            <h3>When a provider session expires</h3>
             <ol className="hc-numbered-list"><li>Open Providers &amp; Models and find the provider marked <b>Session expired</b>.</li><li>Select <b>Reconnect</b> and enter a fresh provider API key.</li><li>K.E.Y. validates the key and starts a new temporary credential session.</li><li>Wait for the provider to show <b>Connected</b>, then retry the failed task if needed.</li></ol>
-            <p className="hc-small-note">If a session is active, the provider list shows Connected and its session is renewed while K.E.Y. is actively used. A broker restart clears all sessions. PostgreSQL keeps only provider metadata, so K.E.Y. cannot restore an API key after that restart.</p>
+            <p className="hc-small-note">For security, K.E.Y. cannot recover a provider API key after a temporary session is cleared. Reconnect the provider using a fresh key from its official developer console.</p>
           </section>
 
           <section id="hc-security" className="hc-section">
             <div className="hc-section-kicker">05 / SECURITY</div><h2>Credential handling and privacy</h2>
-            <div className="hc-security-grid"><div><LockKeyhole size={19}/><b>Current implementation</b><p>Provider credentials are sent to the backend over HTTPS and held in a volatile shared broker. They are not stored in PostgreSQL, task queue payloads, browser storage, or permanent application files.</p></div><div><ShieldCheck size={19}/><b>Storage boundary</b><p>Redis-compatible broker storage is configured with RDB snapshots and append-only persistence disabled. Sessions expire after 24 hours of inactivity and are deleted on disconnect. Broker restart clears active sessions.</p></div></div>
+            <div className="hc-security-grid"><div><LockKeyhole size={19}/><b>Current implementation</b><p>Provider credentials are sent to the backend over HTTPS and held in a volatile shared broker. They are not stored in PostgreSQL, task queue payloads, browser storage, or permanent application files.</p></div><div><ShieldCheck size={19}/><b>Temporary sessions</b><p>Provider credentials are held temporarily by the credential service, expire automatically, and are removed when you disconnect. If a session is cleared, K.E.Y. asks you to reconnect rather than attempting to recover the original key.</p></div></div>
             <p className="hc-small-note">Never share API keys in screenshots, logs, issue reports, public repositories, or support conversations. Rotate a key with the provider if you believe it has been exposed.</p>
           </section>
 
           <section id="hc-limits" className="hc-section">
             <div className="hc-section-kicker">06 / KNOW THE LIMITS</div><h2>What K.E.Y. cannot guarantee</h2>
-            <ul className="hc-limit-list"><li><b>Provider availability:</b> external providers can have outages, maintenance, or network failures.</li><li><b>Model access:</b> a model may be unavailable for your account, region, plan, or API permissions.</li><li><b>Rate limits and billing:</b> each provider sets its own quotas, usage limits, and charges. K.E.Y. does not remove those limits.</li><li><b>Fallbacks:</b> another provider is used only if a compatible connection and model are configured and fallback policy permits it.</li><li><b>Local runtimes:</b> local models must be reachable from the backend/worker host; a browser’s localhost is not automatically the server’s localhost.</li><li><b>Credential sessions:</b> the planned ephemeral design can lose active sessions after expiry or broker restart, requiring reconnection.</li></ul>
+            <ul className="hc-limit-list"><li><b>Provider availability:</b> external providers can have outages, maintenance, or network failures.</li><li><b>Model access:</b> a model may be unavailable for your account, region, plan, or API permissions.</li><li><b>Rate limits and billing:</b> each provider sets its own quotas, usage limits, and charges. K.E.Y. does not remove those limits.</li><li><b>Fallbacks:</b> another provider is used only if a compatible connection and model are configured and fallback policy permits it.</li><li><b>Local runtimes:</b> local models must be reachable from the backend/worker host; a browser’s localhost is not automatically the server’s localhost.</li><li><b>Credential sessions:</b> temporary sessions can expire or be cleared after a service restart, requiring you to reconnect the provider.</li></ul>
           </section>
 
           <section id="hc-trouble" className="hc-section">
@@ -168,7 +168,6 @@ export default function HelpCenter({ onOpenProviders }) {
             <div className="hc-faq"><h3>Frequently asked questions</h3>{faqItems.map((item, index) => <div className="hc-faq-item" key={item.q}><button type="button" onClick={() => setOpenFaq(openFaq === index ? -1 : index)} aria-expanded={openFaq === index}><span>{item.q}</span><ArrowDown className={openFaq === index ? 'rotated' : ''} size={15}/></button>{openFaq === index && <p>{item.a}</p>}</div>)}</div>
           </section>
 
-          <footer className="hc-footer"><ShieldCheck size={16}/><span>The credential broker refuses to start storing sessions unless Redis reports RDB snapshots and append-only persistence disabled. Production must also restrict broker network access and use TLS.</span></footer>
         </main>
       </div>
     </section>

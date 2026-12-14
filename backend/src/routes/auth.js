@@ -115,9 +115,13 @@ export function createAuthRouter({
       message:{error:{code:'AUTH_RATE_LIMITED',message:'Too many authentication attempts. Try again later.'}}
     });
 
+  const allowedOrigins = webOrigin instanceof Set
+    ? webOrigin
+    : new Set(String(webOrigin).split(',').map((value) => value.trim()).filter(Boolean));
+
   function assertSameOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) {
+    if((production&&!origin)||(origin&&!allowedOrigins.has(origin))) {
       throw new AuthInputError('Request origin is not allowed.',403,'ORIGIN_NOT_ALLOWED');
     }
   }
