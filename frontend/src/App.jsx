@@ -5918,7 +5918,7 @@ function KEYOSApp() {
           targetSessionId = createdSession.session.id;
         } catch (error) {
           showToast(error.message || 'Could not create a persistent chat session.', 'error');
-          return;
+          return false;
         }
       }
       setActiveSessionId(targetSessionId);
@@ -5941,7 +5941,7 @@ function KEYOSApp() {
           }).then(readProviderApiResponse);
         } catch (error) {
           showToast(error.message || 'Could not update this chat session.', 'error');
-          return;
+          return false;
         }
       }
       setChatSessions((prev) =>
@@ -6671,6 +6671,7 @@ Return ONLY valid JSON matching this schema:
         title: `Orchestration run completed (${backendRunId})`,
         detail: `${latestSnapshot.tasks.filter((task) => task.status === 'completed').length}/${latestSnapshot.tasks.length} tasks completed · independent verification pending`
       });
+      return true;
     } catch (err) {
       const isCancelled = runController.signal.aborted || err.name === 'AbortError';
       updateRun({
@@ -6683,6 +6684,7 @@ Return ONLY valid JSON matching this schema:
         title: isCancelled ? `Run cancelled (${runId})` : `Run failed (${runId})`,
         detail: err.message
       });
+      return false;
     } finally {
       runControllersRef.current.delete(runId);
     }
