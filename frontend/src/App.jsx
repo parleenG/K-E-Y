@@ -4792,29 +4792,10 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
             </div>
 
             {!authUser.twoFactorEnabled && (
-              <form onSubmit={handleEnable2FA} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <div className="font-semibold text-white">Enable Two-Factor Authentication (TOTP)</div>
-                <input
-                  type="password"
-                  required
-                  value={twoFactorPassword}
-                  onChange={(e) => setTwoFactorPassword(e.target.value)}
-                  placeholder="Confirm current password"
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
-                >
-                  Generate TOTP Secret
-                </button>
-                {twoFactorUri && (
-                  <div className="p-2 rounded bg-slate-900 font-mono text-[10.5px] text-emerald-300 break-all">
-                    {twoFactorUri}
-                  </div>
-                )}
-              </form>
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <div className="font-semibold text-white">Two-Factor Authentication</div>
+                <p className="text-[11px] leading-relaxed text-slate-400">TOTP setup is not connected to this backend yet, so this control is temporarily unavailable.</p>
+              </div>
             )}
           </div>
         ) : (
@@ -4829,11 +4810,13 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 <button
                   key={t.id}
                   type="button"
+                  disabled={t.id === 'otp' || t.id === 'reset'}
+                  title={t.id === 'otp' || t.id === 'reset' ? 'This sign-in method is not available in the current backend.' : undefined}
                   onClick={() => {
                     setMode(t.id);
                     setErrorMsg('');
                   }}
-                  className={`py-1.5 rounded-lg font-medium transition ${
+                  className={`py-1.5 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                     mode === t.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
