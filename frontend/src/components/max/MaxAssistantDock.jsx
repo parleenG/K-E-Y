@@ -111,6 +111,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       onNavigate?.('orchestrator');
       setOpen(false);
       try {
+        addMaxMessage('I’m submitting that objective to the K.E.Y. Orchestrator. I’ll confirm once it has finished handling the request.');
         const submitted = await Promise.resolve(onSubmitObjective({ objective, attachments: [], buildId: null }));
         setCharacterState('idle');
         if (submitted === false) {
