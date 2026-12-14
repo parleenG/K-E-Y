@@ -67,7 +67,7 @@ import {
   VolumeX,
   CircleHelp
 } from 'lucide-react';
-import { ToastProvider } from './context/ToastContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
 
 // ============================================================================
@@ -5028,12 +5028,7 @@ function KEYOSApp() {
   const [authUser, setAuthUser] = useState(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
-  const [toast, setToast] = useState(null);
-
-  const showToast = useCallback((message, type = 'info') => {
-    setToast({ id: Date.now(), message, type });
-    setTimeout(() => setToast(null), 3600);
-  }, []);
+  const { addToast: showToast } = useToast();
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
@@ -7523,12 +7518,6 @@ Return ONLY valid JSON matching this schema:
         </div>
       )}
 
-      {toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-[90vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
-          <Info className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span className="truncate">{toast.message}</span>
-        </div>
-      )}
     </div>
   );
 }
