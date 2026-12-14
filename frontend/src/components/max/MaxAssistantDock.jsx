@@ -85,9 +85,9 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       return;
     }
 
-    const isBuildObjective = /^(build|create|develop|implement|generate|make|execute|run)\\b/i.test(objective)
-      || /\\b(please|could you|can you)\\s+(build|create|develop|implement|generate)\\b/i.test(objective)
-      || /\\bi want you to\\s+(build|create|develop|implement|generate)\\b/i.test(objective);
+    const isBuildObjective = /^(build|create|develop|implement|generate|make|execute|run)\b/i.test(objective)
+      || /\b(please|could you|can you)\s+(build|create|develop|implement|generate)\b/i.test(objective)
+      || /\bi want you to\s+(build|create|develop|implement|generate)\b/i.test(objective);
 
     if (isBuildObjective) {
       if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
