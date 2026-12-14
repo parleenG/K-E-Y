@@ -1509,7 +1509,7 @@ function OrchestratorWorkspace({
                           onClick={() => onRetryRun(run.id)}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium transition"
                         >
-                          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                          <RefreshCw className="w-2.5 h-2.5" />
                           <span>Retry</span>
                         </button>
                       )}
@@ -1634,8 +1634,11 @@ function OrchestratorWorkspace({
                         <CitationRenderer
                           content={run.finalOutput || ''}
                           citations={run.citations.map((cit) => ({
-                            url: `key://citation/${cit.source}:${cit.id}`,
-                            title: cit.source
+                            url: `key://citation/${cit.source || 'unknown'}:${cit.id ?? 'unknown'}`,
+                            title: cit.title || cit.source || 'Source details',
+                            source: cit.source,
+                            id: cit.id,
+                            excerpt: cit.excerpt
                           }))}
                         />
                       )}
@@ -5040,6 +5043,7 @@ function KEYOSApp() {
     }
   });
   const runControllersRef = useRef(new Map());
+  const retryingRunIdsRef = useRef(new Set());
   // These refs are initialized before state declarations, then synchronized
   // once the corresponding state values have been created below.
   const projectsRef = useRef(null);
@@ -6642,41 +6646,6 @@ Return ONLY valid JSON matching this schema:
         }
       }
 
-
-      const handleRetryRun = useCallback(
-        async (runId) => {
-          const runToRetry = runs.find((run) => run.id === runId);
-          if (!runToRetry) {
-            showToast('Run not found for retry.', 'error');
-            return;
-          }
-          showToast(`Retrying orchestration run ${runId}...`, 'info');
-          // Reset run status and re-dispatch objective
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId
-                ? {
-                    ...run,
-                    status: 'planning',
-                    error: null,
-                    finalOutput: '',
-                    tasks: [],
-                    verificationStatus: 'pending',
-                    verificationNote: ''
-                  }
-                : run
-            )
-          );
-          // Re-submit the objective
-          await handleSubmitObjective({
-            objective: runToRetry.objective,
-            attachments: runToRetry.attachments || [],
-            buildId: runToRetry.buildId || null
-          });
-        },
-        [runs, handleSubmitObjective]
-      );
-
       setMemories((prev) => [
         {
           id: `mem-${Date.now()}`,
@@ -6710,6 +6679,32 @@ Return ONLY valid JSON matching this schema:
       });
     } finally {
       runControllersRef.current.delete(runId);
+    }
+  };
+
+
+  const handleRetryRun = async (runId) => {
+    const runToRetry = runs.find((run) => run.id === runId);
+
+    if (!runToRetry) {
+      showToast('Run not found for retry.', 'error');
+      return;
+    }
+
+    if (retryingRunIdsRef.current.has(runId)) return;
+    retryingRunIdsRef.current.add(runId);
+
+    try {
+      showToast('Starting a new attempt. The previous run remains in history.', 'info');
+      await handleSubmitObjective({
+        objective: runToRetry.objective,
+        attachments: runToRetry.attachments || [],
+        buildId: runToRetry.buildId || null
+      });
+    } catch (error) {
+      showToast(error?.message || 'Unable to start a retry attempt.', 'error');
+    } finally {
+      retryingRunIdsRef.current.delete(runId);
     }
   };
 
