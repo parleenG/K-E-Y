@@ -2,9 +2,8 @@ name: KEY CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**", "fix/**", "chore/**", "work/**", "test/**", "docs/**"]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -44,7 +43,7 @@ jobs:
       - name: Apply PostgreSQL migrations
         run: npm run db:migrate
       - name: Verify restricted API and worker database roles
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/max-monitoring-worker-read-permissions' || github.head_ref != ''
+        if: github.ref == 'refs/heads/main' || github.head_ref != ''
         run: |
           if [ ! -f backend/src/db/migrations/026_max_monitoring_worker_run_metadata.sql ]; then
             echo "Skipping worker-role smoke test because migration 026 is not in this branch's merge tree."
