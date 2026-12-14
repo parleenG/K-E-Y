@@ -111,11 +111,13 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       onNavigate?.('orchestrator');
       setOpen(false);
       try {
-        void Promise.resolve(onSubmitObjective({ objective, attachments: [], buildId: null })).catch((error) => {
-          addMaxMessage(error?.message || 'The Orchestrator could not accept that objective. Please try again from its workspace.');
-        });
+        const submitted = await Promise.resolve(onSubmitObjective({ objective, attachments: [], buildId: null }));
         setCharacterState('idle');
-        addMaxMessage('I’m handing that build objective to the K.E.Y. Orchestrator. You can follow its live run in the Orchestrator workspace.');
+        if (submitted === false) {
+          addMaxMessage('The Orchestrator could not complete the submission. Check its workspace for details, then try again.');
+          return;
+        }
+        addMaxMessage('The Orchestrator has finished handling that objective. Check its workspace for the run status and output.');
       } catch (error) {
         setCharacterState('idle');
         addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from its workspace.');
