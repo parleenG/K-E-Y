@@ -21,3 +21,10 @@ test('MAX reports unavailable managed inference honestly', () => {
   assert.match(source, /MAX_INFERENCE_NOT_CONFIGURED/);
   assert.match(source, /independent reasoning service is not connected yet/);
 });
+
+
+test('MAX loads its 3D character only after opening the assistant', () => {
+  assert.match(source, /lazy\(\(\) => import\('\.\/Max3DCharacter\.jsx'\)/);
+  assert.match(source, /<Suspense fallback={<MaxCharacterFallback/);
+  assert.doesNotMatch(source, /<Max3DCharacter size={78}/);
+});
