@@ -16,7 +16,7 @@ test('rejects unconfigured remote origins', () => {
 });
 
 test('does not grant development loopback exceptions in production', () => {
-  const allowed = createAllowedOrigins('https://app.example.com');
+  const allowed = createAllowedOrigins('https://app.example.com', true);
   assert.equal(isAllowedOrigin('http://localhost:5173', allowed, true), false);
   assert.equal(isAllowedOrigin('https://app.example.com', allowed, true), true);
 });
