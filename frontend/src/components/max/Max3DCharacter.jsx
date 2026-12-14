@@ -1,20 +1,23 @@
 import React, { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float } from '@react-three/drei';
+import { Environment, Float } from '@react-three/drei';
 
-function Glass({ color = '#c9e1ed', opacity = 0.82 }) {
+function Glass({ color = '#c9e1ed', opacity = 0.96 }) {
   return (
     <meshPhysicalMaterial
       color={color}
-      roughness={0.12}
-      metalness={0.03}
-      transmission={0.78}
-      thickness={0.5}
-      ior={1.34}
+      roughness={0.16}
+      metalness={0.08}
+      transmission={0.48}
+      thickness={0.72}
+      ior={1.38}
       clearcoat={1}
-      clearcoatRoughness={0.08}
+      clearcoatRoughness={0.06}
+      emissive="#7da9bf"
+      emissiveIntensity={0.08}
       transparent
       opacity={opacity}
+      envMapIntensity={1.35}
     />
   );
 }
@@ -211,11 +214,25 @@ export function Max3DCharacter({ emotion = 'idle', state = 'idle', size = 300, q
         camera={{ position: [0, 0.22, 4.45], fov: 40 }}
         dpr={dprSetting}
         gl={{ antialias: !isLowPower, alpha: true, powerPreference: 'low-power' }}
+        fallback={
+          <div className="flex h-full w-full flex-col items-center justify-center" aria-label="MAX character fallback">
+            <div className="relative flex h-[78%] w-[58%] flex-col items-center justify-center">
+              <span className="h-1/4 aspect-square rounded-full border-2 border-slate-300 bg-sky-100/80 shadow-[inset_0_0_18px_rgba(125,169,191,0.35)]" />
+              <span className="mt-1 h-[30%] w-[34%] rounded-[45%] border-2 border-slate-300 bg-sky-100/70" />
+              <span className="absolute top-[34%] left-[8%] h-[29%] w-[15%] -rotate-12 rounded-full border-2 border-slate-300 bg-sky-100/70" />
+              <span className="absolute top-[34%] right-[8%] h-[29%] w-[15%] rotate-12 rounded-full border-2 border-slate-300 bg-sky-100/70" />
+              <span className="mt-1 h-[27%] w-[12%] -translate-x-[65%] rounded-full border-2 border-slate-300 bg-sky-100/70" />
+              <span className="absolute bottom-0 right-[29%] h-[27%] w-[12%] translate-x-[65%] rounded-full border-2 border-slate-300 bg-sky-100/70" />
+            </div>
+            <span className="text-[10px] font-semibold tracking-[0.24em] text-slate-500">MAX</span>
+          </div>
+        }
       >
         <ambientLight intensity={1.1} />
         <directionalLight position={[4, 5, 5]} intensity={1.6} color="#ffffff" />
         <directionalLight position={[-4, 1, -2]} intensity={0.8} color="#c6e4f2" />
-        <pointLight position={[0, 1, 2]} intensity={0.35} color="#e5f5ff" />
+        <pointLight position={[0, 1, 2]} intensity={0.55} color="#e5f5ff" />
+        <Environment preset="studio" />
         <Float speed={state === 'idle' ? 1.2 : 0.25} rotationIntensity={0.035} floatIntensity={0.075}>
           <ArticulatedBody emotion={emotion} state={state} />
         </Float>
