@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bot, Box, Command, Server, Sparkles, X } from 'lucide-react';
+import { Box, Command, Server, Sparkles, X } from 'lucide-react';
 import { Max3DCharacter } from './Max3DCharacter.jsx';
 
 const SHORTCUTS = [
