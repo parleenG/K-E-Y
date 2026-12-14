@@ -1426,6 +1426,24 @@ function OrchestratorWorkspace({
             </div>
           </form>
 
+          <div className="key-orchestrator__suggestions flex flex-wrap items-center justify-center gap-2" aria-label="Suggested starting tasks">
+            <span className="w-full text-center text-[11px] text-slate-400">Or start with</span>
+            {[
+              'Build a responsive website',
+              'Research and compare solutions',
+              'Review a codebase for issues',
+              'Plan a product architecture'
+            ].map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => setPrompt(suggestion)}
+                className="rounded-full border px-3 py-1.5 text-[11px] font-medium text-slate-600"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     );
