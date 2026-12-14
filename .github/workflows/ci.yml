@@ -2,9 +2,8 @@ name: KEY CI
 
 on:
   push:
-    branches: [main, "feat/**", "fix/**", "chore/**"]
+    branches: [main, "feat/**", "fix/**", "chore/**", "work/**", "test/**", "docs/**"]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
