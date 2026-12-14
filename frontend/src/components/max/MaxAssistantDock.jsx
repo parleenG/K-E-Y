@@ -254,9 +254,9 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
           onClick={() => setOpen(true)}
           aria-expanded={false}
           aria-label="Open MAX assistant"
-          className="fixed bottom-4 right-3 z-[60] flex h-[126px] w-[116px] flex-col items-center justify-center overflow-hidden rounded-[24px] border border-slate-200 bg-white/95 px-2 pb-2 pt-0 text-center shadow-[0_10px_34px_rgba(15,23,42,0.18)] backdrop-blur transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="fixed bottom-4 right-3 z-[60] flex h-[136px] w-[116px] flex-col items-center justify-center overflow-hidden rounded-[24px] border border-slate-200 bg-white/95 px-2 pb-2 pt-0 text-center shadow-[0_10px_34px_rgba(15,23,42,0.18)] backdrop-blur transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
         >
-          <span className="flex h-[94px] w-full items-center justify-center overflow-hidden">
+          <span className="flex h-[102px] w-full items-center justify-center overflow-hidden">
             <Max3DCharacter size={78} quality="low" emotion="idle" state="idle" />
           </span>
           <span className="text-xs font-semibold tracking-wide text-slate-950">MAX</span>
