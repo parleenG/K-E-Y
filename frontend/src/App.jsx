@@ -7489,7 +7489,7 @@ Return ONLY valid JSON matching this schema:
         onNewChat={handleNewChat}
       />
 
-      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} onSubmitObjective={handleSubmitObjective} />
+      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} onSubmitObjective={handleSubmitObjective} canOrchestrate={backendOnline && Boolean(authUser?.id)} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
