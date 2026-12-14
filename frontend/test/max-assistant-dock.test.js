@@ -28,3 +28,16 @@ test('MAX loads its 3D character only after opening the assistant', () => {
   assert.match(source, /<Suspense fallback={<MaxCharacterFallback/);
   assert.doesNotMatch(source, /<Max3DCharacter size={78}/);
 });
+
+test('MAX waits for an explicit Orchestrator submission outcome before confirming handoff', () => {
+  assert.match(source, /const submitted = await Promise\.resolve\(onSubmitObjective\(/);
+  assert.match(source, /if \(submitted === false\)/);
+  assert.doesNotMatch(source, /void Promise\.resolve\(onSubmitObjective\(/);
+});
+
+test('the app reports Orchestrator submission failures to MAX', () => {
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.match(app, /const handleSubmitObjective = async/);
+  assert.match(app, /return false;/);
+  assert.match(app, /return true;/);
+});
