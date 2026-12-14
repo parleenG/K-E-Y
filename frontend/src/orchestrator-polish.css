@@ -11,20 +11,6 @@
     #f8fafc;
 }
 
-.key-orchestrator__intro {
-  max-width: 44rem;
-  margin-inline: auto;
-}
-
-.key-orchestrator__intro h1 {
-  letter-spacing: -0.035em;
-  line-height: 1.12;
-}
-
-.key-orchestrator__intro p {
-  line-height: 1.7;
-}
-
 .key-orchestrator__composer {
   border-color: #dbe3ee;
   border-radius: 1.25rem;
@@ -51,24 +37,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.key-orchestrator__composer button:focus-visible,
-.key-orchestrator__suggestions button:focus-visible {
+.key-orchestrator__composer button:focus-visible {
   outline: 2px solid #3b82f6;
   outline-offset: 2px;
-}
-
-.key-orchestrator__suggestions button {
-  min-height: 2.15rem;
-  border-color: #e2e8f0;
-  background: rgba(255, 255, 255, 0.88);
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
-}
-
-.key-orchestrator__suggestions button:hover {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
-  transform: translateY(-1px);
 }
 
 .key-orchestrator--active {
@@ -115,11 +86,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .key-orchestrator__composer,
-  .key-orchestrator__suggestions button {
-    transition: none;
-  }
 
-  .key-orchestrator__suggestions button:hover {
-    transform: none;
-  }
 }
