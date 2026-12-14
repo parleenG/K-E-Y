@@ -14,6 +14,8 @@ import { createUsageEventsRouter } from './routes/usage-events.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
+import { createMaxChatRouter } from './routes/max-chat.js';
+import { createMaxInferenceAdapter } from './max/inference.js';
 import { DatabaseConfigurationError } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 import { createAllowedOrigins, isAllowedOrigin } from './security/origin-policy.js';
@@ -21,6 +23,7 @@ const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
+const maxInferenceAdapter=createMaxInferenceAdapter();
 const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
   ? (options)=>createRedisRateLimiter({credentialBroker,...options})
   : undefined;
@@ -50,6 +53,7 @@ app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
+app.use('/api/v1/max/chat',createMaxChatRouter({production:isProduction,webOrigin:allowedOrigin,inferenceAdapter:maxInferenceAdapter,rateLimitFactory}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;

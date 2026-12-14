@@ -1,6 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowUpRight, Box, Command, Mic, MicOff, Send, Server, Volume2, VolumeX, X } from 'lucide-react';
-import { Max3DCharacter } from './Max3DCharacter.jsx';
+import { isBuildObjective } from './max-intent.js';
+const Max3DCharacter = lazy(() => import('./Max3DCharacter.jsx').then((module) => ({ default: module.Max3DCharacter })));
+
+function MaxCharacterFallback({ size = 220 }) {
+  return (
+    <div
+      role="img"
+      aria-label="MAX character loading"
+      className="flex items-center justify-center rounded-full border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-100 text-3xl font-semibold text-slate-500 shadow-inner"
+      style={{ width: size * 0.72, height: size * 0.72 }}
+    >
+      M
+    </div>
+  );
+}
 
 const SHORTCUTS = [
   { id: 'orchestrator', label: 'Orchestrator', description: 'Start a task', icon: Command },
@@ -29,6 +43,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [thinking, setThinking] = useState(false);
   const [characterState, setCharacterState] = useState('idle');
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState([
@@ -73,7 +88,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
 
   const submitMessage = async (raw) => {
     const objective = String(raw || '').trim();
-    if (!objective) return;
+    if (!objective || thinking) return;
     setInput('');
     setMessages((previous) => [...previous, { id: `user-${Date.now()}`, role: 'user', text: objective }]);
 
@@ -84,21 +99,68 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
       return;
     }
 
-    if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
-      addMaxMessage('I can open workspace areas, but starting a run requires an authenticated workspace and a connected provider session.');
+    if (isBuildObjective(objective)) {
+      if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
+        addMaxMessage('Sign in to an available K.E.Y. workspace before I can hand a build objective to the Orchestrator.');
+        return;
+      }
+      setCharacterState('thinking');
+      onNavigate?.('orchestrator');
+      setOpen(false);
+      try {
+        addMaxMessage('I’m submitting that objective to the K.E.Y. Orchestrator. I’ll confirm once it has finished handling the request.');
+        const submitted = await Promise.resolve(onSubmitObjective({ objective, attachments: [], buildId: null }));
+        setCharacterState('idle');
+        if (submitted === false) {
+          addMaxMessage('The Orchestrator could not complete the submission. Check its workspace for details, then try again.');
+          return;
+        }
+        addMaxMessage('The Orchestrator has finished handling that objective. Check its workspace for the run status and output.');
+      } catch (error) {
+        setCharacterState('idle');
+        addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from its workspace.');
+      }
       return;
     }
 
+    if (!canOrchestrate) {
+      addMaxMessage('Sign in and make sure the K.E.Y. backend is available before starting a conversation with me.');
+      return;
+    }
+
+    const history = [
+      ...messages.slice(-10).map((message) => ({
+        role: message.role === 'user' ? 'user' : 'assistant',
+        content: message.text
+      })),
+      { role: 'user', content: objective }
+    ];
+    setThinking(true);
     setCharacterState('thinking');
-    onNavigate?.('orchestrator');
-    setOpen(false);
     try {
-      void onSubmitObjective({ objective, attachments: [], buildId: null });
-      setCharacterState('idle');
-      addMaxMessage('I’m handing that objective to the K.E.Y. Orchestrator now. Check the Orchestrator workspace for its live run status.');
+      const response = await fetch('/api/v1/max/chat', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history })
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(body?.error?.message || 'MAX could not complete this response.');
+        error.code = body?.error?.code;
+        throw error;
+      }
+      const reply = typeof body.reply === 'string' ? body.reply.trim() : '';
+      if (!reply) throw new Error('MAX returned an empty response.');
+      addMaxMessage(reply);
     } catch (error) {
+      const message = error.code === 'MAX_INFERENCE_NOT_CONFIGURED'
+        ? 'My independent reasoning service is not connected yet. I can still open workspace areas and hand build objectives to the Orchestrator.'
+        : error.message || 'I could not complete that response. Please try again.';
+      addMaxMessage(message);
+    } finally {
+      setThinking(false);
       setCharacterState('idle');
-      addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from the Orchestrator workspace.');
     }
   };
 
@@ -178,13 +240,15 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-blue-50/60 to-transparent" />
               <div className="relative z-10 flex h-full w-full items-center justify-center gap-2 sm:gap-6">
                 <div className="flex h-full w-[42%] max-w-[270px] items-center justify-center">
-                  <Max3DCharacter size={220} quality="auto" emotion={characterState === 'thinking' ? 'serious' : characterState === 'speaking' ? 'happy' : 'idle'} state={characterState} />
+                  <Suspense fallback={<MaxCharacterFallback size={220} />}>
+                    <Max3DCharacter size={220} quality="auto" emotion={characterState === 'thinking' ? 'serious' : characterState === 'speaking' ? 'happy' : 'idle'} state={characterState} />
+                  </Suspense>
                 </div>
                 <div className="max-w-[250px] flex-1 py-3">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-blue-700">Personal workspace companion</p>
                   <h3 className="mt-2 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">At your service.</h3>
                   <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                    Give me an objective and I’ll pass it to the Orchestrator, or ask me to open a workspace area.
+                    Ask me questions about K.E.Y. or general topics. For build objectives, I’ll hand the work to the Orchestrator.
                   </p>
                   <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-2.5 py-1.5 text-[10px] text-slate-600">
                     <span className={`h-2 w-2 rounded-full ${characterState === 'listening' ? 'animate-pulse bg-emerald-500' : characterState === 'thinking' ? 'animate-pulse bg-amber-500' : 'bg-slate-400'}`} />
@@ -203,6 +267,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
                     </div>
                   </div>
                 ))}
+                {thinking && <div className="max-w-[88%] rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs italic text-slate-500">MAX is thinking…</div>}
                 <div ref={messagesEndRef} />
               </div>
 
@@ -226,12 +291,12 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
                   <button type="button" onClick={listening ? stopListening : startListening} aria-label={listening ? 'Stop listening' : 'Talk to MAX'} className={`mb-0.5 rounded-xl p-2.5 transition ${listening ? 'bg-rose-50 text-rose-600' : 'text-slate-600 hover:bg-slate-200'}`}>
                     {listening ? <MicOff size={18} /> : <Mic size={18} />}
                   </button>
-                  <button type="submit" disabled={!input.trim()} aria-label="Send to MAX" className="mb-0.5 rounded-xl bg-blue-600 p-2.5 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="submit" disabled={!input.trim() || thinking} aria-label="Send to MAX" className="mb-0.5 rounded-xl bg-blue-600 p-2.5 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">
                     <Send size={17} />
                   </button>
                 </form>
                 <div className="mt-2 flex items-center justify-between gap-3 px-1">
-                  <p className="text-[10px] text-slate-400">Objectives are sent to the K.E.Y. Orchestrator; workspace navigation stays local.</p>
+                  <p className="text-[10px] text-slate-400">MAX answers through its separate managed service; build execution stays with the Orchestrator.</p>
                   <button type="button" onClick={() => setVoiceEnabled((value) => !value)} aria-label={voiceEnabled ? 'Mute MAX' : 'Enable MAX voice'} className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-slate-500 hover:text-slate-800">
                     {voiceEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
                     {voiceEnabled ? 'Voice on' : 'Voice off'}
@@ -257,7 +322,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
           className="fixed bottom-4 right-3 z-[60] flex h-[136px] w-[116px] flex-col items-center justify-center overflow-hidden rounded-[24px] border border-slate-200 bg-white/95 px-2 pb-2 pt-0 text-center shadow-[0_10px_34px_rgba(15,23,42,0.18)] backdrop-blur transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
         >
           <span className="flex h-[102px] w-full items-center justify-center overflow-hidden">
-            <Max3DCharacter size={78} quality="low" emotion="idle" state="idle" />
+            <span aria-hidden="true" className="flex h-[76px] w-[76px] items-center justify-center rounded-full border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-100 text-2xl font-semibold text-slate-500 shadow-inner">M</span>
           </span>
           <span className="text-xs font-semibold tracking-wide text-slate-950">MAX</span>
           <span className="text-[9px] text-slate-500">Tap to talk</span>
