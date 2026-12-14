@@ -18,6 +18,7 @@ import { DatabaseConfigurationError } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
+const allowedOrigins=new Set([allowedOrigin,'http://localhost:5173','http://127.0.0.1:5173',...allowedOrigin.split(',').map((value)=>value.trim())].filter(Boolean));
 const credentialBroker=getEnvironmentCredentialBroker();
 const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
   ? (options)=>createRedisRateLimiter({credentialBroker,...options})
@@ -28,7 +29,7 @@ const globalRateLimiter=rateLimitFactory
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
-app.use(cors({origin(origin,cb){if(!origin||origin===allowedOrigin)return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
+app.use(cors({origin(origin,cb){if(!origin||allowedOrigins.has(origin))return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;return cb(e);},credentials:true}));
 app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
@@ -39,7 +40,7 @@ app.get('/api/v1/health',async(_req,res)=>{
  const healthy=broker==='ok';
  return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',credentialBroker:broker},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialBroker:process.env.KEY_CREDENTIAL_REDIS_URL?'configured':'not_configured'}});
 });
-app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction,rateLimitFactory}));
+app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigins,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigin,credentialBroker,rateLimitFactory}));
