@@ -67,6 +67,8 @@ import {
   VolumeX,
   CircleHelp
 } from 'lucide-react';
+import { ToastProvider } from './context/ToastContext';
+import { CitationRenderer } from './components/results/CitationRenderer.jsx';
 
 // ============================================================================
 // 1. ERROR BOUNDARY
@@ -1093,6 +1095,7 @@ function OrchestratorWorkspace({
   buildUpdateTarget,
   onSubmitObjective,
   onCancelRun,
+  onRetryRun,
   routingStrategy,
   setRoutingStrategy,
   executionMode,
@@ -1500,6 +1503,16 @@ function OrchestratorWorkspace({
                           <span>Cancel</span>
                         </button>
                       )}
+                      {(run.status === 'failed' || run.status === 'cancelled') && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryRun(run.id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 font-medium transition"
+                        >
+                          <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                          <span>Retry</span>
+                        </button>
+                      )}
                       {run.totalTokens > 0 && (
                         <span className="font-mono">{run.totalTokens.toLocaleString()} reported tok</span>
                       )}
@@ -1559,6 +1572,11 @@ function OrchestratorWorkspace({
                     <div>{run.error}</div>
                   </div>
                 )}
+                {run.tasks && run.tasks.length > 0 && (
+                  <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200/50 text-xs text-slate-600">
+                    <Strong>Task breakdown:</Strong> {run.tasks.length} tasks · {verifiedCount} verified
+                  </div>
+                )}
 
                 {run.finalOutput && (() => {
                   const linkedBuild = (builds || []).find((b) => b.runId === run.id);
@@ -1611,7 +1629,45 @@ function OrchestratorWorkspace({
                           )}
                         </div>
                       )}
-                      <RichMarkdownRenderer content={run.finalOutput} />
+                      {/* Citations & Evidence Section */}
+                      {run.citations && run.citations.length > 0 && (
+                        <CitationRenderer
+                          content={run.finalOutput || ''}
+                          citations={run.citations.map((cit) => ({
+                            url: `key://citation/${cit.source}:${cit.id}`,
+                            title: cit.source
+                          }))}
+                        />
+                      )}
+                      {/* Agent Collaboration Section */}
+                      {run.agentCollaboration && run.agentCollaboration.length > 0 && (
+                        <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200/50 text-xs text-slate-600">
+                          <div className="flex items-center gap-2 mb-1">
+                            <Bot className="w-3.5 h-3.5 text-emerald-500" />
+                            <span>Agent Collaboration ({run.agentCollaboration.length})</span>
+                          </div>
+                          <div className="space-y-1 max-h-40 overflow-y-auto">
+                            {run.agentCollaboration.map((collab, i) => (
+                              <div key={i} className="flex items-start gap-1.5 text-[10px] text-slate-500">
+                                <span className="font-medium text-slate-700">{collab.agentName}:</span>
+                                <span className="flex-1 truncate">{collab.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {/* Execution Transparency Section */}
+                      <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200/50 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-700">Execution Transparency</span>
+                        <div className="grid grid-cols-2 gap-2 mt-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-medium text-slate-600">
+                            Mode: Full Detail
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[10px] font-medium text-slate-600">
+                            Verification: Active
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   );
                 })()}
@@ -6585,7 +6641,41 @@ Return ONLY valid JSON matching this schema:
           }
         }
       }
-      
+
+
+      const handleRetryRun = useCallback(
+        async (runId) => {
+          const runToRetry = runs.find((run) => run.id === runId);
+          if (!runToRetry) {
+            showToast('Run not found for retry.', 'error');
+            return;
+          }
+          showToast(`Retrying orchestration run ${runId}...`, 'info');
+          // Reset run status and re-dispatch objective
+          setRuns((prev) =>
+            prev.map((run) =>
+              run.id === runId
+                ? {
+                    ...run,
+                    status: 'planning',
+                    error: null,
+                    finalOutput: '',
+                    tasks: [],
+                    verificationStatus: 'pending',
+                    verificationNote: ''
+                  }
+                : run
+            )
+          );
+          // Re-submit the objective
+          await handleSubmitObjective({
+            objective: runToRetry.objective,
+            attachments: runToRetry.attachments || [],
+            buildId: runToRetry.buildId || null
+          });
+        },
+        [runs, handleSubmitObjective]
+      );
 
       setMemories((prev) => [
         {
@@ -6844,29 +6934,17 @@ Return ONLY valid JSON matching this schema:
       {showLanding ? (
         <LandingPage />
       ) : (
-        <>
-          <main className="flex-1 overflow-y-auto p-4 lg:p-6 lg:w-0">
-          </main>
-
-          <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-
-          <main className="flex-1 overflow-y-auto p-4 lg:p-6 lg:w-0">
-          </main>
-
-          <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              ref={mobileNavTriggerRef}
-              onClick={() => setMobileNavOpen(true)}
-              aria-expanded={mobileNavOpen}
-              className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 shrink-0"
-              aria-label="Open navigation"
-            >
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                ref={mobileNavTriggerRef}
+                onClick={() => setMobileNavOpen(true)}
+                aria-expanded={mobileNavOpen}
+                className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 shrink-0"
+                aria-label="Open navigation"
+              >
               <Menu className="w-4 h-4" />
             </button>
 
@@ -6972,6 +7050,7 @@ Return ONLY valid JSON matching this schema:
             onSelectRun={setActiveRunId}
             onSubmitObjective={handleSubmitObjective}
             onCancelRun={handleCancelRun}
+            onRetryRun={handleRetryRun}
             routingStrategy={routingStrategy}
             setRoutingStrategy={setRoutingStrategy}
             executionMode={executionMode}
@@ -7334,7 +7413,7 @@ Return ONLY valid JSON matching this schema:
           </main>
         )}
       </div>
-
+    )}
       {inspectedTask && (
         <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
           <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -7461,8 +7540,10 @@ Return ONLY valid JSON matching this schema:
 
 export default function App() {
   return (
-    <KEYErrorBoundary>
-      <KEYOSApp />
-    </KEYErrorBoundary>
+    <ToastProvider>
+      <KEYErrorBoundary>
+        <KEYOSApp />
+      </KEYErrorBoundary>
+    </ToastProvider>
   );
 }

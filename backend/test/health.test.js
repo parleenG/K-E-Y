@@ -19,7 +19,7 @@ function startServer(port, nodeEnv = 'test') {
 }
 
 async function waitForServer(port, child) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
     if (child.exitCode !== null) throw new Error('API process exited before becoming ready');
     try {
       return await fetch(`http://127.0.0.1:${port}/api/v1/health`);

@@ -23,6 +23,7 @@ function recencyScore(value) {
 /**
  * Selects a compact, task-relevant memory package.
  * estimatedTokens is a character-based estimate, not provider-reported usage.
+ * maxTokens optionally overrides the character-to-token budget for model-aware sizing.
  */
 export function selectRelevantProjectMemories(memories, {
   objective = '',
@@ -30,7 +31,8 @@ export function selectRelevantProjectMemories(memories, {
   taskInstructions = '',
   projectDescription = '',
   maxItems = 4,
-  maxChars = 4200
+  maxChars = 4200,
+  maxTokens
 } = {}) {
   const candidates = Array.isArray(memories) ? memories : [];
   const queryTokens = tokens([objective, taskTitle, taskInstructions, projectDescription].join(' '));
@@ -43,7 +45,8 @@ export function selectRelevantProjectMemories(memories, {
     if (unique.has(fingerprint)) continue;
     const titleOverlap = overlapCount(tokens(title), queryTokens);
     const summaryOverlap = overlapCount(tokens(summary), queryTokens);
-    const score = titleOverlap * 4 + summaryOverlap + recencyScore(memory.updatedAt || memory.createdAt);
+    const categoryWeight = memory.category === 'decision' ? 1.0 : 0.8;
+    const score = (titleOverlap * 4 + summaryOverlap) * categoryWeight + recencyScore(memory.updatedAt || memory.createdAt);
     unique.set(fingerprint, {
       id: String(memory.id || ''),
       category: memory.category === 'decision' ? 'decision' : 'discovery',
@@ -56,19 +59,33 @@ export function selectRelevantProjectMemories(memories, {
   const hasRelevantMatch = ranked.some((item) => item.score >= 1);
   const selected = [];
   let characterCount = 0;
+  const tokenBudget = maxTokens ?? Math.ceil(maxChars / 4);
   const rankedCandidates = hasRelevantMatch ? ranked.filter((item) => item.score >= 1) : ranked;
   for (const item of rankedCandidates) {
     if (selected.length >= Math.max(1, Math.min(8, maxItems))) break;
-    const remaining = maxChars - characterCount;
-    if (remaining <= 120) break;
-    const title = item.title.slice(0, Math.min(160, remaining));
+    const remainingChars = maxChars - characterCount;
+    const remainingTokens = tokenBudget - Math.ceil(characterCount / 4);
+    if (remainingChars <= 120 || remainingTokens <= 0) break;
+    const maxTitleChars = Math.min(160, remainingChars - 120 - 24);
+    const title = item.title.slice(0, Math.min(160, remainingChars));
     const source = item.source.slice(0, 120);
-    const summaryBudget = Math.max(0, Math.min(1400, remaining - title.length - source.length - 24));
-    const summary = item.summary.slice(0, summaryBudget);
+    const summaryBudgetChars = Math.max(0, remainingChars - title.length - source.length - 24);
+    const summaryBudgetTokens = Math.max(0, remainingTokens - Math.ceil(title.length / 4) - Math.ceil(source.length / 4) - 6);
+    const summaryLength = Math.min(
+      summaryBudgetChars,
+      Math.max(0, summaryBudgetTokens * 4),
+      item.summary.length
+    );
+    const summary = item.summary.slice(0, summaryLength);
     if (!summary) continue;
     const compact = { id: item.id, category: item.category, title, summary, source, createdAt: item.createdAt };
-    const size = title.length + summary.length + source.length + 24;
+    const titleChars = title.length;
+    const summaryChars = summary.length;
+    const sourceChars = source.length;
+    const size = titleChars + summaryChars + sourceChars + 24;
+    const estimatedInputTokens = Math.ceil((titleChars + summaryChars + sourceChars) / 4) + 6;
     if (characterCount + size > maxChars) continue;
+    if (Math.ceil(characterCount / 4) + estimatedInputTokens > tokenBudget) continue;
     selected.push(compact);
     characterCount += size;
   }
@@ -76,11 +93,14 @@ export function selectRelevantProjectMemories(memories, {
     selected.splice(1);
     characterCount = selected[0].title.length + selected[0].summary.length + selected[0].source.length + 24;
   }
+  const finalTokenEstimate = maxTokens ?? Math.ceil(characterCount / 4);
   return {
     items: selected,
     selectionStrategy: hasRelevantMatch ? 'keyword_relevance' : 'recent_fallback',
     selectedCount: selected.length,
     characterCount,
-    estimatedTokens: Math.ceil(characterCount / 4)
+    estimatedTokens: finalTokenEstimate,
+    tokenBudget: maxTokens,
+    maxChars
   };
 }

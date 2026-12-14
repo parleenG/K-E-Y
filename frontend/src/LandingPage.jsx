@@ -99,9 +99,9 @@ const LandingPage = () => {
         <div className="globe-container">
           <div className="globe">
             <div className="orbit-line" />
-            <div className="globe-point" style="top: 20%; left: 30%;" />
-            <div className="globe-point" style="top: 70%; left: 70%;" />
-            <div className="globe-point" style="top: 80%; left: 20%;" />
+            <div className="globe-point" style={{ top: "20%", left: "30%" }} />
+            <div className="globe-point" style={{ top: "70%", left: "70%" }} />
+            <div className="globe-point" style={{ top: "80%", left: "20%" }} />
           </div>
         </div>
 
