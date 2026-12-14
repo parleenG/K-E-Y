@@ -1,7 +1,6 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { MeshTransmissionMaterial, Float } from '@react-three/drei';
-import * as THREE from 'three';
 
 function ArticulatedBody({ emotion, state }) {
   const groupRef = useRef();
@@ -160,7 +159,6 @@ function ArticulatedBody({ emotion, state }) {
 export function Max3DCharacter({ emotion = 'idle', state = 'idle', size = 300, quality = 'auto' }) {
   // Adaptive quality parameters based on environment/prop
   const isLowPower = quality === 'low' || (typeof window !== 'undefined' && window.innerWidth < 600);
-  const sampleCount = isLowPower ? 2 : 4;
   const dprSetting = isLowPower ? 1 : [1, 2];
 
   return (
