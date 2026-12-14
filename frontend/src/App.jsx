@@ -3165,70 +3165,108 @@ function SettingsWorkspace({
   const [inviteRole, setInviteRole] = useState('member');
   const [invitations, setInvitations] = useState([]);
   const [lastToken, setLastToken] = useState('');
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [dataActionLoading, setDataActionLoading] = useState(false);
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser) {
+      setInvitations([]);
+      return undefined;
+    }
+    let cancelled = false;
     fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
       credentials: 'include',
       headers: { 'x-workspace-id': workspaceId }
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.invitations) setInvitations(d.invitations);
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load workspace invitations.');
+        return response.json();
       })
-      .catch(() => {});
-  }, [authUser, workspaceId]);
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.invitations)) setInvitations(data.invitations);
+      })
+      .catch((error) => {
+        if (!cancelled) showToast(error.message || 'Unable to load invitations.', 'warning');
+      });
+    return () => { cancelled = true; };
+  }, [authUser, workspaceId, showToast]);
 
   const handleInviteMember = async (e) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-workspace-id': workspaceId
-      },
-      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
-    });
-    const data = await res.json();
-    if (res.ok) {
+    if (!inviteEmail.trim() || inviteLoading) return;
+    setInviteLoading(true);
+    try {
+      const response = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': workspaceId
+        },
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Failed to create invitation.', 'error');
+        return;
+      }
       setInviteEmail('');
       setLastToken(data.inviteToken || '');
-      setInvitations((prev) => [data.invitation, ...prev]);
+      if (data.invitation) setInvitations((prev) => [data.invitation, ...prev]);
       showToast('Workspace invitation created.', 'success');
-    } else {
-      showToast(data.message || 'Failed to create invitation.', 'error');
+    } catch {
+      showToast('Unable to reach the workspace invitation service.', 'error');
+    } finally {
+      setInviteLoading(false);
     }
   };
 
   const handleExportPersonalData = async () => {
-    const res = await fetch('/api/v1/account/export', { credentials: 'include' });
-    if (!res.ok) {
-      showToast('Sign in to export personal data.', 'error');
-      return;
+    if (dataActionLoading) return;
+    setDataActionLoading(true);
+    try {
+      const response = await fetch('/api/v1/account/export', { credentials: 'include' });
+      if (!response.ok) {
+        showToast(response.status === 401 ? 'Sign in to export personal data.' : 'Unable to export account data.', 'error');
+        return;
+      }
+      const data = await response.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `key-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Exported portable GDPR JSON archive.', 'success');
+    } catch {
+      showToast('Unable to export account data. Please try again.', 'error');
+    } finally {
+      setDataActionLoading(false);
     }
-    const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `key-gdpr-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Exported portable GDPR JSON archive.', 'success');
   };
 
   const handleDeleteAccount = async () => {
+    if (dataActionLoading) return;
     if (!window.confirm('Permanently delete your account, owned workspaces, stored keys, and runs? This cannot be undone.')) {
       return;
     }
-    const res = await fetch('/api/v1/account', { method: 'DELETE', credentials: 'include' });
-    if (res.ok) {
+    setDataActionLoading(true);
+    try {
+      const response = await fetch('/api/v1/account', { method: 'DELETE', credentials: 'include' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data.message || 'Unable to delete account.', 'error');
+        return;
+      }
       onAuthCleared?.();
       showToast('Account and owned workspace data permanently erased.', 'info');
-    } else {
-      showToast('Unable to delete account.', 'error');
+    } catch {
+      showToast('Unable to reach the account service. The deletion status could not be confirmed.', 'error');
+    } finally {
+      setDataActionLoading(false);
     }
   };
 
@@ -3299,8 +3337,8 @@ function SettingsWorkspace({
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
               </select>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
-                Send Invite
+              <button type="submit" disabled={inviteLoading || !inviteEmail.trim()} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium disabled:cursor-not-allowed disabled:opacity-50">
+                {inviteLoading ? 'Sending…' : 'Send Invite'}
               </button>
             </form>
             {lastToken && (
@@ -3324,14 +3362,16 @@ function SettingsWorkspace({
               <button
                 type="button"
                 onClick={handleExportPersonalData}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
+                disabled={dataActionLoading}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium disabled:opacity-50"
               >
                 Export Personal Data (.json)
               </button>
               <button
                 type="button"
                 onClick={handleDeleteAccount}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium"
+                disabled={dataActionLoading}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium disabled:opacity-50"
               >
                 Delete Account
               </button>
