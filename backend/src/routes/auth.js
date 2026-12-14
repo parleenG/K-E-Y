@@ -118,7 +118,7 @@ export function createAuthRouter({
 
   const allowedOrigins = webOrigin instanceof Set
     ? webOrigin
-    : createAllowedOrigins(webOrigin);
+    : createAllowedOrigins(webOrigin,production);
 
   function assertSameOrigin(req) {
     const origin=req.get('origin');
