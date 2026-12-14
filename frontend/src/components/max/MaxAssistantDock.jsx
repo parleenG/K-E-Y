@@ -25,7 +25,7 @@ function resolveShortcut(raw) {
   return matchers.find((item) => item.words.some((word) => command === word || command.includes(`open ${word}`)));
 }
 
-export default function MaxAssistantDock({ onNavigate, onSubmitObjective }) {
+export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrchestrate = false }) {
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -84,14 +84,18 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective }) {
       return;
     }
 
+    if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
+      addMaxMessage('I can open workspace areas, but starting a run requires an authenticated workspace and a connected provider session.');
+      return;
+    }
+
     setCharacterState('thinking');
+    onNavigate?.('orchestrator');
+    setOpen(false);
     try {
-      if (typeof onSubmitObjective !== 'function') {
-        throw new Error('The Orchestrator action is not available in this view.');
-      }
-      await onSubmitObjective({ objective, attachments: [], buildId: null });
+      void onSubmitObjective({ objective, attachments: [], buildId: null });
       setCharacterState('idle');
-      addMaxMessage('I’ve handed that objective to the K.E.Y. Orchestrator. You can follow its plan and execution in the workspace.');
+      addMaxMessage('I’m handing that objective to the K.E.Y. Orchestrator now. Check the Orchestrator workspace for its live run status.');
     } catch (error) {
       setCharacterState('idle');
       addMaxMessage(error?.message || 'I couldn’t hand that objective to the Orchestrator. Please try again from the Orchestrator workspace.');
