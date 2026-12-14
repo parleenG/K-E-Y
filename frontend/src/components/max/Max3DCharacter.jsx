@@ -38,6 +38,9 @@ function ArticulatedBody({ emotion, state }) {
   const rightArmRef = useRef();
   const leftHandRef = useRef();
   const rightHandRef = useRef();
+  const leftEyeRef = useRef();
+  const rightEyeRef = useRef();
+  const mouthRef = useRef();
 
   useFrame(({ clock }) => {
     const time = clock.getElapsedTime();
@@ -64,6 +67,12 @@ function ArticulatedBody({ emotion, state }) {
     }
     if (leftHandRef.current) leftHandRef.current.rotation.z = Math.sin(time * 5) * (gesturing ? 0.16 : 0.035);
     if (rightHandRef.current) rightHandRef.current.rotation.z = -Math.sin(time * 5 + 0.5) * (gesturing ? 0.16 : 0.035);
+    const blink = 1 - Math.pow(Math.max(0, Math.sin(time * 0.72 + 0.4)), 28) * 0.88;
+    if (leftEyeRef.current) leftEyeRef.current.scale.y = blink;
+    if (rightEyeRef.current) rightEyeRef.current.scale.y = blink;
+    if (mouthRef.current) {
+      mouthRef.current.scale.y = state === 'speaking' ? 1.45 + Math.sin(time * 10) * 0.35 : emotion === 'happy' ? 1.12 : 1;
+    }
   });
 
   const glassColor = emotion === 'serious' ? '#d5e0e8' : emotion === 'happy' ? '#b9d9e9' : '#c9e1ed';
@@ -81,7 +90,7 @@ function ArticulatedBody({ emotion, state }) {
           <Glass color={glassColor} />
         </mesh>
         {[-1, 1].map((side) => (
-          <group key={side} position={[side * 0.115, 0.035, 0.278]}>
+          <group key={side} ref={side < 0 ? leftEyeRef : rightEyeRef} position={[side * 0.115, 0.035, 0.278]}>
             <mesh>
               <sphereGeometry args={[0.052, 20, 20]} />
               <meshBasicMaterial color="#f8fcff" />
@@ -96,7 +105,7 @@ function ArticulatedBody({ emotion, state }) {
             </mesh>
           </group>
         ))}
-        <mesh position={[0, -0.12, 0.306]} rotation={[0, 0, Math.PI]}>
+        <mesh ref={mouthRef} position={[0, -0.12, 0.306]} rotation={[0, 0, Math.PI]}>
           <torusGeometry args={[0.055, 0.008, 8, 24, Math.PI]} />
           <meshBasicMaterial color="#5d8195" />
         </mesh>
