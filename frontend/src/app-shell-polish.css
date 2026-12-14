@@ -20,3 +20,28 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Keep the workspace header usable on narrow phone screens. */
+.key-app-header {
+  min-width: 0;
+}
+.key-app-header-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.key-app-header-actions {
+  flex: 0 0 auto;
+}
+@media (max-width: 420px) {
+  .key-app-header {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
+  }
+  .key-app-header-left {
+    gap: 4px;
+  }
+  .key-app-header-actions {
+    gap: 2px;
+  }
+}
