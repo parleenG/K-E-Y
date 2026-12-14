@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { hasMaxProAccess, readMaxSubscription } from '../max/subscription.js';
 import { indexWorkspaceMetadata } from '../max/indexer.js';
 import { buildMaxMonitoringFindings } from '../max/monitoring.js';
+
+export function hashMonitoringReport(report) {
+  return createHash('sha256').update(JSON.stringify(report)).digest('hex');
+}
 
 function safeCode(error) {
   const code = typeof error?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'MAX_MONITORING_FAILED';
@@ -13,7 +17,9 @@ export function createMaxMonitoringWorker({
   databaseContext,
   workerId = randomUUID(),
   pollIntervalMs = 30000,
-  leaseSeconds = 600,
+  indexWorkspace = indexWorkspaceMetadata,
+  buildFindings = buildMaxMonitoringFindings,
+  leaseSeconds = 1800,
   logger = { error() {} },
   now = () => new Date()
 } = {}) {
@@ -24,7 +30,7 @@ export function createMaxMonitoringWorker({
   let timer = null;
   let wake = null;
 
-  async function claimCandidates(limit = 3) {
+  async function claimCandidates(limit = 1) {
     const client = await workerPool.connect();
     try {
       await client.query('BEGIN');
@@ -35,7 +41,7 @@ export function createMaxMonitoringWorker({
            AND (lease_until IS NULL OR lease_until<=now())
          ORDER BY next_run_at,created_at
          LIMIT $1 FOR UPDATE SKIP LOCKED`,
-        [Math.max(1, Math.min(Number(limit) || 3, 10))]
+        [Math.max(1, Math.min(Number(limit) || 1, 10))]
       );
       const jobs = [];
       for (const row of selected.rows) {
@@ -82,7 +88,7 @@ export function createMaxMonitoringWorker({
     }
 
     const result = await databaseContext.withWorkspaceTransaction(job.user_id, job.workspace_id, async (db) => {
-      const index = await indexWorkspaceMetadata(db, { workspaceId: job.workspace_id, userId: job.user_id });
+      const index = await indexWorkspace(db, { workspaceId: job.workspace_id, userId: job.user_id });
       const usage = await db.query(
         `SELECT id,provider,model_id,outcome,http_status,error_code,started_at
          FROM public.provider_usage_events
@@ -92,19 +98,26 @@ export function createMaxMonitoringWorker({
       );
       return { index, usage: usage.rows };
     });
-    const report = buildMaxMonitoringFindings({
+    const report = buildFindings({
       snapshot: { ...result.index.snapshot, indexedItems: result.index.indexedItems },
       providerUsage: result.usage,
+      indexMetadata: {
+        lastIndexedAt: result.index.lastIndexedAt,
+        sourceWatermarks: result.index.sourceWatermarks,
+        counts: result.index.counts,
+        completeWithinWindow: result.index.completeWithinWindow
+      },
       now: now()
     });
+    const reportHash = hashMonitoringReport(report);
     await updateJob(job,
       `UPDATE public.max_monitoring_jobs
        SET last_scanned_at=now(),
            next_run_at=now() + (interval_seconds * interval '1 second'),
-           last_findings=$3::jsonb,last_error_code=NULL,attempt_count=0,
+           last_findings=$3::jsonb,last_findings_hash=$4,last_error_code=NULL,attempt_count=0,
            lease_until=NULL,leased_by=NULL,lease_token=NULL,updated_at=now()
        WHERE id=$1 AND lease_token=$2 AND enabled=true`,
-      [job.id, job.lease_token, JSON.stringify(report)]);
+      [job.id, job.lease_token, JSON.stringify(report), reportHash]);
   }
 
   async function failCandidate(job, error) {
