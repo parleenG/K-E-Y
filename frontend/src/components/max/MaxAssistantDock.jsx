@@ -1,6 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowUpRight, Box, Command, Mic, MicOff, Send, Server, Volume2, VolumeX, X } from 'lucide-react';
-import { Max3DCharacter } from './Max3DCharacter.jsx';
+const Max3DCharacter = lazy(() => import('./Max3DCharacter.jsx').then((module) => ({ default: module.Max3DCharacter })));
+
+function MaxCharacterFallback({ size = 220 }) {
+  return (
+    <div
+      role="img"
+      aria-label="MAX character loading"
+      className="flex items-center justify-center rounded-full border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-100 text-3xl font-semibold text-slate-500 shadow-inner"
+      style={{ width: size * 0.72, height: size * 0.72 }}
+    >
+      M
+    </div>
+  );
+}
 
 const SHORTCUTS = [
   { id: 'orchestrator', label: 'Orchestrator', description: 'Start a task', icon: Command },
@@ -227,7 +240,9 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-blue-50/60 to-transparent" />
               <div className="relative z-10 flex h-full w-full items-center justify-center gap-2 sm:gap-6">
                 <div className="flex h-full w-[42%] max-w-[270px] items-center justify-center">
-                  <Max3DCharacter size={220} quality="auto" emotion={characterState === 'thinking' ? 'serious' : characterState === 'speaking' ? 'happy' : 'idle'} state={characterState} />
+                  <Suspense fallback={<MaxCharacterFallback size={220} />}>
+                    <Max3DCharacter size={220} quality="auto" emotion={characterState === 'thinking' ? 'serious' : characterState === 'speaking' ? 'happy' : 'idle'} state={characterState} />
+                  </Suspense>
                 </div>
                 <div className="max-w-[250px] flex-1 py-3">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-blue-700">Personal workspace companion</p>
@@ -307,7 +322,7 @@ export default function MaxAssistantDock({ onNavigate, onSubmitObjective, canOrc
           className="fixed bottom-4 right-3 z-[60] flex h-[136px] w-[116px] flex-col items-center justify-center overflow-hidden rounded-[24px] border border-slate-200 bg-white/95 px-2 pb-2 pt-0 text-center shadow-[0_10px_34px_rgba(15,23,42,0.18)] backdrop-blur transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
         >
           <span className="flex h-[102px] w-full items-center justify-center overflow-hidden">
-            <Max3DCharacter size={78} quality="low" emotion="idle" state="idle" />
+            <span aria-hidden="true" className="flex h-[76px] w-[76px] items-center justify-center rounded-full border border-slate-200 bg-gradient-to-b from-sky-50 to-slate-100 text-2xl font-semibold text-slate-500 shadow-inner">M</span>
           </span>
           <span className="text-xs font-semibold tracking-wide text-slate-950">MAX</span>
           <span className="text-[9px] text-slate-500">Tap to talk</span>
