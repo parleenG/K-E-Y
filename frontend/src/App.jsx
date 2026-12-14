@@ -7519,7 +7519,7 @@ Return ONLY valid JSON matching this schema:
         onNewChat={handleNewChat}
       />
 
-      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} />
+      <MaxAssistantDock onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }} onSubmitObjective={handleSubmitObjective} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
