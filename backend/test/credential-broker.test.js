@@ -27,6 +27,11 @@ test('credential broker rejects invalid scope and invalid credential values',asy
  await assert.rejects(()=>broker.put({workspaceId:'not-a-workspace',connectionId:scope.connectionId},'secret'),{code:'INVALID_CREDENTIAL_SCOPE'});
  await assert.rejects(()=>broker.put(scope,''),{code:'INVALID_CREDENTIAL'});
 });
+test('credential store enforces a bounded session capacity',async()=>{
+ const broker=createCredentialBroker({maxCredentialSessions:1});
+ await broker.put(scope,'first-secret');
+ await assert.rejects(()=>broker.put({workspaceId:scope.workspaceId,connectionId:'123e4567-e89b-42d3-a456-426614174002'},'second-secret'),{code:'CREDENTIAL_SESSION_CAPACITY_REACHED'});
+});
 test('process-local rate limits use isolated fixed windows and reset after expiry',async()=>{
  let now=5000;const broker=createCredentialBroker({now:()=>now});
  const request={scope:'provider-chat',identifier:'user-a',limit:2,windowMs:60000};
