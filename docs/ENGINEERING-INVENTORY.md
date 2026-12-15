@@ -1,3 +1,5 @@
+> Product decision update (2026-12-15): K.E.Y. is free for everyone. Paid tiers, checkout, payment collection, MAX Pro and provider-count quotas are removed from the active product scope. All supported provider connections are available without plan quotas. Keep abuse-prevention throttles and BYOK security. MAX is free but depends on configured platform-owned inference. Historical migrations/data are retained; no production database changes are authorized.
+
 # K.E.Y. Engineering Inventory
 
 Audit snapshot: 2026-12-15, branch `feat/key-ui-ux-polish`.
@@ -21,7 +23,7 @@ Audit snapshot: 2026-12-15, branch `feat/key-ui-ux-polish`.
 | MAX | MAX-related 3D character/animation/status components exist; orchestration can call configured models and the workspace has optional voice functionality | No MAX chat surface was found using the character components, and no separately verified MAX chat backend, token streaming conversation API, persistent message store, file/document pipeline, or registered user-approved tool execution system was found. Chat session records are metadata associated with runs; signed-out history is browser-local. |
 | Memory/context | Project-scoped persisted memory with CRUD, relevance selection, bounded task context, retention fields | No general conversation memory system or document retrieval/indexing pipeline found |
 | My Builds | Versioned workspace artifacts, source files, archive/restore, bounded HTML preview and ZIP export | External object storage and production-scale artifact operations are not configured |
-| Billing | UI requests billing endpoints and reflects unavailable configuration states | No billing routes/provider implementation were found; live checkout, invoices, refunds, and entitlements are unverified |
+| Billing | Free-access information page; no checkout or payment API is mounted | Payment collection and subscription workflows are intentionally out of scope |
 | Workspace invitations | UI requests invitation endpoints | No invitation router or email delivery integration was found in the mounted API |
 | Observability | Request IDs, structured safe API errors, health checks, usage ledger, worker event states | No production metrics endpoint, centralized logs, alerting, or deployment health monitoring found |
 | Uploads | Objective attachment inputs exist in the frontend path | No general secure upload/storage/document extraction pipeline found |
