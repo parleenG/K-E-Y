@@ -55,6 +55,8 @@ test('cloud provider badges never claim a connection without a server credential
   assert.match(source,/mapServerProvider\(connection, existing\)/);
   assert.match(source,/!SERVER_MANAGED_PROVIDER_IDS\.has\(provider\.typeId\)/);
   assert.doesNotMatch(source,/Runtime \/ BYOK Ready/);
+  assert.match(source,/if \(!isOpen\) setKeyInput\(''\)/);
+  assert.match(source,/setKeyInput\(''\);\s*showToast\(err\.message \|\| 'Unable to store provider credential\.'/);
 });
 
 test('server provider list is authoritative and clears stale cloud connection badges',()=>{
