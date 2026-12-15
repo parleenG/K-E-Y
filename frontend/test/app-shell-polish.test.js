@@ -106,7 +106,5 @@ test('dark mode uses a coherent product palette across shared components',()=>{
   assert.ok(hybridStyles.includes('--key-canvas: #0b1220'));
   assert.ok(themeTokens.includes('--key-attention-strong: #f4d69b'));
   for(const section of ['.key-orchestrator','.key-builds','.key-help']) assert.ok(styles.includes(section));
-  assert.match(styles,/\.max-panel__hero/);
-  assert.match(styles,/\.max-message--user/);
-  assert.match(styles,/\.max-composer/);
+  assert.doesNotMatch(styles,/\.max-panel|\.max-message|\.max-composer/);
 });
