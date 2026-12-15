@@ -2,9 +2,96 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Pre-12 December light workspace foundation, with compatibility tokens
+   for the current feature components and Tailwind semantic utilities. */
 :root {
   color-scheme: light;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --key-canvas: #f8fafc;
+  --key-surface: #ffffff;
+  --key-sidebar: #ffffff;
+  --key-ink: #0f172a;
+  --key-muted: #64748b;
+  --key-border: #e2e8f0;
+  --key-primary: #2563eb;
+  --key-selection: #eff6ff;
+  --key-attention: #d97706;
+  --key-error: #dc2626;
+  --key-success: #059669;
+  --key-orchestration: #2563eb;
+  --key-radius-control: 8px;
+  --key-radius-panel: 12px;
+  --key-radius-surface: 16px;
+  --key-space-1: 4px;
+  --key-space-2: 8px;
+  --key-space-3: 12px;
+  --key-space-4: 16px;
+  --key-space-6: 24px;
+  --key-space-8: 32px;
+  --key-scrollbar: #cbd5e1;
+  --key-font-interface: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --key-font-technical: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --key-neutral-50: 248 250 252;
+  --key-neutral-100: 241 245 249;
+  --key-neutral-200: 226 232 240;
+  --key-neutral-300: 203 213 225;
+  --key-neutral-400: 148 163 184;
+  --key-neutral-500: 100 116 139;
+  --key-neutral-600: 71 85 105;
+  --key-neutral-700: 51 65 85;
+  --key-neutral-800: 30 41 59;
+  --key-neutral-900: 15 23 42;
+  --key-neutral-950: 2 6 23;
+
+  --key-accent-50: 239 246 255;
+  --key-accent-100: 219 234 254;
+  --key-accent-200: 191 219 254;
+  --key-accent-300: 147 197 253;
+  --key-accent-400: 96 165 250;
+  --key-accent-500: 59 130 246;
+  --key-accent-600: 37 99 235;
+  --key-accent-700: 29 78 216;
+  --key-accent-800: 30 64 175;
+  --key-accent-900: 30 58 138;
+  --key-accent-950: 23 37 84;
+
+  --key-success-50: 236 253 245;
+  --key-success-100: 209 250 229;
+  --key-success-200: 167 243 208;
+  --key-success-300: 110 231 183;
+  --key-success-400: 52 211 153;
+  --key-success-500: 16 185 129;
+  --key-success-600: 5 150 105;
+  --key-success-700: 4 120 87;
+  --key-success-800: 6 95 70;
+  --key-success-900: 6 78 59;
+  --key-success-950: 2 44 34;
+
+  --key-attention-50: 255 251 235;
+  --key-attention-100: 254 243 199;
+  --key-attention-200: 253 230 138;
+  --key-attention-300: 252 211 77;
+  --key-attention-400: 251 191 36;
+  --key-attention-500: 245 158 11;
+  --key-attention-600: 217 119 6;
+  --key-attention-700: 180 83 9;
+  --key-attention-800: 146 64 14;
+  --key-attention-900: 120 53 15;
+  --key-attention-950: 69 26 3;
+
+  --key-error-50: 254 242 242;
+  --key-error-100: 254 226 226;
+  --key-error-200: 254 202 202;
+  --key-error-300: 252 165 165;
+  --key-error-400: 248 113 113;
+  --key-error-500: 239 68 68;
+  --key-error-600: 220 38 38;
+  --key-error-700: 185 28 28;
+  --key-error-800: 153 27 27;
+  --key-error-900: 127 29 29;
+  --key-error-950: 69 10 10;
+
+  font-family: var(--key-font-interface);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -17,7 +104,59 @@ html, body, #root {
   margin: 0;
 }
 
+html { background: var(--key-canvas); }
+
 body {
   min-height: 100vh;
-  background: #f8fafc;
+  background: var(--key-canvas);
+  color: var(--key-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+button, input, select, textarea { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--key-primary);
+  outline-offset: 2px;
+}
+
+.key-app {
+  --key-accent: var(--key-primary);
+  --key-accent-soft: var(--key-selection);
+  background: var(--key-canvas);
+  color: var(--key-ink);
+  font-family: var(--key-font-interface);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.key-app--orchestration { --key-accent: var(--key-orchestration); }
+.key-app--max { --key-accent: var(--key-ink); --key-accent-soft: var(--key-selection); }
+
+.key-page-title {
+  color: var(--key-ink);
+  font-size: clamp(1.5rem, 2.2vw, 1.875rem);
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+.key-section-title {
+  color: var(--key-ink);
+  font-size: 1rem;
+  font-weight: 620;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+.key-supporting { color: var(--key-muted); font-size: 0.8125rem; line-height: 1.6; }
+.key-meta { font-family: var(--key-font-technical); font-size: 0.6875rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
