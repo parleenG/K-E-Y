@@ -24,6 +24,24 @@ const plans = [
   'Proactive alerts and guided navigation'
 ];
 
+const starterPrompts = [
+  'Show me around K.E.Y.',
+  'Help me understand providers and models',
+  'How do multi-agent builds work?',
+  'Help me troubleshoot an issue'
+];
+
+function getPresenceLabel(state, busy) {
+  if (busy || state === 'thinking') return 'Thinking through it';
+  if (state === 'listening') return 'Listening';
+  if (state === 'speaking' || state === 'explaining') return 'Speaking';
+  if (state === 'concerned') return 'Here to help';
+  if (state === 'celebrating') return 'Making progress';
+  if (state === 'curious') return 'Curious';
+  if (state === 'greeting') return 'Good to see you';
+  return 'Ready to help';
+}
+
 export default function MaxCompanion() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([starter]);
@@ -36,6 +54,8 @@ export default function MaxCompanion() {
   const [showSettings, setShowSettings] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [showPro, setShowPro] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('off');
+  const [hasStartedConversation, setHasStartedConversation] = useState(false);
   const endRef = useRef(null);
   const recognitionRef = useRef(null);
   const requestRef = useRef(null);
@@ -104,9 +124,17 @@ export default function MaxCompanion() {
       utterance.rate = style[0]; utterance.pitch = style[1]; utterance.volume = 1;
       setEmotion(mood);
       setCharacterState(mood === 'celebrating' ? 'celebrating' : mood === 'empathetic' ? 'concerned' : 'speaking');
-      utterance.onstart = () => setCharacterState('speaking');
-      utterance.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
-      utterance.onerror = () => { setCharacterState('idle'); setEmotion('idle'); };
+      utterance.onstart = () => { setVoiceStatus('speaking'); setCharacterState('speaking'); };
+      utterance.onend = () => {
+        setVoiceStatus('off');
+        setCharacterState('idle');
+        setEmotion('idle');
+      };
+      utterance.onerror = () => {
+        setVoiceStatus('off');
+        setCharacterState('idle');
+        setEmotion('idle');
+      };
       window.speechSynthesis.speak(utterance);
     } catch {
       setError('Voice playback is unavailable in this browser.');
@@ -126,15 +154,25 @@ export default function MaxCompanion() {
     }
     recognition.lang = navigator.language || 'en-US';
     recognition.interimResults = false;
-    recognition.onstart = () => { setCharacterState('listening'); setEmotion('curious'); };
+    recognition.onstart = () => { setVoiceStatus('listening'); setCharacterState('listening'); setEmotion('curious'); };
     recognition.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript || '';
       setDraft((value) => [value, transcript].filter(Boolean).join(' ').slice(0, 4000));
       const mood = inferEmotion(transcript);
       setEmotion(mood); setCharacterState(mood === 'empathetic' ? 'concerned' : 'listening');
     };
-    recognition.onerror = () => setError('Voice input could not start. Check microphone permission.');
-    recognition.onend = () => { recognitionRef.current = null; setCharacterState('idle'); setEmotion('idle'); };
+    recognition.onerror = () => {
+      setVoiceStatus('off');
+      setError('Voice input could not start. Check microphone permission.');
+    };
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setVoiceStatus('off');
+      if (characterStateRef.current === 'listening') {
+        setCharacterState('idle');
+        setEmotion('idle');
+      }
+    };
     try { recognition.start(); }
     catch {
       recognitionRef.current = null;
@@ -148,6 +186,9 @@ export default function MaxCompanion() {
     if (!content || busy) return;
     const next = [...messages, { role: 'user', content }].slice(-12);
     const userMood = inferEmotion(content);
+    setHasStartedConversation(true);
+    recognitionRef.current?.stop?.();
+    recognitionRef.current = null;
     setMessages(next); setDraft(''); setBusy(true); setError('');
     setCharacterState(userMood === 'empathetic' ? 'concerned' : 'thinking');
     setEmotion(userMood === 'empathetic' ? 'empathetic' : userMood);
@@ -188,6 +229,25 @@ export default function MaxCompanion() {
     setName(next); try { localStorage.setItem('key_max_display_name', next); } catch {}
   };
 
+  const toggleVoice = (enabled) => {
+    setVoiceEnabled(enabled);
+    if (!enabled) {
+      window.speechSynthesis?.cancel?.();
+      recognitionRef.current?.stop?.();
+      recognitionRef.current = null;
+      setVoiceStatus('off');
+      if (characterStateRef.current === 'speaking' || characterStateRef.current === 'listening') {
+        setCharacterState('idle');
+        setEmotion('idle');
+      }
+    }
+  };
+
+  const choosePrompt = (prompt) => {
+    setDraft(prompt);
+    setError('');
+  };
+
   return (
     <>
       {!open && <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
@@ -202,7 +262,7 @@ export default function MaxCompanion() {
             <header className="max-panel__header">
               <div className="max-panel__identity">
                 <div className="max-panel__avatar"><Max3DCharacter size={86} emotion={emotion} state={characterState} quality="low" /></div>
-                <div><div className="max-panel__eyebrow">YOUR K.E.Y. COMPANION</div><h2>{name}</h2><p><span /> Ready to help</p></div>
+                <div><div className="max-panel__eyebrow">YOUR K.E.Y. COMPANION</div><h2>{name}</h2><p className={`max-presence max-presence--${characterState}`}><span /> {getPresenceLabel(characterState, busy)}</p></div>
               </div>
               <div className="max-panel__actions">
                 <button type="button" onClick={() => setShowSettings((value) => !value)} aria-label="MAX settings"><Settings2 size={17} /></button>
@@ -211,18 +271,26 @@ export default function MaxCompanion() {
             </header>
             {showSettings && <div className="max-settings">
               <label>Companion name<input value={name} maxLength={24} onChange={(event) => updateName(event.target.value)} /></label>
-              <label className="max-toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => setVoiceEnabled(event.target.checked)} /> Read replies aloud {canSpeak ? '' : '(not supported)'}</label>
+              <label className="max-toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => toggleVoice(event.target.checked)} disabled={!canSpeak} /> Read replies aloud {canSpeak ? '' : '(not supported)'}</label>
             </div>}
             <div className="max-panel__body">
-              <div className="max-chat">
+              <div className="max-chat" aria-live="polite" aria-relevant="additions text">
                 {messages.map((message, index) => <div key={index} className={`max-message max-message--${message.role}`}><span>{message.role === 'assistant' ? name : 'You'}</span><p>{message.content}</p></div>)}
-                {busy && <div className="max-thinking"><span /><span /><span /> MAX is thinking</div>}
+                {messages.length === 1 && !hasStartedConversation && <div className="max-suggestions" aria-label="Suggested questions">
+                  <span>QUICK START</span>
+                  <div>{starterPrompts.map((prompt) => <button type="button" key={prompt} onClick={() => choosePrompt(prompt)}>{prompt}</button>)}</div>
+                </div>}
+                {busy && <div className="max-thinking" role="status"><span /><span /><span /> MAX is thinking</div>}
                 <div ref={endRef} />
               </div>
               {error && <div className="max-error" role="alert">{error}</div>}
               <form className="max-composer" onSubmit={send}>
                 <textarea value={draft} onChange={(event) => setDraft(event.target.value.slice(0, 4000))} placeholder={`Message ${name}…`} rows={2} maxLength={4000} />
-                <div><button type="button" onClick={listen} disabled={!canListen} aria-label="Use voice input" title={canListen ? 'Voice input' : 'Voice input not supported'}><Mic size={17} /></button><button type="submit" disabled={busy || !draft.trim()} aria-label="Send message"><Send size={16} /></button></div>
+                <div className="max-composer__tools">
+                  <span>{draft.length}/4000</span>
+                  <button type="button" onClick={listen} disabled={!canListen || busy} aria-label="Use voice input" title={canListen ? 'Voice input' : 'Voice input not supported'}><Mic size={17} /></button>
+                  <button type="submit" disabled={busy || !draft.trim()} aria-label="Send message"><Send size={16} /></button>
+                </div>
               </form>
               <div className="max-privacy-note">MAX is separate from Orchestrator. It cannot execute builds or change workspace settings.</div>
               <button type="button" className="max-pro-card" onClick={() => setShowPro((value) => !value)} aria-expanded={showPro}>
@@ -234,7 +302,7 @@ export default function MaxCompanion() {
                 <div className="max-pro-locked">Subscription checkout and entitlement verification are not connected yet. Pro stays locked until billing is verified.</div>
               </div>}
             </div>
-            <footer className="max-panel__footer"><span><Volume2 size={13} /> Voice {canSpeak && canListen ? 'available' : 'browser dependent'}</span><span>MAX Free</span></footer>
+            <footer className="max-panel__footer"><span><Volume2 size={13} /> {voiceStatus === 'listening' ? 'Listening' : voiceStatus === 'speaking' ? 'Speaking' : canSpeak && canListen ? 'Voice ready' : 'Voice browser dependent'}</span><span>MAX Free</span></footer>
           </section>
         </div>
       )}
