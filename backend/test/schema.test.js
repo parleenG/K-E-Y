@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const migrationUrl = new URL('../src/db/migrations/001_initial_schema.sql', import.meta.url);
 const buildPermissionsUrl = new URL('../src/db/migrations/015_build_artifact_runtime_permissions.sql', import.meta.url);
 const usageLedgerUrl = new URL('../src/db/migrations/020_provider_usage_ledger.sql', import.meta.url);
+const privilegeHardeningUrl = new URL('../src/db/migrations/033_public_api_privilege_hardening.sql', import.meta.url);
 
 test('initial schema defines tenant-scoped core resources', async () => {
   const sql = await readFile(migrationUrl, 'utf8');
@@ -75,4 +76,12 @@ test('tiered pricing catalogue enforces token bands and records verified Gemini 
   assert.match(sql, /'gemini','gemini-2\.5-pro',2\.50,15\.00/);
   assert.doesNotMatch(sql, /'gemini','gemini-2\.5-flash-lite'/);
   assert.match(sql, /ON CONFLICT \(provider,model_id,effective_from,input_tokens_min\) DO NOTHING/);
+});
+
+
+test('browser-facing Supabase roles receive no direct table privileges', async () => {
+  const sql = await readFile(privilegeHardeningUrl, 'utf8');
+  assert.match(sql, /REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM anon, authenticated/);
+  assert.match(sql, /ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public/);
+  assert.match(sql, /REVOKE ALL PRIVILEGES ON TABLES FROM anon, authenticated/);
 });
