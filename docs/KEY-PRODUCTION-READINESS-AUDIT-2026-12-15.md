@@ -56,6 +56,8 @@ No application rows were deleted or changed.
 **Fix implemented:**
 
 - Production API binding defaults to `0.0.0.0`; development continues to default to loopback. `API_HOST` is left blank in the example environment so the correct mode-specific default applies.
+- The full-page authentication screen now follows the dark palette even though it renders outside the authenticated workspace shell.
+- The Help Center is loaded on demand as a separate frontend chunk instead of being included in the initial app bundle.
 - Production health now requires the task worker to be ready, not merely the database to respond.
 - Both legacy and versioned health endpoints use the same readiness check.
 - Graceful shutdown stops accepting new requests, gives active connections time to drain, stops the worker, closes the credential broker, and closes the PostgreSQL pool.
@@ -142,11 +144,11 @@ Never commit populated environment files or provider credentials.
 | Cross-account snapshot guard | **Implemented; tests added, not executed here** |
 | Provider snapshot allowlist | **Implemented; tests added, not executed here** |
 | MAX active runtime isolation | **Source moved and active imports/routes removed** |
-| Targeted static source assertions | **22/22 passed** |
+| Targeted static source assertions | **25/25 passed** |
 | Production API host/health/shutdown | **Implemented; runtime test pending** |
 | Multi-origin mutation policy | **Implemented; runtime test pending** |
 | Frontend/backend test suites | **Not executed on this branch** |
-| Latest GitHub Actions run | **Run #2243 failed before job initialization; no steps/logs available** |
+| Latest GitHub Actions run | **The latest exact-head run failed before job initialization; no steps/logs were available** |
 | Lint and production build | **Not executed on this branch** |
 | Android/desktop visual QA | **Not executed** |
 | Live provider-key round trip | **Not executed** |
