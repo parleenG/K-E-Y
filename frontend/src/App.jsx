@@ -3786,13 +3786,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        setProviders((previous) => {
-          const serverIds = new Set(data.connections.map((connection) => connection.id));
-          const retained = previous.filter((provider) =>
-            !provider.serverConnectionId || serverIds.has(provider.serverConnectionId)
-          );
-          return reconcileServerProviders(previous, data.connections);
-        });
+        setProviders((previous) => reconcileServerProviders(previous, data.connections));
       })
       .catch((err) => {
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
