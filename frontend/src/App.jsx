@@ -4717,7 +4717,9 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
           displayName: name.trim() || email.split('@')[0],
           email: email.trim(),
           password,
-          dateOfBirth
+          dateOfBirth,
+          termsAccepted: acceptedLegal,
+          termsVersion: '2026.1.0'
         })
       });
       const data = await res.json().catch(() => ({}));
@@ -4731,18 +4733,8 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         return;
       }
 
-      // Record explicit versioned Terms/Privacy acceptance & optional unbundled Marketing opt-in
-      await fetch('/api/v1/account/consents', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documentType: 'terms_and_privacy_bundle',
-          granted: true,
-          lawfulBasis: 'contract'
-        })
-      }).catch(() => {});
-
+      // Terms acceptance is validated and persisted atomically by the registration API.
+      // Marketing is optional and recorded separately after account creation.
       await fetch('/api/v1/account/consents', {
         method: 'POST',
         credentials: 'include',
@@ -4756,7 +4748,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 
       if (!data.user) throw new Error('Registration succeeded without returning an account profile. Check the session before continuing.');
       onAuthSuccess?.(data.user);
-      showToast('18+ Account created with HttpOnly session cookie.', 'success');
+      showToast('Account created; 18+ eligibility attested.', 'success');
       onClose();
     } catch (error) {
       setErrorMsg(error.message || 'Authentication service unavailable. Ensure the backend server is running.');
@@ -4834,7 +4826,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                   <div className="font-mono text-[11px] text-slate-400">{authUser.email}</div>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
-                  18+ Verified
+                  18+ Attested
                 </span>
               </div>
               <button
