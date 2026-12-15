@@ -6762,7 +6762,14 @@ Return ONLY valid JSON matching this schema:
     { label: 'Account', ids: ['billing', 'settings', 'help', 'legal'] }
   ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
-  return (!authCheckComplete || !authUser) ? (
+  return !authCheckComplete ? (
+    <div className="key-auth-loading" role="status" aria-live="polite">
+      <img src="/key-logo.svg" alt="" />
+      <span>K.E.Y.</span>
+      <div className="key-auth-loading-line" />
+      <small>RESTORING SECURE SESSION</small>
+    </div>
+  ) : !authUser ? (
     <AuthAccountModal
       isOpen
       fullPage
