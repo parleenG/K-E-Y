@@ -66,7 +66,7 @@ app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',m
 app.use((error,req,res,_next)=>{
  const databaseUnavailable=error instanceof DatabaseConfigurationError||['ECONNREFUSED','ETIMEDOUT','ENOTFOUND','ECONNRESET','57P01','57P03','53300'].includes(error.code);
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:databaseUnavailable?503:error.code==='23505'?409:500;
- const code=error.code==='23505'?'ACCOUNT_ALREADY_EXISTS':error.code||(status===403?'ORIGIN_NOT_ALLOWED':status===413?'PAYLOAD_TOO_LARGE':status===400?'INVALID_REQUEST':status===503?'DATABASE_UNAVAILABLE':'INTERNAL_ERROR');
+ const code=databaseUnavailable?'DATABASE_UNAVAILABLE':error.code==='23505'?'ACCOUNT_ALREADY_EXISTS':error.code||(status===403?'ORIGIN_NOT_ALLOWED':status===413?'PAYLOAD_TOO_LARGE':status===400?'INVALID_REQUEST':status===503?'SERVICE_UNAVAILABLE':'INTERNAL_ERROR');
  const message=status>=500?'The service is temporarily unavailable.':error.code==='23505'?'An account with this email may already exist.':error.message||'The request could not be processed.';
  if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
  res.status(status).json({error:{code,message},requestId:req.requestId});
