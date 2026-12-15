@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   getPresenceLabel,
   inferEmotion,
+  isBuildObjective,
+  resolveNavigationIntent,
   proFeatureDescriptions,
   starterPrompts,
   voiceStyle
@@ -39,4 +41,22 @@ test('quick-start and Pro descriptions remain presentational and bounded', () =>
   assert.equal(starterPrompts.length, 4);
   assert.equal(proFeatureDescriptions.length, 5);
   assert.ok(starterPrompts.every((prompt) => prompt.length <= 80));
+});
+
+
+test('MAX resolves explicit navigation requests to real K.E.Y. workspace tabs', () => {
+  assert.deepEqual(resolveNavigationIntent('Open Providers & Models'), { id: 'providers', label: 'Providers & Models' });
+  assert.deepEqual(resolveNavigationIntent('Take me to My Builds'), { id: 'my-builds', label: 'My Builds' });
+  assert.deepEqual(resolveNavigationIntent('Please show me the settings page'), { id: 'settings', label: 'Settings' });
+  assert.equal(resolveNavigationIntent('Show me around K.E.Y.'), null);
+  assert.equal(resolveNavigationIntent('How do providers work?'), null);
+});
+
+test('MAX distinguishes build requests from informational questions', () => {
+  for (const prompt of ['Build me a website', 'Can you create an API?', 'I want you to implement authentication', 'Help me develop a portfolio']) {
+    assert.equal(isBuildObjective(prompt), true, prompt);
+  }
+  for (const prompt of ['How do I build a website?', 'Explain how to create a React component', 'What does the Orchestrator do?', '']) {
+    assert.equal(isBuildObjective(prompt), false, prompt);
+  }
 });
