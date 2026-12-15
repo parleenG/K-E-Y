@@ -963,7 +963,6 @@ html, body { overflow-x: clip; }
 .key-auth-dialog--page textarea { box-sizing: border-box; max-width: 100%; }
 
 @media (max-width: 1023px) {
-  .key-app > aside.hidden.lg\\:flex { display: none !important; }
   .key-app > div.flex-1 { width: 100%; }
   .key-app .key-mobile-nav {
     width: min(88vw, 360px) !important;
