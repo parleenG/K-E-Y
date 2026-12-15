@@ -46,7 +46,7 @@
 
 **Depends on:** Phase 0.
 
-- [ ] Compare all 33 filenames in the live application ledger with source files in Git. Record SHA-256 hashes for the exact source files used for fresh installs.
+- [x] Compare all 33 filenames in the live application ledger with source files in Git: all 33 applied filenames have matching sources; the only additional SQL source is unapplied migration 032. Record SHA-256 hashes for the exact source files used for fresh installs remains open.
 - [ ] Review the historical duplicate numeric prefixes (010 and 013) and confirm the runner keys migrations by full filename, not numeric prefix alone.
 - [ ] Confirm migrations 023–031 match the schema already present in the live project; they must not be replayed against production.
 - [ ] Run migrations 001 through 032 in a new disposable PostgreSQL 17 database using the same runner and environment variables as CI.
