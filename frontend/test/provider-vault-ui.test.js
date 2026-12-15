@@ -48,6 +48,7 @@ test('cloud provider badges never claim a connection without a server credential
   assert.match(source,/Connect with your own Google AI API key/);
   assert.match(source,/function normalizeStoredProviders/);
   assert.match(source,/enabled: false,[\s\S]*?status: 'needs_reconnect'/);
+  assert.match(source,/Checking server credential session/);
   assert.match(source,/const SERVER_MANAGED_PROVIDER_IDS = new Set/);
   assert.match(source,/function reconcileServerProviders/);
   assert.match(source,/!SERVER_MANAGED_PROVIDER_IDS\.has\(provider\.typeId\)/);
