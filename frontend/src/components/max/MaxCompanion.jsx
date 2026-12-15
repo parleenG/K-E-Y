@@ -12,6 +12,7 @@ const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. compa
 
 export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchestrate = false }) {
   const [open, setOpen] = useState(false);
+  const [characterRequested, setCharacterRequested] = useState(false);
   const [messages, setMessages] = useState([starter]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -284,9 +285,9 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
 
   return (
     <>
-      {!open && <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
+      {!open && <button type="button" className="max-launcher" onClick={() => { setCharacterRequested(true); setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
         <span className="max-launcher__aura" />
-        <Suspense fallback={<MaxCharacterFallback />}><Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" /></Suspense>
+        {characterRequested ? <Suspense fallback={<MaxCharacterFallback />}><Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" /></Suspense> : <MaxCharacterFallback />}
         <span className="max-launcher__label">{name}</span>
         <span className="max-launcher__online" aria-label="MAX companion available" />
       </button>}
