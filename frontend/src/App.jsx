@@ -151,8 +151,19 @@ class KEYErrorBoundary extends Component {
 async function readProviderApiResponse(response) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`);
-    error.code = data?.error?.code || 'PROVIDER_REQUEST_FAILED';
+    const code = data?.error?.code || 'PROVIDER_REQUEST_FAILED';
+    const safeMessages = {
+      CREDENTIAL_BROKER_UNAVAILABLE: 'The provider credential service is unavailable. Check the API credential-store configuration.',
+      DATABASE_UNAVAILABLE: 'K.E.Y. cannot reach its database. Check the API database connection.',
+      PROVIDER_AUTHENTICATION_FAILED: 'The provider rejected this API key. Check the key and its account permissions.',
+      PROVIDER_RATE_LIMITED: 'The provider is rate-limiting requests. Wait briefly and retry.',
+      PROVIDER_UPSTREAM_ERROR: 'The provider service is temporarily unavailable. Retry in a moment.',
+      PROVIDER_MODEL_DISCOVERY_FAILED: 'The provider could not return its model catalogue. Verify the provider account and retry.',
+      UNSUPPORTED_PROVIDER: 'This provider is not currently supported by K.E.Y.'
+    };
+    const message = safeMessages[code] || data?.error?.message || `Provider connection request failed (HTTP ${response.status}).`;
+    const error = new Error(message);
+    error.code = code;
     error.data = data;
     throw error;
   }
