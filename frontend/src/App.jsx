@@ -4,8 +4,6 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import './components/max/max-companion.css';
-import MaxCompanion from './components/max/MaxCompanion.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -93,51 +91,19 @@ class KEYErrorBoundary extends Component {
     console.error('[KEYErrorBoundary]', error, info?.componentStack);
   }
 
-  handleResetStorage = () => {
-    try {
-      Object.keys(localStorage)
-        .filter((k) => k.startsWith('key_'))
-        .forEach((k) => localStorage.removeItem(k));
-    } catch {
-      // ignore
-    }
-    this.setState({ hasError: false, errorMessage: '' });
-    window.location.reload();
-  };
+  handleReload = () => window.location.reload();
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
-              <AlertCircle className="w-6 h-6 shrink-0" />
-              <h1 className="text-base font-semibold text-slate-900">K.E.Y Recovery</h1>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              A workspace component encountered an unexpected exception. Your server-side provider credentials are not affected.
-            </p>
-            <div className="p-3 rounded-lg bg-slate-100 font-mono text-[11px] text-slate-700 break-words">
-              {this.state.errorMessage}
-            </div>
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
-                className="flex-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
-              >
-                Retry Render
-              </button>
-              <button
-                type="button"
-                onClick={this.handleResetStorage}
-                className="px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium"
-              >
-                Reset Local Snapshot
-              </button>
-            </div>
-          </div>
-        </div>
+        <main className="min-h-screen bg-key-canvas text-key-ink flex items-center justify-center p-4">
+          <section className="w-full max-w-sm rounded-xl border border-key-border bg-white p-4 shadow-sm" role="alert">
+            <h1 className="text-sm font-semibold">Workspace temporarily unavailable</h1>
+            <p className="mt-2 text-xs text-key-muted">A component failed to render. Your saved workspace data has not been cleared.</p>
+            <p className="mt-2 break-words font-mono text-[11px] text-rose-700">{this.state.errorMessage}</p>
+            <button type="button" onClick={this.handleReload} className="mt-4 w-full rounded-lg bg-key-primary px-3 py-2 text-xs font-medium text-white">Reload K.E.Y</button>
+          </section>
+        </main>
       );
     }
     return this.props.children;
@@ -1706,7 +1672,7 @@ function OrchestratorWorkspace({
                 )}
                 {run.tasks && run.tasks.length > 0 && (
                   <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200/50 text-xs text-slate-600">
-                    <Strong>Task breakdown:</Strong> {run.tasks.length} tasks · {verifiedCount} verified
+                    <strong>Task breakdown:</strong> {run.tasks.length} tasks · {verifiedCount} verified
                   </div>
                 )}
 
@@ -5040,6 +5006,7 @@ function KEYOSApp() {
   });
 
   const [activeSessionId, setActiveSessionId] = useState(null);
+  const [workspaceCacheReady, setWorkspaceCacheReady] = useState(false);
   const [activeRunId, setActiveRunId] = useState(null);
 
   const [memories, setMemories] = useState(() => {
@@ -5077,10 +5044,11 @@ function KEYOSApp() {
   buildsRef.current = builds;
 
   useEffect(() => {
-    if (authUser?.id) return;
+    if (authUser?.id && !workspaceCacheReady) return;
     try {
       localStorage.setItem('key_projects_v1', JSON.stringify(projects));
-      localStorage.setItem('key_providers_v1', JSON.stringify(providers));
+      const safeProviderSnapshot = providers.map(({ encryptedKey, apiKey, credential, secret, ...provider }) => ({ ...provider, encryptedKey: null }));
+      localStorage.setItem('key_providers_v1', JSON.stringify(safeProviderSnapshot));
       localStorage.setItem('key_agents_v1', JSON.stringify(agents));
       localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
       localStorage.setItem('key_sessions_v1', JSON.stringify(chatSessions.slice(0, 60)));
@@ -5089,7 +5057,7 @@ function KEYOSApp() {
     } catch {
       // ignore storage quota errors
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceCacheReady]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -5186,6 +5154,14 @@ function KEYOSApp() {
       sessionController.abort();
     };
   }, [authUser?.id, authRetryKey]);
+
+  useEffect(() => {
+    if (!authUser?.id || !backendOnline || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+      setWorkspaceCacheReady(true);
+    } else {
+      setWorkspaceCacheReady(false);
+    }
+  }, [authUser?.id, backendOnline, workspaceId]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
@@ -5343,14 +5319,11 @@ function KEYOSApp() {
         }
         if (cancelled) return;
         setChatSessions(remoteSessions);
-        try {
-          ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
-        } catch {
-          // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
-        }
+        setWorkspaceCacheReady(true);
       } catch (error) {
         if (cancelled) return;
         if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;
+        setWorkspaceCacheReady(true);
         showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
       }
     };
@@ -6642,12 +6615,9 @@ Return ONLY valid JSON matching this schema:
   ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
   return !authCheckComplete ? (
-    <div className="key-auth-loading" role="status" aria-live="polite">
-      <img src="/key-logo.svg" alt="" />
-      <span>K.E.Y.</span>
-      <div className="key-auth-loading-line" />
-      <small>RESTORING SECURE SESSION</small>
-    </div>
+    <main className="min-h-[100dvh] bg-key-canvas text-key-muted flex items-center justify-center" role="status" aria-live="polite">
+      <span className="text-xs">Checking your session…</span>
+    </main>
   ) : authServiceUnavailable ? (
     <main className="min-h-[100dvh] bg-slate-50 text-slate-900 flex items-center justify-center p-6">
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" role="alert">
@@ -7458,12 +7428,6 @@ Return ONLY valid JSON matching this schema:
         onSelectProject={setActiveProjectId}
         onOpenVault={() => setVaultOpen(true)}
         onNewChat={handleNewChat}
-      />
-
-      <MaxCompanion
-        onNavigate={(tab) => { setActiveTab(tab); setMobileNavOpen(false); }}
-        onSubmitObjective={handleSubmitObjective}
-        canOrchestrate={Boolean(backendOnline && authUser?.id)}
       />
 
       {/* Cookie & Storage Notice Banner */}
