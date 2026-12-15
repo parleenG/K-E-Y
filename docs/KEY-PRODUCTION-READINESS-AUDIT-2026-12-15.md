@@ -146,7 +146,7 @@ Never commit populated environment files or provider credentials.
 | Production API host/health/shutdown | **Implemented; runtime test pending** |
 | Multi-origin mutation policy | **Implemented; runtime test pending** |
 | Frontend/backend test suites | **Not executed on this branch** |
-| Latest GitHub Actions run | **Run #2242 failed before job initialization; no steps/logs available** |
+| Latest GitHub Actions run | **Run #2243 failed before job initialization; no steps/logs available** |
 | Lint and production build | **Not executed on this branch** |
 | Android/desktop visual QA | **Not executed** |
 | Live provider-key round trip | **Not executed** |
