@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_HTML_BYTES=650*1024;
@@ -15,8 +16,8 @@ function validateWorkspace(value) {
   if(typeof value!=='string'||!UUID.test(value)) throw apiError(400,'INVALID_WORKSPACE','A valid workspaceId is required.');
 }
 function checkOrigin(req,{production,webOrigin}) {
-  const origin=req.get('origin');
-  if((production&&!origin)||(origin&&origin!==webOrigin)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
+  const allowedOrigins=createAllowedOrigins(webOrigin,production);
+  if(!isAllowedOrigin(req.get('origin'),allowedOrigins,production)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
 }
 function cleanText(value,max,label,{required=false}={}) {
   if(typeof value!=='string') throw apiError(400,'INVALID_'+label.toUpperCase(),label+' must be text.');
