@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Component, lazy, Suspense } from 'react';
 import './orchestrator-polish.css';
 import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import HelpCenter from './HelpCenter.jsx';
+const HelpCenter = lazy(() => import('./HelpCenter.jsx'));
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -7196,7 +7196,7 @@ Return ONLY valid JSON matching this schema:
               )}
 
               {activeTab === 'help' && (
-                <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
+                <Suspense fallback={<div className="px-4 py-8 text-center text-xs text-key-muted">Loading Help Center…</div>}><HelpCenter onOpenProviders={() => setActiveTab('providers')} /></Suspense>
               )}
 
               {activeTab === 'memory' && (
