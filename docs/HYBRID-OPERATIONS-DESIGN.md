@@ -38,3 +38,24 @@ The styles and application wiring have been committed to the feature branch. A s
 ## Known product integration boundary
 
 The current API server exposes orchestration runs and chat-session metadata, but does not mount a dedicated MAX message/conversation runtime endpoint. The frontend must not simulate a connected MAX assistant or claim message persistence until that backend contract exists. The MAX workspace should be designed as a separate surface and connected when its API is available.
+
+
+## Page reference decisions — pass 1
+
+The first four page directions are user-selected and locked:
+- **Orchestrator:** Agentdeck Lite (Figma Community file 1708176901977552941). Adapt the command-first hierarchy and focused work area; keep K.E.Y.'s objective composer and real run state.
+- **Tasks & Topology:** AI Workflow Builder / Agent Pipeline Dashboard (Dribbble shot 27275316). Adapt the pipeline hierarchy and inspectable task rows; dependency and agent state must come from actual run data.
+- **Agents:** AgentOS (Figma Community file 1668287900487266061). Adapt the workforce roster and configuration hierarchy; preserve K.E.Y.'s actual agent CRUD and model bindings.
+- **Providers & Models:** AI SaaS Dashboard (Figma Community file 1607236562357471469). Adapt catalog discovery and connection-management patterns; retain secure server-side credential sessions and current provider limits.
+
+### Reference capture notes
+
+Firecrawl captured the four supplied URLs. The Figma Community pages exposed community-page metadata and cover assets, not the editable design canvas; their extracted generic Figma branding values are not treated as the kit's actual design tokens. The Dribbble page exposed the shot page and site-level branding, not a verified source component library. Therefore this pass applies structural patterns and K.E.Y.'s already-approved visual tokens rather than copying unverified colors, fonts, assets or exact spacing.
+
+### Implementation pass 1
+
+- Added page-scoped visual treatment for Orchestrator, Tasks & Topology, Agents, and Providers & Models.
+- Added a stable class hook to the Tasks & Topology workspace for scoped styling.
+- Preserved existing React state, API calls, provider credential handling, entitlements, task inspection and agent configuration.
+- No new dependencies or external runtime assets were introduced.
+- Build, lint, tests, browser QA and mobile-device QA remain unverified on this branch.
