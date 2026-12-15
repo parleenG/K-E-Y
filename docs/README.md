@@ -18,6 +18,7 @@ This directory contains the maintained engineering handover for developers joini
 - [Engineering inventory](ENGINEERING-INVENTORY.md) — broader feature inventory and historical design/audit notes. Where older notes conflict with the current architecture guides above, use the current guides and the source code.
 - [Global release readiness](GLOBAL-RELEASE-READINESS.md) — production launch gates and unresolved operational decisions.
 - [Full application audit — 15 December 2026](KEY-FULL-APPLICATION-AUDIT-2026-12-15.md) — provider-key root cause, Gemini status, theme, workspace lifecycle fixes, and remaining release blockers.
+- [Production readiness audit — 15 December 2026](KEY-PRODUCTION-READINESS-AUDIT-2026-12-15.md) — database privilege hardening, account-scoped snapshots, API lifecycle, MAX isolation, and exact release gates.
 - [Termux local preview](TERMUX-LOCAL-PREVIEW.md) — Android development setup.
 
 ## Documentation rules
