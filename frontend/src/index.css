@@ -160,3 +160,32 @@ textarea:focus-visible, [tabindex]:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* K.E.Y dark theme: one restrained navy/slate system, not mixed light utility colors. */
+html[data-key-theme="dark"] {
+  color-scheme: dark;
+  --key-canvas: #0b1220;
+  --key-surface: #111c2d;
+  --key-sidebar: #0f1929;
+  --key-ink: #e6edf7;
+  --key-muted: #98a7ba;
+  --key-border: #29374a;
+  --key-primary: #78aaff;
+  --key-selection: #172b47;
+  --key-attention: #f4bd58;
+  --key-error: #fb8585;
+  --key-success: #48c9a2;
+  --key-orchestration: #78aaff;
+  --key-scrollbar: #35445a;
+}
+
+html[data-key-theme="dark"],
+html[data-key-theme="dark"] body {
+  background: var(--key-canvas);
+  color: var(--key-ink);
+}
+
+html[data-key-theme="dark"] body {
+  color-scheme: dark;
+}
+
