@@ -69,6 +69,7 @@ import {
 } from 'lucide-react';
 import { ToastProvider } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
+import { clearWorkspaceSnapshot, sanitizeProviderSnapshot } from './lib/workspace-snapshot.js';
 
 // ============================================================================
 // 1. ERROR BOUNDARY
@@ -5007,6 +5008,7 @@ function KEYOSApp() {
 
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [workspaceCacheReady, setWorkspaceCacheReady] = useState(false);
+  const [workspaceSnapshotOwner, setWorkspaceSnapshotOwner] = useState(null);
   const [activeRunId, setActiveRunId] = useState(null);
 
   const [memories, setMemories] = useState(() => {
@@ -5044,10 +5046,55 @@ function KEYOSApp() {
   buildsRef.current = builds;
 
   useEffect(() => {
-    if (authUser?.id && !workspaceCacheReady) return;
+    if (!authCheckComplete) return;
+    if (!authUser?.id) {
+      setWorkspaceSnapshotOwner(null);
+      return;
+    }
+
+    let previousOwner = null;
+    try {
+      previousOwner = localStorage.getItem('key_snapshot_owner_v1');
+    } catch {
+      // Storage may be unavailable; server hydration remains authoritative.
+    }
+
+    if (previousOwner !== authUser.id) {
+      clearWorkspaceSnapshot(localStorage);
+      try {
+        localStorage.setItem('key_snapshot_owner_v1', authUser.id);
+      } catch {
+        // Storage may be unavailable; do not block the signed-in workspace.
+      }
+      setProjects(DEFAULT_PROJECTS);
+      setProviders(DEFAULT_PROVIDERS);
+      setAgents(DEFAULT_AGENTS);
+      setRuns([]);
+      setChatSessions([]);
+      setMemories([]);
+      setBuilds([]);
+      setActiveSessionId(null);
+      setActiveProjectId(DEFAULT_PROJECTS[0]?.id || 'proj-default');
+      setActiveRunId(null);
+    }
+    setWorkspaceSnapshotOwner(authUser.id);
+  }, [authCheckComplete, authUser?.id]);
+
+  useEffect(() => {
+    if (!authUser?.id || workspaceSnapshotOwner !== authUser.id
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return;
+    try {
+      localStorage.setItem('key_workspace_id', workspaceId);
+    } catch {
+      // Storage may be unavailable; the authenticated server session owns this ID.
+    }
+  }, [authUser?.id, workspaceSnapshotOwner, workspaceId]);
+
+  useEffect(() => {
+    if (authUser?.id && (workspaceSnapshotOwner !== authUser.id || !workspaceCacheReady)) return;
     try {
       localStorage.setItem('key_projects_v1', JSON.stringify(projects));
-      const safeProviderSnapshot = providers.map(({ encryptedKey, apiKey, credential, secret, ...provider }) => ({ ...provider, encryptedKey: null }));
+      const safeProviderSnapshot = sanitizeProviderSnapshot(providers);
       localStorage.setItem('key_providers_v1', JSON.stringify(safeProviderSnapshot));
       localStorage.setItem('key_agents_v1', JSON.stringify(agents));
       localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
@@ -5057,7 +5104,7 @@ function KEYOSApp() {
     } catch {
       // ignore storage quota errors
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceCacheReady]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceCacheReady, workspaceSnapshotOwner]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -5161,7 +5208,7 @@ function KEYOSApp() {
     } else {
       setWorkspaceCacheReady(false);
     }
-  }, [authUser?.id, backendOnline, workspaceId]);
+  }, [authUser?.id, backendOnline, workspaceId, workspaceSnapshotOwner]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
@@ -5335,7 +5382,7 @@ function KEYOSApp() {
   }, [backendOnline, authUser?.id, workspaceId]);
 
   useEffect(() => {
-    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    if (!backendOnline || !authUser?.id || workspaceSnapshotOwner !== authUser.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     let cancelled = false;
     const loadBuilds = async () => {
       try {
