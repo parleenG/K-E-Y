@@ -9,8 +9,8 @@ const tailwind = await readFile(new URL('../tailwind.config.js', import.meta.url
 const orchestration = await readFile(new URL('orchestrator-polish.css', root), 'utf8');
 const inventory = await readFile(new URL('../../docs/ENGINEERING-INVENTORY.md', import.meta.url), 'utf8');
 
-test('Quiet Precision palette and local-first typography are documented and tokenized', () => {
-  for (const color of ['#F5F4F0', '#FFFFFF', '#ECEBE5', '#202723', '#737B75', '#E4E3DC', '#52665B', '#DCE5DD', '#D5A45B', '#B85C55', '#47745B', '#647B8B']) {
+test('restored K.E.Y palette and local-first typography are documented and tokenized', () => {
+  for (const color of ['#f8fafc', '#ffffff', '#f1f5f9', '#0f172a', '#64748b', '#e2e8f0', '#2563eb']) {
     assert.ok(tokens.includes(color), `missing design token ${color}`);
   }
   assert.match(tokens, /--key-font-interface/);
@@ -25,8 +25,8 @@ test('workspace startup no longer hides itself behind a timed splash gate', () =
   assert.match(app, /h-\[100dvh\]/);
 });
 
-test('orchestration uses the steel-blue accent without decorative gradient treatment', () => {
+test('orchestration uses the shared blue accent token and supports reduced motion', () => {
+  assert.match(tokens, /--key-orchestration:\s*#2563eb/);
   assert.match(orchestration, /--key-accent:\s*var\(--key-orchestration\)/);
-  assert.doesNotMatch(orchestration, /gradient\(/i);
   assert.match(orchestration, /prefers-reduced-motion/);
 });
