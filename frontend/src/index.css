@@ -15,6 +15,7 @@
   --key-primary: #2563eb;
   --key-selection: #eff6ff;
   --key-attention: #d97706;
+  --key-attention-strong: #92400e;
   --key-error: #dc2626;
   --key-success: #059669;
   --key-orchestration: #2563eb;
@@ -173,6 +174,7 @@ html[data-key-theme="dark"] {
   --key-primary: #78aaff;
   --key-selection: #172b47;
   --key-attention: #f4bd58;
+  --key-attention-strong: #f4d69b;
   --key-error: #fb8585;
   --key-success: #48c9a2;
   --key-orchestration: #78aaff;
