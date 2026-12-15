@@ -82,6 +82,14 @@ test('workspace synchronization cancels stale requests before mutating active wo
   assert.ok(app.includes('cancelled = true;'));
 });
 
+test('build hydration cannot overwrite state after a workspace switch',()=>{
+  const start = app.indexOf('const loadBuilds = async () => {');
+  const update = app.indexOf('setBuilds((previous) => [', start);
+  assert.ok(start >= 0 && update > start);
+  assert.ok(app.indexOf('if (cancelled) return;', start) < update);
+  assert.ok(app.includes('return () => { cancelled = true; };'));
+});
+
 test('provider list effects ignore responses after their workspace or modal is no longer active',()=>{
   assert.ok((app.match(/if \(cancelled\) return;\s*setProviders\(\(previous\) => reconcileServerProviders/g)||[]).length >= 2);
 });
