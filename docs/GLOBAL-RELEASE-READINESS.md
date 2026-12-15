@@ -6,7 +6,7 @@ This document is the release source of truth for the first public global release
 
 ## Confirmed launch decisions and current environment
 
-- Launch target: **full global release with paid plans and every advertised capability enabled**. This is not a free-only or reduced-feature launch.
+- Launch target: **full global release with a permanently free product model and every advertised capability enabled**. This is not a free-only or reduced-feature launch.
 - Current development architecture: **single API process + Supabase/PostgreSQL + process-local volatile BYOK memory**. Multi-instance production topology is not yet approved.
 - Existing Supabase project: zlmrqkndtwykunetuvnh, region ap-southeast-2, currently on the Free plan. Existing project data must be preserved; do not replace or reset this project as a shortcut.
 - Connected Vercel team is currently on Hobby and has no K.E.Y. Git-linked project or deployment. Vercel Hobby is restricted to personal/non-commercial use; a commercial launch therefore requires an approved eligible plan before production use. See https://vercel.com/docs/plans and https://vercel.com/pricing.
@@ -22,10 +22,10 @@ This document is the release source of truth for the first public global release
 1. **Migration and CI integrity** — review PR #107; verify all 33 applied migration sources against the application ledger; execute the complete migration chain on an isolated disposable PostgreSQL database; test migration 032 there; resolve GitHub Actions runner startup and obtain exact-head CI evidence.
 2. **Identity, legal delivery, and account lifecycle** — implement versioned legal-policy delivery, email verification, password recovery, account export/deletion, and verified transactional email. These depend on approved legal content, a verified sender domain/provider, retention rules, and support/security contact details.
 3. **Security and operational resilience** — complete two-tenant isolation tests, auth/session and origin/CSRF review, secret redaction/non-persistence tests, API process restart/reconnect tests, worker retry/idempotency tests, backup automation, isolated restore rehearsal, monitoring, alerts, and incident/rollback runbooks.
-4. **Paid product services** — finish billing provider integration, signed webhook handling, subscription lifecycle, invoices/refunds/tax configuration, authoritative plan/usage enforcement, and MAX managed inference. Preserve provider limits: Free 2, Plus 4, Pro 7, Team 15, Ultimate unlimited. Never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
+4. **Paid product services** — finish billing provider integration, signed webhook handling, subscription lifecycle, invoices/refunds/tax configuration, authoritative plan/usage enforcement, and MAX managed inference. All supported provider connections are available without subscription quotas. Never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
 5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, MAX monitoring/alerts/subscription capabilities, and any other advertised workflow. Every visible feature must have a real tested backend path.
 6. **Production topology** — configure frontend/API services and an in-process worker topology, Supabase production controls, environment isolation, DNS/domain, and operational monitoring. Do not horizontally scale until a secure credential-sharing design is approved. Verify regions and latency before finalizing topology.
-7. **Global release certification** — run backend/frontend/integration/E2E tests on exact release commit; mobile/desktop/browser/accessibility checks; two-account isolation; billing test-mode scenarios; load/resilience/security scans; restore drill; legal/privacy review for target jurisdictions; and a signed release checklist.
+7. **Global release certification** — run backend/frontend/integration/E2E tests on exact release commit; mobile/desktop/browser/accessibility checks; two-account isolation; free-access and BYOK provider-cost disclosure scenarios; load/resilience/security scans; restore drill; legal/privacy review for target jurisdictions; and a signed release checklist.
 8. **Controlled launch** — only after the user approves the quoted recurring/usage costs, plan upgrades, domain, final production migration plan, and exact deployment commit. Stage, smoke-test, monitor, and retain rollback capability before promoting.
 
 ## Decisions still required before production provisioning
@@ -83,12 +83,12 @@ This document is the release source of truth for the first public global release
 ### 3. Product capabilities and commercial controls
 
 - [ ] Configure MAX managed inference using server-side endpoint, API key, and model ID. Never expose these secrets in frontend variables or client responses.
-- [ ] Implement and verify billing, checkout, subscription state, cancellations, refunds, tax handling, invoices, and signed webhook processing before enabling paid plans.
-- [ ] Enforce plan entitlements, usage quotas, concurrency limits, spend limits, abuse controls, and server-authoritative cost reconciliation.
+- [ ] Implement and verify any payment collection or checkout path before enabling paid plans.
+- [ ] Enforce subscription entitlements and quotas; retain security throttles, abuse controls and server-authoritative usage reporting.
 - [ ] Implement workspace invitations and verified email delivery, or remove unavailable invitation affordances from the release UI.
 - [ ] Implement operational metrics and alerting. Never fabricate uptime, spend, worker, or usage telemetry.
 - [ ] Implement private object storage, upload limits, malware/content validation, access controls, retention, and document extraction before advertising document workflows.
-- [ ] Verify MAX plan entitlements and monitoring access server-side. Do not advertise or charge for MAX Pro capabilities that are not fully implemented.
+- [ ] Verify free MAX access and monitoring server-side. Do not advertise or charge for MAX Pro capabilities that are not fully implemented.
 - [ ] Confirm provider terms, supported model/provider catalogue, regional availability, and user-facing cost disclosures.
 
 ### 4. Database and release engineering
