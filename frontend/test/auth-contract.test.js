@@ -26,3 +26,10 @@ test('account dialog exposes only supported sign-in methods and truthful service
   assert.match(source, /<label className="block text-slate-300 mb-1">Email\s*<input/);
   assert.match(source, /aria-label="Accept the Terms and Privacy Policy"/);
 });
+
+test('registration sends explicit versioned Terms and Privacy acceptance to the server', () => {
+  assert.match(source, /termsAccepted:\s*acceptedLegal/);
+  assert.match(source, /termsVersion:\s*'2026\.1\.0'/);
+  assert.match(source, /18\+ Attested/);
+  assert.doesNotMatch(source, /18\+ Verified/);
+});
