@@ -4,6 +4,7 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
+import './hybrid-operations.css';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -5016,6 +5017,14 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 
 function KEYOSApp() {
   const [activeTab, setActiveTab] = useState('orchestrator');
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('key_theme_v1') === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.keyTheme = theme;
+    try { localStorage.setItem('key_theme_v1', theme); } catch { /* storage may be unavailable */ }
+  }, [theme]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobileNavTriggerRef = useRef(null);
@@ -6735,7 +6744,7 @@ Return ONLY valid JSON matching this schema:
   ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
   return (
-    <div className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
+    <div data-theme={theme} className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/35 lg:hidden"
@@ -6979,7 +6988,17 @@ Return ONLY valid JSON matching this schema:
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('legal')}
+              onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-xs font-medium text-slate-700 transition"
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span>
+              <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('legal')
               className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-[11px] font-medium text-slate-600 transition"
               title="Privacy Policy, Terms & GDPR Rights"
             >
