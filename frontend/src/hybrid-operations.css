@@ -772,3 +772,19 @@ button { -webkit-tap-highlight-color: transparent; }
   .key-app .key-help .hc-sidebar { position: static; width: 100%; }
   .key-app .key-builds__preview-stage { min-height: 300px; }
 }
+
+/* Authentication — focused account dialog, consistent with the hybrid shell. */
+.key-auth-overlay { padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom)); background:rgba(8,16,23,.72); backdrop-filter:blur(8px); }
+.key-app .key-auth-dialog { width:min(100%,470px); max-height:min(90dvh,820px); overflow-y:auto; overscroll-behavior:contain; border:1px solid #344957; border-radius:14px; padding:clamp(16px,3vw,22px); background:#17232d!important; color:#e6edf2!important; box-shadow:0 28px 90px rgba(0,0,0,.42),0 2px 8px rgba(0,0,0,.2); }
+.key-app .key-auth-dialog h2 { color:#f0f5f8!important; letter-spacing:-.025em; }
+.key-app .key-auth-dialog label { color:#c2ced7; line-height:1.45; }
+.key-app .key-auth-dialog input:not([type=checkbox]) { min-height:42px; margin-top:6px; border:1px solid #405362!important; border-radius:7px!important; background:#101a22!important; color:#edf3f7!important; outline:none; transition:border-color .16s ease,box-shadow .16s ease; }
+.key-app .key-auth-dialog input:not([type=checkbox]):focus { border-color:#82a4bd!important; box-shadow:0 0 0 3px rgba(84,124,155,.18); }
+.key-app .key-auth-dialog input::placeholder { color:#718391; }
+.key-app .key-auth-dialog button { min-height:36px; }
+.key-app .key-auth-dialog button:focus-visible { outline:2px solid #91b2ca; outline-offset:2px; }
+.key-app .key-auth-dialog [role=alert] { border-radius:8px; line-height:1.5; }
+.key-app .key-auth-dialog form>button[type=submit] { min-height:42px; border-radius:8px; background:#547c9b; color:white; }
+.key-app .key-auth-dialog form>button[type=submit]:hover:not(:disabled) { background:#426984; }
+.key-app .key-auth-dialog form>button[type=submit]:disabled { cursor:not-allowed; opacity:.5; }
+@media(max-width:520px) { .key-auth-overlay { align-items:flex-end; padding:8px 8px max(8px,env(safe-area-inset-bottom)); } .key-app .key-auth-dialog { width:100%; max-width:none; max-height:94dvh; border-radius:14px 14px 10px 10px; padding:16px; } }
