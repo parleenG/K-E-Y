@@ -1,14 +1,12 @@
 /* Focused visual polish for the primary orchestration workflow. */
 .key-orchestrator {
-  --key-accent: #2563eb;
+  --key-accent: var(--key-orchestration);
   --key-ink: #0f172a;
   --key-muted: #64748b;
 }
 
 .key-orchestrator--empty {
-  background:
-    radial-gradient(ellipse at 50% 28%, rgba(219, 234, 254, 0.34), transparent 58%),
-    #f8fafc;
+  background: var(--key-canvas);
 }
 
 .key-orchestrator__intro {
