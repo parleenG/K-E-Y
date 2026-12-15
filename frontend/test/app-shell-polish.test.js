@@ -68,3 +68,15 @@ test('app shell styles preserve focus visibility and reduced-motion preferences'
   assert.match(app, /toast\.type === 'error' \? 'alert' : 'status'/);
   assert.match(styles, /key-toast--with-notice/);
 });
+
+test('session restoration is independent of health-check and has bounded timeouts', () => {
+  const effectStart = app.indexOf("fetch('/api/v1/health', { signal: healthController.signal })");
+  const sessionStart = app.indexOf("fetch('/api/v1/auth/me', {");
+  assert.ok(effectStart >= 0 && sessionStart > effectStart);
+  const healthRequest = app.slice(effectStart, sessionStart);
+  assert.match(healthRequest, /\.catch\(\(\) => \{/);
+  assert.match(app.slice(sessionStart, app.indexOf("  }, [activeProjectId, authUser?.id]);", sessionStart)), /credentials: 'include'/);
+  assert.match(app, /setTimeout\(\(\) => healthController\.abort\(\), 6000\)/);
+  assert.match(app, /setTimeout\(\(\) => sessionController\.abort\(\), 8000\)/);
+  assert.match(app, /\.finally\(\(\) => \{\s*clearTimeout\(sessionTimeout\);\s*if \(!cancelled\) setAuthCheckComplete\(true\);/);
+});
