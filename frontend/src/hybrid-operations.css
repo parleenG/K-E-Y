@@ -414,3 +414,152 @@ button { -webkit-tap-highlight-color: transparent; }
 .key-app[data-theme="dark"] .key-orchestrator--active .text-rose-800 { color: #e5a1a1 !important; }
 .key-app[data-theme="dark"] .key-orchestrator--active .bg-amber-50 { background: #382f20 !important; }
 .key-app[data-theme="dark"] .key-orchestrator--active .text-amber-700 { color: #e2bd80 !important; }
+
+
+/* --------------------------------------------------------------------------
+   Reference-led page systems — first implementation pass
+   These patterns adapt the selected references to K.E.Y.'s real data model.
+   -------------------------------------------------------------------------- */
+
+/* Orchestrator / Agentdeck Lite: command-first workspace with a clear focal task. */
+.key-app .key-orchestrator__intro { max-width: 820px; }
+.key-app .key-orchestrator__intro h1 { letter-spacing: -.055em; line-height: 1.08; }
+.key-app .key-orchestrator__intro > div:first-child {
+  border: 1px solid #d6e1e8;
+  background: #e8eff4;
+  color: #45657e;
+  font-family: var(--key-font-technical);
+  letter-spacing: .01em;
+}
+.key-app .key-orchestrator__composer {
+  border-color: #cbd8e1 !important;
+  border-radius: 15px !important;
+  box-shadow: 0 14px 34px rgba(25,43,57,.08), 0 2px 6px rgba(25,43,57,.035) !important;
+  padding: 16px !important;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.key-app .key-orchestrator__composer:focus-within {
+  border-color: #7d9db5 !important;
+  box-shadow: 0 0 0 3px rgba(84,124,155,.12), 0 14px 34px rgba(25,43,57,.08) !important;
+}
+.key-app .key-orchestrator__composer textarea { min-height: 92px; font-size: 14px; line-height: 1.65; }
+.key-app .key-orchestrator__composer > div:last-child { border-color: #e5ebef; }
+.key-app .key-orchestrator__composer button[type="submit"] {
+  min-height: 38px; padding-inline: 16px; border-radius: 8px;
+  background: #476d8b; box-shadow: 0 2px 5px rgba(34,67,91,.16);
+}
+.key-app .key-orchestrator__composer button[type="submit"]:hover { background: #385d7a; }
+.key-app .key-orchestrator__suggestions { gap: 7px; }
+.key-app .key-orchestrator__suggestions button {
+  min-height: 30px; border-radius: 7px !important; font-size: 11px;
+  background: var(--key-surface); padding: 6px 10px;
+}
+.key-app .key-orchestrator--empty > div { max-width: 860px; }
+.key-app .key-orchestrator--active > div > div { max-width: 920px; }
+.key-app .key-orchestrator--active .rounded-xl.bg-white { border-color: var(--key-border); box-shadow: 0 2px 10px rgba(25,43,57,.035); }
+
+/* Tasks & Topology / pipeline reference: hierarchy, dependency cues and inspectable rows. */
+.key-app .key-tasks-workspace > div:nth-child(2) {
+  border-radius: 13px; border-color: var(--key-border); padding: 18px;
+  box-shadow: 0 2px 10px rgba(25,43,57,.035);
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:first-child {
+  border: 1px solid #344958; border-radius: 10px; padding: 14px 16px;
+  background: linear-gradient(110deg, #172631 0%, #203545 100%) !important;
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:first-child > div:first-child > div:first-child {
+  background: #547c9b !important; border-radius: 8px;
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:nth-child(2) > button {
+  border-radius: 8px; margin: 3px 0; padding: 13px 12px;
+  border-color: transparent; transition: background .16s ease, border-color .16s ease;
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:nth-child(2) > button:hover {
+  background: var(--key-surface-raised); border-color: var(--key-border);
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:nth-child(2) > button:focus-visible {
+  outline: 2px solid #7fa6c4; outline-offset: -2px;
+}
+.key-app .key-tasks-workspace > div:nth-child(2) > div:nth-child(2) > button p {
+  max-width: 900px; line-height: 1.55;
+}
+.key-app .key-tasks-workspace > div:last-child { border-radius: 12px; border-color: var(--key-border); }
+
+/* Agents / AgentOS reference: workforce roster, crisp metadata and clear controls. */
+.key-app .key-agents { gap: 18px; }
+.key-app .key-agents > header { padding-bottom: 14px; border-bottom: 1px solid var(--key-border); }
+.key-app .key-agents > header h1 { letter-spacing: -.045em; }
+.key-app .key-agents > div:nth-child(2) {
+  background: var(--key-surface); border: 1px solid var(--key-border);
+  border-radius: 10px; padding: 12px 15px; gap: 12px 28px;
+}
+.key-app .key-agents > div:nth-child(2) strong { font-family: var(--key-font-technical); font-size: 15px; }
+.key-app .key-agents > div:nth-child(3) > div:last-child {
+  border: 1px solid var(--key-border); border-radius: 12px;
+  background: var(--key-surface); padding-inline: 14px;
+}
+.key-app .key-agents article { padding-block: 15px; }
+.key-app .key-agents article + article { border-top: 1px solid var(--key-border); }
+.key-app .key-agents article > div:first-child > div:first-child {
+  border-radius: 9px; background: var(--key-surface-raised); border-color: var(--key-border);
+}
+.key-app .key-agents article .mt-4.flex { margin-top: 12px; }
+.key-app .key-agents article select { max-width: 420px; min-height: 36px; }
+.key-app .key-agents article button,
+.key-app .key-agents form button { min-height: 34px; border-radius: 7px; }
+.key-app .key-agents > form {
+  border-color: var(--key-border); border-radius: 12px; box-shadow: none;
+}
+.key-app .key-agents > form:target { outline: 2px solid rgba(84,124,155,.25); outline-offset: 4px; }
+
+/* Providers & Models / AI SaaS catalog reference: discoverable catalog + secure connection. */
+.key-app .key-integrations { gap: 18px; }
+.key-app .key-integrations > header {
+  padding-bottom: 14px; border-bottom: 1px solid var(--key-border);
+}
+.key-app .key-integrations > header h1 { letter-spacing: -.045em; }
+.key-app .key-integrations input,
+.key-app .key-integrations select { min-height: 36px; }
+.key-app .key-integrations button { border-radius: 7px; }
+.key-app .key-integrations [class*="grid"] > * {
+  min-width: 0;
+}
+.key-app .key-integrations .rounded-2xl,
+.key-app .key-integrations .rounded-xl { border-radius: 11px !important; }
+.key-app .key-integrations .shadow-sm { box-shadow: 0 2px 9px rgba(25,43,57,.045) !important; }
+.key-app .key-integrations [class*="border-slate-200"] { border-color: var(--key-border) !important; }
+
+/* Dark work surface: keep status meaning while preserving contrast. */
+.key-app[data-theme="dark"] .key-orchestrator__intro > div:first-child {
+  border-color: #354b5b; background: #1c2e3b; color: #b4cde0;
+}
+.key-app[data-theme="dark"] .key-orchestrator__composer {
+  background: #18232d !important; border-color: #354958 !important;
+  box-shadow: 0 14px 34px rgba(0,0,0,.2) !important;
+}
+.key-app[data-theme="dark"] .key-orchestrator__composer > div:last-child { border-color: #30414e; }
+.key-app[data-theme="dark"] .key-tasks-workspace > div:nth-child(2) > div:first-child {
+  background: linear-gradient(110deg, #15232d 0%, #1c3040 100%) !important;
+}
+.key-app[data-theme="dark"] .key-agents > div:nth-child(2),
+.key-app[data-theme="dark"] .key-agents > div:nth-child(3) > div:last-child,
+.key-app[data-theme="dark"] .key-agents > form {
+  background: #18232d;
+}
+.key-app[data-theme="dark"] .key-agents article + article { border-color: #30414e; }
+.key-app[data-theme="dark"] .key-integrations .bg-white { background: #18232d !important; }
+
+/* Compact screens: controls wrap; data stays inside its own scroll region. */
+@media (max-width: 720px) {
+  .key-app .key-orchestrator__composer { padding: 12px !important; }
+  .key-app .key-orchestrator__composer > div:last-child { align-items: flex-start; }
+  .key-app .key-orchestrator__composer > div:last-child > div:first-child { width: 100%; }
+  .key-app .key-orchestrator__composer > div:last-child > div:last-child { width: 100%; justify-content: space-between; }
+  .key-app .key-tasks-workspace > div:nth-child(2) { padding: 11px; }
+  .key-app .key-tasks-workspace > div:nth-child(2) > div:first-child { align-items: flex-start; }
+  .key-app .key-agents > div:nth-child(2) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .key-app .key-agents article > div:first-child { align-items: flex-start; }
+  .key-app .key-agents article .mt-4.flex { align-items: stretch; }
+  .key-app .key-agents article label { width: 100%; }
+  .key-app .key-agents article select { max-width: 100%; }
+}
