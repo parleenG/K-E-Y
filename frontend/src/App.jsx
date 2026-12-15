@@ -7038,7 +7038,7 @@ Return ONLY valid JSON matching this schema:
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('legal')
+              onClick={() => setActiveTab('legal')}
               className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-[11px] font-medium text-slate-600 transition"
               title="Privacy Policy, Terms & GDPR Rights"
             >
