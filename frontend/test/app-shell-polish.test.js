@@ -107,4 +107,6 @@ test('dark mode uses a coherent product palette across shared components',()=>{
   assert.ok(themeTokens.includes('--key-attention-strong: #f4d69b'));
   for(const section of ['.key-orchestrator','.key-builds','.key-help']) assert.ok(styles.includes(section));
   assert.doesNotMatch(styles,/\.max-panel|\.max-message|\.max-composer/);
+  assert.match(styles,/html\[data-key-theme="dark"\] \.key-auth-gate/);
+  assert.match(styles,/html\[data-key-theme="dark"\] \.key-auth-dialog--page/);
 });
