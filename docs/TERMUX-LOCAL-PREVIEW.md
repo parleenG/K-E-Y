@@ -88,30 +88,13 @@ It should report no pending migrations after the branch containing migration 019
 
 ## 6. Start the integrated application
 
-Open three Termux sessions.
+Open two Termux sessions. Redis is no longer required.
 
-**Session 1 — volatile Redis broker:**
-
-Install Redis once if needed:
-
-    pkg install redis
-
-Start Redis with persistence disabled and keep this session running:
-
-    redis-server --save "" --appendonly no --maxmemory-policy noeviction --slowlog-log-slower-than -1
-
-**Session 2 — API and frontend:**
+**Session 1 — API and frontend:**
 
 ```sh
 cd K-E-Y
 npm run dev
-```
-
-**Session 3 — background worker:**
-
-```sh
-cd K-E-Y
-npm run worker
 ```
 
 Open these on the same phone:
@@ -144,4 +127,4 @@ A passing CI run does not prove your phone's network, Supabase credentials or lo
 
 ## Release boundary
 
-This is a local preview against the hosted Supabase database, not a production launch. Production still needs a separately reviewed multi-instance credential-sharing design, distributed abuse controls, network isolation, capacity controls, monitoring, tested database backups/restore, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review. Do not reintroduce plaintext credential storage. Do not use a persistent Redis configuration for provider credentials.
+This is a local preview against the hosted Supabase database, not a production launch. Production still needs a separately reviewed multi-instance credential-sharing design, distributed abuse controls, network isolation, capacity controls, monitoring, tested database backups/restore, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review. Do not reintroduce plaintext credential storage. Do not reintroduce persistent provider credential storage.
