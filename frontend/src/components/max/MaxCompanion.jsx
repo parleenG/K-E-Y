@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Max3DCharacter } from './Max3DCharacter.jsx';
-import { MessageCircle, X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
+import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
 
 const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. companion. I can explain the workspace, help troubleshoot, and guide you through features. What would you like to work on?" };
 const plans = [
@@ -11,7 +11,7 @@ const plans = [
   'Proactive alerts and guided navigation'
 ];
 
-export default function MaxCompanion({ userName = '' }) {
+export default function MaxCompanion() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([starter]);
   const [draft, setDraft] = useState('');
