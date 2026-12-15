@@ -40,6 +40,7 @@ export default function MaxCompanion() {
   const recognitionRef = useRef(null);
   const requestRef = useRef(null);
   const wanderRef = useRef(null);
+  const stateTimerRef = useRef(null);
   const busyRef = useRef(false);
   const characterStateRef = useRef('idle');
   busyRef.current = busy;
@@ -69,12 +70,7 @@ export default function MaxCompanion() {
   useEffect(() => {
     if (!open) return undefined;
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        recognitionRef.current?.stop?.();
-        window.speechSynthesis?.cancel?.();
-        requestRef.current?.abort?.();
-        setOpen(false);
-      }
+      if (event.key === 'Escape') closeCompanion();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -85,24 +81,29 @@ export default function MaxCompanion() {
     window.speechSynthesis?.cancel?.();
     requestRef.current?.abort?.();
     window.clearTimeout(wanderRef.current);
+    window.clearTimeout(stateTimerRef.current);
   }, []);
 
   const speak = (text, emotionOverride) => {
-    if (!canSpeak || !voiceEnabled) return;
-    window.speechSynthesis.cancel();
-    const mood = emotionOverride || inferEmotion(text);
-    const style = voiceStyle(mood);
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const preferredVoice = voices.find((voice) => /en[-_](US|GB|AU)/i.test(voice.lang) && !/compact/i.test(voice.name));
-    if (preferredVoice) utterance.voice = preferredVoice;
-    utterance.rate = style[0]; utterance.pitch = style[1]; utterance.volume = 1;
-    setEmotion(mood);
-    setCharacterState(mood === 'celebrating' ? 'celebrating' : mood === 'empathetic' ? 'concerned' : 'speaking');
-    utterance.onstart = () => setCharacterState('speaking');
-    utterance.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
-    utterance.onerror = () => { setCharacterState('idle'); setEmotion('idle'); };
-    window.speechSynthesis.speak(utterance);
+    if (!canSpeak || !voiceEnabled || typeof SpeechSynthesisUtterance === 'undefined') return;
+    try {
+      window.speechSynthesis.cancel();
+      const mood = emotionOverride || inferEmotion(text);
+      const style = voiceStyle(mood);
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices();
+      const preferredVoice = voices.find((voice) => /en[-_](US|GB|AU)/i.test(voice.lang) && !/compact/i.test(voice.name));
+      if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.rate = style[0]; utterance.pitch = style[1]; utterance.volume = 1;
+      setEmotion(mood);
+      setCharacterState(mood === 'celebrating' ? 'celebrating' : mood === 'empathetic' ? 'concerned' : 'speaking');
+      utterance.onstart = () => setCharacterState('speaking');
+      utterance.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
+      utterance.onerror = () => { setCharacterState('idle'); setEmotion('idle'); };
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      setError('Voice playback is unavailable in this browser.');
+    }
   };
 
   const listen = () => {
@@ -128,7 +129,10 @@ export default function MaxCompanion() {
     recognition.onerror = () => setError('Voice input could not start. Check microphone permission.');
     recognition.onend = () => { recognitionRef.current = null; setCharacterState('idle'); setEmotion('idle'); };
     try { recognition.start(); }
-    catch { setError('Microphone access is unavailable. Check browser permission and try again.'); }
+    catch {
+      recognitionRef.current = null;
+      setError('Microphone access is unavailable. Check browser permission and try again.');
+    }
   };
 
   const send = async (event) => {
@@ -165,13 +169,24 @@ export default function MaxCompanion() {
     } finally {
       requestRef.current = null;
       setBusy(false);
-      if (!voiceEnabled) window.setTimeout(() => setCharacterState((current) => ['speaking', 'celebrating', 'concerned'].includes(current) ? 'idle' : current), 1600);
+      if (!voiceEnabled) {
+        window.clearTimeout(stateTimerRef.current);
+        stateTimerRef.current = window.setTimeout(() => setCharacterState((current) => ['speaking', 'celebrating', 'concerned'].includes(current) ? 'idle' : current), 1600);
+      }
     }
   };
 
   const updateName = (value) => {
     const next = value.trim().slice(0, 24) || 'MAX';
     setName(next); try { localStorage.setItem('key_max_display_name', next); } catch {}
+  };
+
+  const closeCompanion = () => {
+    recognitionRef.current?.stop?.();
+    window.speechSynthesis?.cancel?.();
+    requestRef.current?.abort?.();
+    window.clearTimeout(stateTimerRef.current);
+    setOpen(false);
   };
 
   return (
@@ -183,7 +198,7 @@ export default function MaxCompanion() {
         <span className="max-launcher__online" aria-label="MAX companion available" />
       </button>}
       {open && (
-        <div className="max-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+        <div className="max-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeCompanion(); }}>
           <section className="max-panel" role="dialog" aria-modal="true" aria-label={`${name} assistant`}>
             <header className="max-panel__header">
               <div className="max-panel__identity">
@@ -192,7 +207,7 @@ export default function MaxCompanion() {
               </div>
               <div className="max-panel__actions">
                 <button type="button" onClick={() => setShowSettings((value) => !value)} aria-label="MAX settings"><Settings2 size={17} /></button>
-                <button type="button" onClick={() => { recognitionRef.current?.stop?.(); window.speechSynthesis?.cancel?.(); requestRef.current?.abort?.(); setOpen(false); }} aria-label="Close MAX"><X size={19} /></button>
+                <button type="button" onClick={closeCompanion} aria-label="Close MAX"><X size={19} /></button>
               </div>
             </header>
             {showSettings && <div className="max-settings">
