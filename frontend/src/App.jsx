@@ -5118,7 +5118,6 @@ function KEYOSApp() {
 
   useEffect(() => {
     let cancelled = false;
-    let es = null;
     const healthController = new AbortController();
     const sessionController = new AbortController();
 
@@ -5162,20 +5161,6 @@ function KEYOSApp() {
         setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
         if (serverWsId && serverWsId !== workspaceId) setWorkspaceId(serverWsId);
 
-        if (typeof EventSource !== 'undefined' && serverWsId) {
-          es = new EventSource(
-            `/api/v1/events/stream?workspaceId=${encodeURIComponent(serverWsId)}&projectId=${encodeURIComponent(activeProjectId)}`,
-            { withCredentials: true }
-          );
-          es.onmessage = (msg) => {
-            try {
-              const parsed = JSON.parse(msg.data);
-              setEvents((prev) => (prev.some((e) => e.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 120)));
-            } catch {
-              // Ignore malformed event payloads.
-            }
-          };
-        }
       })
       .catch(() => {
         if (!cancelled) setAuthServiceUnavailable(true);
@@ -5191,7 +5176,6 @@ function KEYOSApp() {
       clearTimeout(sessionTimeout);
       healthController.abort();
       sessionController.abort();
-      es?.close();
     };
   }, [activeProjectId, authUser?.id, authRetryKey]);
 
