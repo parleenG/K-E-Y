@@ -66,3 +66,10 @@ export async function checkDatabase() {
   await pool.query('SELECT 1');
   return true;
 }
+
+export async function closeDatabasePool() {
+  if (!defaultPool) return;
+  const pool = defaultPool;
+  defaultPool = undefined;
+  await pool.end();
+}
