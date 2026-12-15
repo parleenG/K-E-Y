@@ -69,3 +69,7 @@ npm test
 ## Security rules
 
 Never commit secrets or populated .env files. Provider keys are held only in volatile API-process memory for renewable 24-hour sessions; they are never persisted in PostgreSQL or browser storage. API restarts clear provider sessions and require reconnection. Do not silently fall back to a database vault. Keep tenant authorization on the server, keep API and worker database roles separate, never log provider secrets, and never fabricate execution or verification telemetry. KEY must remain separate from the original RavenX repository.
+
+## Developer documentation
+
+Start with the [engineering documentation index](docs/README.md). It links to the developer handbook, frontend and backend architecture guides, source file map, BYOK/security operations guide, API audit, and global release-readiness checklist.
