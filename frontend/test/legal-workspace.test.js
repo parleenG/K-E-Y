@@ -19,3 +19,9 @@ test('policy navigation and policy text use a divider-led master-detail layout',
   assert.match(legal, /divide-y divide-slate-200 border-y border-slate-200 max-h-\[540px\]/);
   assert.match(legal, /max-w-3xl text-sm text-slate-700 whitespace-pre-line leading-7/);
 });
+
+test('legal center loads persisted consent history from the account API', () => {
+  assert.match(legal, /fetch\('\/api\/v1\/account\/consents'/);
+  assert.match(legal, /data\.latest\.marketing_communications/);
+  assert.match(legal, /data\.latest\.optional_telemetry/);
+});
