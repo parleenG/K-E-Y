@@ -5294,13 +5294,30 @@ function KEYOSApp() {
   useEffect(() => {
     let cancelled = false;
     let es = null;
+    let meController = null;
+    let healthTimeout = null;
+    let meTimeout = null;
+    const healthController = new AbortController();
 
-    fetch('/api/v1/health')
+    // A stalled dev-server proxy must not hold the entire app behind the
+    // secure-session splash. Fall back to sign-in after a bounded check.
+    healthTimeout = setTimeout(() => healthController.abort(), 6000);
+
+    fetch('/api/v1/health', { signal: healthController.signal })
       .then(async (res) => {
+        clearTimeout(healthTimeout);
+        healthTimeout = null;
         if (!cancelled) setBackendOnline(res.ok);
         if (!res.ok) return;
 
-        const meRes = await fetch('/api/v1/auth/me', { credentials: 'include' }).catch(() => null);
+        meController = new AbortController();
+        meTimeout = setTimeout(() => meController?.abort(), 6000);
+        const meRes = await fetch('/api/v1/auth/me', {
+          credentials: 'include',
+          signal: meController.signal
+        }).catch(() => null);
+        clearTimeout(meTimeout);
+        meTimeout = null;
         if (!meRes || !meRes.ok) return;
         const md = await meRes.json().catch(() => null);
         if (cancelled || !md?.user) return;
@@ -5320,7 +5337,7 @@ function KEYOSApp() {
               const parsed = JSON.parse(msg.data);
               setEvents((prev) => (prev.some((e) => e.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 120)));
             } catch {
-              // ignore
+              // Ignore malformed event payloads.
             }
           };
         }
@@ -5329,11 +5346,17 @@ function KEYOSApp() {
         if (!cancelled) setBackendOnline(false);
       })
       .finally(() => {
+        clearTimeout(healthTimeout);
+        clearTimeout(meTimeout);
         if (!cancelled) setAuthCheckComplete(true);
       });
 
     return () => {
       cancelled = true;
+      clearTimeout(healthTimeout);
+      clearTimeout(meTimeout);
+      healthController.abort();
+      meController?.abort();
       es?.close();
     };
   }, [activeProjectId, authUser?.id]);
