@@ -83,12 +83,26 @@ function Face({ emotion, state, reducedMotion }) {
   }, [emotion]);
 
   useEffect(() => () => mouth.dispose(), [mouth]);
+  const mouthOpen = useRef(null);
+  const isSpeaking = state === 'speaking' || state === 'explaining';
+
+  useFrame(({ clock }, delta) => {
+    if (!mouthOpen.current) return;
+    const pulse = isSpeaking && !reducedMotion
+      ? 0.004 + (0.5 + 0.5 * Math.sin(clock.elapsedTime * 11.5)) * 0.026
+      : 0.004;
+    mouthOpen.current.scale.y = THREE.MathUtils.damp(mouthOpen.current.scale.y, pulse, 18, delta);
+  });
 
   return (
     <group>
       <Eye position={[-0.17, 0.055, 0.34]} emotion={emotion} state={state} reducedMotion={reducedMotion} />
       <Eye position={[0.17, 0.055, 0.34]} emotion={emotion} state={state} reducedMotion={reducedMotion} />
       <mesh geometry={mouth}>
+        <meshBasicMaterial color="#17344b" transparent opacity={isSpeaking ? 0 : 1} />
+      </mesh>
+      <mesh ref={mouthOpen} position={[0, -0.13, 0.382]} scale={[0.065, 0.004, 0.012]}>
+        <sphereGeometry args={[1, 18, 14]} />
         <meshBasicMaterial color="#17344b" />
       </mesh>
       <mesh position={[-0.245, -0.075, 0.29]}>
@@ -127,7 +141,7 @@ function Head({ emotion, state, reducedMotion, lowPower }) {
       <mesh scale={[0.69, 0.61, 0.54]}>
         <sphereGeometry args={[1, 48, 36]} />
         {lowPower ? (
-          <meshPhysicalMaterial color={tint} roughness={0.2} metalness={0.08} transparent opacity={0.78} />
+          <meshPhysicalMaterial color={tint} roughness={0.18} metalness={0.08} transparent opacity={0.82} transmission={0.72} thickness={0.2} ior={1.28} attenuationColor="#e7fbff" attenuationDistance={2} />
         ) : (
           <MeshTransmissionMaterial
             backside
@@ -300,7 +314,7 @@ function CharacterRig({ emotion, state, reducedMotion, lowPower }) {
       <mesh position={[0, 0.39, 0]} scale={[0.37, 0.36, 0.25]}>
         <sphereGeometry args={[1, 36, 28]} />
         {lowPower ? (
-          <meshPhysicalMaterial color={tint} roughness={0.24} metalness={0.06} transparent opacity={0.76} />
+          <meshPhysicalMaterial color={tint} roughness={0.2} metalness={0.06} transparent opacity={0.82} transmission={0.62} thickness={0.16} ior={1.3} attenuationColor="#dffaff" attenuationDistance={1.6} />
         ) : (
           <MeshTransmissionMaterial
             backside
