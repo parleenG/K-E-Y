@@ -50,7 +50,7 @@ test('shared dialogs and task inspector expose modal semantics and dismiss contr
   assert.ok((app.match(/aria-modal="true"/g) || []).length >= 4);
   assert.match(app, /aria-label="Command palette"/);
   assert.match(app, /aria-label="Provider credential session"/);
-  assert.match(app, /aria-label="Account and age verification"/);
+  assert.match(app, /aria-label=\{fullPage \? 'Sign in to K\\.E\\.Y\\.' : 'Account and age verification'\}/);
   assert.match(app, /key-task-inspector/);
   assert.match(app, /function useDialogKeyboard\(isOpen, onClose\)/);
   assert.match(app, /event\.key === 'Escape'/);
