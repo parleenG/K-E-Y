@@ -73,3 +73,14 @@ test('account data export and deletion controls stay disabled until server endpo
   assert.match(app, /disabled[\s\S]*?onClick=\{handleExportPersonalData\}[\s\S]*?Export unavailable/);
   assert.match(app, /disabled[\s\S]*?onClick=\{handleDeleteAccount\}[\s\S]*?Deletion unavailable/);
 });
+
+test('workspace synchronization cancels stale requests before mutating active workspace state',()=>{
+  assert.match(app,/let cancelled = false;[\\s\\S]{0,160}const syncWorkspaceResources/);
+  assert.match(app,/if \(cancelled\) return;/);
+  assert.match(app,/if \(workspaceSyncRef\.current === syncKey\) workspaceSyncRef\.current = null/);
+  assert.match(app,/return \(\) => \{\s*cancelled = true;[\\s\\S]*?workspaceSyncRef\.current === syncKey/);
+});
+
+test('provider list effects ignore responses after their workspace or modal is no longer active',()=>{
+  assert.ok((app.match(/if \(cancelled\) return;\s*setProviders\(\(previous\) => reconcileServerProviders/g)||[]).length >= 2);
+});
