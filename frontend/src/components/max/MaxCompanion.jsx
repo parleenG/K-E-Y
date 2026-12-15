@@ -5,8 +5,8 @@ const Max3DCharacter = lazy(() => import('./Max3DCharacter.jsx').then((module) =
 function MaxCharacterFallback() {
   return <span className="max-character-fallback" aria-hidden="true">M</span>;
 }
-import { getPresenceLabel, inferEmotion, isBuildObjective, proFeatureDescriptions as plans, resolveNavigationIntent, starterPrompts, voiceStyle } from './max-companion-utils.js';
-import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
+import { getPresenceLabel, inferEmotion, isBuildObjective, resolveNavigationIntent, starterPrompts, voiceStyle } from './max-companion-utils.js';
+import { X, Send, Mic, Volume2, Settings2 } from 'lucide-react';
 
 const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. companion. I can explain the workspace, help troubleshoot, and guide you through features. What would you like to work on?" };
 
@@ -22,7 +22,6 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
   const [name, setName] = useState(() => { try { return localStorage.getItem('key_max_display_name') || 'MAX'; } catch { return 'MAX'; } });
   const [showSettings, setShowSettings] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [showPro, setShowPro] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('off');
   const [hasStartedConversation, setHasStartedConversation] = useState(false);
   const endRef = useRef(null);
@@ -341,14 +340,6 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
                 </div>
               </form>
               <div className="max-privacy-note">MAX is separate from Orchestrator. It cannot execute builds or change workspace settings.</div>
-              <button type="button" className="max-pro-card" onClick={() => setShowPro((value) => !value)} aria-expanded={showPro}>
-                <span className="max-pro-card__icon"><Sparkles size={17} /></span><span><strong>MAX Pro</strong><small>Workspace intelligence · planned add-on</small></span><ChevronDown size={16} />
-              </button>
-              {showPro && <div className="max-pro-details">
-                <div className="max-pro-price">Coming soon <small>· optional workspace add-on</small></div>
-                {plans.map((item) => <p key={item}><Lock size={13} />{item}</p>)}
-                <div className="max-pro-locked">MAX Pro remains locked until subscription verification, workspace entitlements and checkout are connected.</div>
-              </div>}
             </div>
             <footer className="max-panel__footer"><span><Volume2 size={13} /> {voiceStatus === 'listening' ? 'Listening' : voiceStatus === 'speaking' ? 'Speaking' : canSpeak && canListen ? 'Voice ready' : 'Voice browser dependent'}</span><span>MAX Free</span></footer>
           </section>
