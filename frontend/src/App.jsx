@@ -6846,7 +6846,7 @@ Return ONLY valid JSON matching this schema:
             role="dialog"
             aria-modal="true"
             aria-label="Main navigation"
-            className="key-mobile-nav w-[min(86vw,19rem)] max-w-[19rem] h-full bg-key-sidebar border-r border-key-border p-4 flex flex-col justify-between overflow-y-auto space-y-2 shadow-xl"
+            className="key-mobile-nav w-64 max-w-[82vw] h-full bg-key-sidebar border-r border-key-border p-3 flex flex-col justify-between overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-2 py-1.5 border-b border-key-border">
