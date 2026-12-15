@@ -15,7 +15,7 @@ KEY is an independent, globally oriented AI multi-agent orchestration workspace.
 - Bounded BYOK cross-provider fallback for transient provider failures, with actual provider/model attribution and no cross-user credential pooling.
 - Optional browser dictation, local Whisper transcription, and OmniVoice spoken deliverables through authenticated, bounded service proxies.
 
-This is a working development foundation, not a production-ready global service. Hosting, production database provisioning, billing, email, object storage, monitoring, abuse controls, backups, load testing, and legal/security readiness still need work.
+This is a working development foundation, not a production-ready global service. Hosting, production database provisioning, email, object storage, monitoring, abuse controls, backups, load testing, and legal/security readiness still need work.
 
 ## Requirements
 
@@ -73,3 +73,7 @@ Never commit secrets or populated .env files. Provider keys are held only in vol
 ## Developer documentation
 
 Start with the [engineering documentation index](docs/README.md). It links to the developer handbook, frontend and backend architecture guides, source file map, BYOK/security operations guide, API audit, and global release-readiness checklist.
+
+
+## Free-only product model
+K.E.Y. is free for everyone: no subscriptions, paid tiers or checkout. BYOK model usage is billed directly by each provider to the user's own account. MAX is free when platform-owned inference is configured.

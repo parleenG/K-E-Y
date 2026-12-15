@@ -38,14 +38,6 @@ export const starterPrompts = Object.freeze([
   'Help me troubleshoot an issue'
 ]);
 
-export const proFeatureDescriptions = Object.freeze([
-  'Workspace-wide read-only investigations',
-  'Daily, weekly and monthly token reports',
-  'Efficiency recommendations and usage insights',
-  'Provider and model limit monitoring',
-  'Proactive alerts and guided navigation'
-]);
-
 const NAVIGATION_INTENTS = Object.freeze([
   { id: 'orchestrator', label: 'Orchestrator', aliases: ['orchestrator', 'build workspace', 'new build'] },
   { id: 'my-builds', label: 'My Builds', aliases: ['my builds', 'saved builds', 'build library'] },
@@ -56,7 +48,7 @@ const NAVIGATION_INTENTS = Object.freeze([
   { id: 'memory', label: 'Shared Memory', aliases: ['memory', 'shared memory', 'project context'] },
   { id: 'history', label: 'Chat History', aliases: ['chat history', 'history', 'previous chats', 'sessions'] },
   { id: 'usage', label: 'Usage & Cost', aliases: ['usage', 'usage and cost', 'usage & cost', 'tokens', 'cost'] },
-  { id: 'billing', label: 'Plans & Billing', aliases: ['billing', 'plans', 'plans and billing', 'subscription'] },
+  { id: 'billing', label: 'Free access', aliases: ['billing', 'free access', 'plans', 'plans and billing', 'subscription'] },
   { id: 'observability', label: 'SRE & Telemetry', aliases: ['observability', 'telemetry', 'system health', 'monitoring'] },
   { id: 'projects', label: 'Projects', aliases: ['projects', 'project workspace'] },
   { id: 'legal', label: 'Legal & Privacy', aliases: ['legal', 'privacy', 'legal and privacy', 'terms'] },

@@ -2961,226 +2961,30 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
 // 9. COMMERCIAL BILLING & SUBSCRIPTIONS WORKSPACE (PHASE 6)
 // ============================================================================
 
-function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
-  const [billing, setBilling] = useState(null);
-  const [plans, setPlans] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [pageLoading, setPageLoading] = useState(true);
-  const [billingError, setBillingError] = useState('');
-
-  const loadBilling = useCallback(async () => {
-    setPageLoading(true);
-    setBillingError('');
-    try {
-      const plansRes = await fetch('/api/v1/billing/plans');
-      const plansData = await plansRes.json().catch(() => ({}));
-      if (!plansRes.ok) {
-        setPlans([]);
-        setBillingError(plansData.message || 'Plan information is unavailable because billing is not configured on this server.');
-        return;
-      }
-      setPlans(plansData.plans || []);
-      if (authUser) {
-        const stRes = await fetch('/api/v1/billing/status', {
-          credentials: 'include',
-          headers: { 'x-workspace-id': workspaceId }
-        });
-        if (stRes.ok) {
-          setBilling(await stRes.json());
-        } else {
-          const statusData = await stRes.json().catch(() => ({}));
-          setBillingError(statusData.message || 'Workspace billing status could not be loaded.');
-        }
-      }
-    } catch (error) {
-      setBillingError(error.message || 'The billing service could not be reached.');
-    } finally {
-      setPageLoading(false);
-    }
-  }, [authUser, workspaceId]);
-
-  useEffect(() => {
-    loadBilling();
-  }, [loadBilling]);
-
-  const handleCheckout = async (planId) => {
-    if (!authUser) {
-      showToast('Sign in to manage workspace subscriptions.', 'info');
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch('/api/v1/billing/checkout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-workspace-id': workspaceId
-        },
-        body: JSON.stringify({ planId })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast(data.message || 'Payment provider checkout unavailable.', 'error');
-        return;
-      }
-      if (data.checkoutUrl) {
-        window.location.assign(data.checkoutUrl);
-      } else {
-        showToast('Checkout did not return a payment link. No subscription was changed.', 'error');
-      }
-    } catch {
-      showToast('Unable to reach billing service.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCancelSubscription = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/v1/billing/cancel', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'x-workspace-id': workspaceId }
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.message || 'Cancellation failed.', 'error');
-      } else {
-        showToast('Subscription set to cancel at period end.', 'info');
-        loadBilling();
-      }
-    } catch {
-      showToast('Unable to reach the billing service. Your subscription was not changed.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRefundRequest = async (invoice) => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(invoice.id)}/refund`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'x-workspace-id': workspaceId }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Refund request could not be submitted.');
-      showToast('Refund request recorded.', 'info');
-      await loadBilling();
-    } catch (error) {
-      showToast(error.message || 'Unable to reach the billing service. No refund request was recorded.', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+function BillingAndPlansWorkspace() {
   return (
     <div className="key-billing-workspace space-y-5 min-w-0">
       <SectionHeader
-        title="Plans, Entitlements & Billing"
-        subtitle="Review the subscription details currently available for this workspace."
-        action={
-          billing?.plan?.id && billing.plan.id !== 'free' && (
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleCancelSubscription}
-              className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium"
-            >
-              Cancel Subscription
-            </button>
-          )
-        }
+        title="Free access"
+        subtitle="K.E.Y. is free for everyone. There are no subscriptions, paid tiers, or checkout flows."
       />
-      {billingError && <div role="alert" className="rounded-panel border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{billingError}</div>}
-      {pageLoading && <div role="status" className="py-8 text-center text-sm text-slate-500">Loading plan information…</div>}
-      {!pageLoading && !billingError && plans.length === 0 && <div className="border-y border-slate-200 py-8 text-center text-sm text-slate-500">No subscription plans are available for this workspace.</div>}
-
-      {billing && !billing.providerConfigured && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-          Live Stripe checkout keys (`STRIPE_SECRET_KEY`) are not configured on this server. Paid upgrades remain disabled until verified payment credentials are set.
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {plans.map((plan) => {
-          const isCurrent = (billing?.plan?.id || 'free') === plan.id;
-          return (
-            <div
-              key={plan.id}
-              className={`rounded-2xl bg-white border p-5 flex flex-col justify-between space-y-4 ${
-                isCurrent ? 'border-blue-400 ring-1 ring-blue-200' : 'border-slate-200/80'
-              }`}
-            >
-              <div className="space-y-2">                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-900">{plan.name}</span>
-                  {isCurrent && (
-                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10.5px] font-medium">
-                      Current Plan
-                    </span>
-                  )}
-                </div>
-                <div className="text-2xl font-bold text-slate-900 tabular-nums">
-                  ${plan.priceMonthlyUsd}
-                  <span className="text-xs font-normal text-slate-500"> / mo</span>
-                </div>
-                <ul className="space-y-1.5 pt-2 text-xs text-slate-600">
-                  {(plan.features || []).map((f, i) => (
-                    <li key={i} className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {plan.id !== 'free' && !isCurrent && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleCheckout(plan.id)}
-                  className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium transition"
-                >
-                  Upgrade to {plan.name}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {billing?.invoices?.length > 0 && (
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-2.5 text-xs">
-          <div className="font-semibold text-slate-900">Invoice History</div>
-          <div className="divide-y divide-slate-100">
-            {billing.invoices.map((inv) => (
-              <div key={inv.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-mono font-medium text-slate-800">
-                    {inv.external_invoice_id || inv.id} · ${(inv.amount_cents / 100).toFixed(2)} {inv.currency}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Status: {inv.status} {inv.refund_status ? `· Refund: ${inv.refund_status}` : ''}
-                  </div>
-                </div>
-                {inv.status === 'paid' && !inv.refund_status && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleRefundRequest(inv)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
-                  >
-                    Request Refund
-                  </button>
-                )}
-              </div>
-            ))}
+      <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-emerald-950">K.E.Y. Free</p>
+            <p className="mt-1 text-xs text-emerald-800">All K.E.Y. workspace features are available without a subscription.</p>
           </div>
+          <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">$0 · Always free</span>
         </div>
-      )}
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
+          {['AI orchestration and multi-agent workflows','My Builds and project memory','All supported BYOK provider connections','MAX companion when managed inference is configured','Usage history and workspace tools','No subscription or upgrade required'].map((feature) => (
+            <li key={feature} className="flex items-start gap-2"><Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /><span>{feature}</span></li>
+          ))}
+        </ul>
+      </section>
+      <p className="text-xs leading-relaxed text-slate-500">
+        Provider API usage is billed by the AI provider under your own provider account when you use BYOK. K.E.Y. does not store provider keys in persistent application storage. MAX uses K.E.Y.-managed inference and may be temporarily unavailable if its platform service is not configured.
+      </p>
     </div>
   );
 }

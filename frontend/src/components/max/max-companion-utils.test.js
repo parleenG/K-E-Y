@@ -5,7 +5,6 @@ import {
   inferEmotion,
   isBuildObjective,
   resolveNavigationIntent,
-  proFeatureDescriptions,
   starterPrompts,
   voiceStyle
 } from './max-companion-utils.js';
@@ -37,9 +36,8 @@ test('presence labels describe the actual interaction state', () => {
   assert.equal(getPresenceLabel('idle', true), 'Thinking through it');
 });
 
-test('quick-start and Pro descriptions remain presentational and bounded', () => {
+test('MAX quick-start prompts remain presentational and bounded', () => {
   assert.equal(starterPrompts.length, 4);
-  assert.equal(proFeatureDescriptions.length, 5);
   assert.ok(starterPrompts.every((prompt) => prompt.length <= 80));
 });
 

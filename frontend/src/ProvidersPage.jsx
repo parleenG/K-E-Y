@@ -3,7 +3,7 @@
  *
  * Complete Phase 1 redesign of the Providers page into a premium
  * AI Provider & Model Management Centre with official provider logos,
- * connection management, real model catalogue, and subscription limits.
+ * connection management and an unrestricted free provider/model catalogue.
  */
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Container, Row, Col } from 'react-bootstrap';
@@ -11,14 +11,8 @@ import ProviderLogo from './ProviderLogo';
 import './landing-page.css';
 import './app-shell-polish.css';
 
-// Subscription tier limits (from directive: Free(2), Plus(4), Pro(7), Team(15), Ultimate(Unlimited))
-const SUBSCRIPTION_LIMITS = {
-  free: 2,
-  plus: 4,
-  pro: 7,
-  team: 15,
-  ultimate: null, // unlimited
-};
+// All supported providers and models are available without subscription quotas.
+const SUBSCRIPTION_LIMITS = { free: null };
 
 // Provider categories for filtering
 const PROVIDER_CATEGORIES = [
@@ -30,14 +24,8 @@ const PROVIDER_CATEGORIES = [
   { value: 'coding_agent', label: 'Coding Agents' },
 ];
 
-// Subscription tier options
-const SUBSCRIPTION_TIERS = [
-  { value: 'free', label: 'Free', limit: SUBSCRIPTION_LIMITS.free, color: 'text-emerald-400' },
-  { value: 'plus', label: 'Plus', limit: SUBSCRIPTION_LIMITS.plus, color: 'text-sky-400' },
-  { value: 'pro', label: 'Pro', limit: SUBSCRIPTION_LIMITS.pro, color: 'text-amber-400' },
-  { value: 'team', label: 'Team', limit: SUBSCRIPTION_LIMITS.team, color: 'text-lime-400' },
-  { value: 'ultimate', label: 'Ultimate', limit: SUBSCRIPTION_LIMITS.ultimate, color: 'text-rose-400' },
-];
+// Single free tier retained for compatibility with existing filter controls.
+const SUBSCRIPTION_TIERS = [{ value: 'free', label: 'Free · Unlimited', limit: null, color: 'text-emerald-400' }];
 
 // ============================================================
 // ProviderConnectionStatus - Visual status badge
@@ -58,7 +46,7 @@ function ProviderConnectionStatus({ status }) {
 }
 
 // ============================================================
-// ProviderTierBadge - Subscription tier indicator
+// Provider access badge for the universal free tier
 // ============================================================
 
 function ProviderTierBadge({ tier }) {
@@ -126,7 +114,7 @@ function ProviderCard({ provider, onConnect, onDisconnect, onModelSelect }) {
   };
   const logoKey = providerLogos[typeId] || typeId;
   const category = typeId === 'ollama' || typeId === 'lmstudio' ? 'local_model' : typeId === 'perplexity' ? 'research_service' : typeId === 'crewai' ? 'coding_agent' : 'model_provider';
-  const tierLimit = SUBSCRIPTION_LIMITS['ultimate'] ? 'Unlimited' : 'N/A'; // Will be calculated per-user
+  const tierLimit = 'Unlimited';
   const connectionStatus = status === 'connected' ? 'Connected' : status === 'connecting' ? 'Connecting' : 'Disconnected';
 
   return (
@@ -149,7 +137,7 @@ function ProviderCard({ provider, onConnect, onDisconnect, onModelSelect }) {
       </div>
       {status === 'connected' && (
         <div className="mt-3 pt-3 border-t border-slate-700">
-          <p className="text-[10px] text-slate-500">Integration limit: <span className="font-medium">{tierLimit} models</span></p>
+          <p className="text-[10px] text-slate-500">Provider integrations: <span className="font-medium">{tierLimit}</span></p>
           {lastTestedAt && (
             <p className="text-[10px] text-slate-500 mt-1">
               Last validated: {new Date(lastTestedAt).toLocaleDateString()}
@@ -220,7 +208,7 @@ function ProviderSearchFilters({
           </select>
         </div>
 
-        {/* Subscription tier filter */}
+        {/* Universal free access indicator */}
         <div className="flex items-center gap-2 sm:gap-3">
           <select
             value={selectedTier}
@@ -292,16 +280,10 @@ export default function ProvidersPage({ initialProviders = [], initialModels = [
     });
   }, [models, modelSearch, selectedModelTier]);
 
-  // Subscription limit enforcement
-  const getProviderLimit = useCallback((provider) => {
-    if (provider.subscriptionTier && SUBSCRIPTION_LIMITS[provider.subscriptionTier]) {
-      return SUBSCRIPTION_LIMITS[provider.subscriptionTier];
-    }
-    // Default to free tier limit if not specified
-    return SUBSCRIPTION_LIMITS.free;
-  }, []);
+  // No subscription or provider-count limits.
+  const getProviderLimit = useCallback(() => null, []);
 
-  // Available models count under subscription limit
+  // All filtered models are available on the free plan.
   const availableModelCount = useMemo(() => {
     const limit = getProviderLimit(providers[0]); // Simplified: use first provider's limit
     if (limit === null) return filteredModels.length;
@@ -555,15 +537,11 @@ export default function ProvidersPage({ initialProviders = [], initialModels = [
         </div>
       </section>
 
-      {/* Subscription notice */}
+      {/* Free-only access notice */}
       {providers.length > 0 && (
         <div className="border-t border-slate-700 pt-4 mt-4 text-center">
           <p className="text-xs text-slate-500">
-            {selectedTier === 'ultimate'
-              ? 'Ultimate subscription: Unlimited model connections'
-              : `Subscription tier: <span className="font-medium text-slate-300">${selectedTier.charAt(0).toUpperCase() + selectedTier.slice(1)}</span> limit: ${
-                  SUBSCRIPTION_LIMITS[selectedTier] === null ? 'Unlimited' : SUBSCRIPTION_LIMITS[selectedTier]
-                } models`}
+            All supported provider connections and models are available free, without subscription quotas.
           </p>
         </div>
       )}
