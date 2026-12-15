@@ -14,8 +14,6 @@ import { createUsageEventsRouter } from './routes/usage-events.js';
 import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
-import { createMaxChatRouter } from './routes/max-chat.js';
-import { createMaxInferenceAdapter } from './max/inference.js';
 import { startTaskWorker } from './workers/worker.js';
 import { DatabaseConfigurationError, checkDatabase } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
@@ -23,7 +21,6 @@ const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
-const maxInferenceAdapter=createMaxInferenceAdapter();
 let taskWorkerStatus=process.env.KEY_WORKER_DATABASE_URL?'starting':'not_configured';
 let embeddedWorkerPromise=null;
 if(process.env.KEY_WORKER_DATABASE_URL) {
@@ -63,7 +60,6 @@ app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
-app.use('/api/v1/max/chat',createMaxChatRouter({production:isProduction,webOrigin:allowedOrigin,inferenceAdapter:maxInferenceAdapter,rateLimitFactory}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
  const databaseUnavailable=error instanceof DatabaseConfigurationError||['ECONNREFUSED','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','ECONNRESET','EHOSTUNREACH','ENETUNREACH','57P01','57P03','53300'].includes(error.code);
