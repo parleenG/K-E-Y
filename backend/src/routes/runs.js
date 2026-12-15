@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction,withWorkspaceTransaction } from '../db/pool.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTIVE_RUNS=['queued','planning','running','waiting_approval','verifying'];
@@ -67,12 +68,12 @@ function positiveLimit(value,fallback,maximum) { const parsed=Number(value);retu
 
 export function createRunRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction},maxActiveRuns=positiveLimit(process.env.KEY_MAX_ACTIVE_RUNS_PER_WORKSPACE,5,1000),maxActiveTasks=positiveLimit(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE,100,10000)}={}) {
   const router=Router();
+  const allowedOrigins=createAllowedOrigins(webOrigin,production);
   const activeRunLimit=positiveLimit(maxActiveRuns,5,1000);
   const activeTaskLimit=positiveLimit(maxActiveTasks,100,10000);
   const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req) {
-    const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
+    if(!isAllowedOrigin(req.get('origin'),allowedOrigins,production)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
   }
 
   router.get('/',authenticate,asyncRoute(async(req,res)=>{
