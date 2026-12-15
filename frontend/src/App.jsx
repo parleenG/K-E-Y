@@ -216,6 +216,8 @@ function normalizeStoredProviders(value) {
       ...provider,
       enabled: false,
       status: 'needs_reconnect',
+      credentialExpiresAt: null,
+      lastTestedAt: null,
       maskedKey: provider.serverConnectionId
         ? 'Checking server credential session…'
         : 'Not connected · add API key',
