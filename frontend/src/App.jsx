@@ -4159,6 +4159,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
+        if (cancelled) return;
         setProviders((previous) => reconcileServerProviders(previous, data.connections));
       })
       .catch((err) => {
