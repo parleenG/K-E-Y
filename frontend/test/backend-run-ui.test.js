@@ -31,6 +31,16 @@ test('run cancellation targets the persisted backend run and workspace',()=>{
   assert.match(app,/body: JSON\.stringify\(\{ workspaceId \}\)/);
 });
 
+test('retry submits a new run without rewriting the original run state',()=>{
+  const start = app.indexOf('const handleRetryRun = async (runId) => {');
+  const end = app.indexOf('const navItems = [', start);
+  assert.ok(start >= 0 && end > start, 'retry handler should remain defined before navigation setup');
+  const handler = app.slice(start, end);
+  assert.match(handler,/Starting a new orchestration run from/);
+  assert.match(handler,/await handleSubmitObjective\(/);
+  assert.doesNotMatch(handler,/setRuns\(/);
+});
+
 test('run creation and hydration preserve the active persisted project association',()=>{
   assert.ok(app.includes("projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null"));
   assert.ok(app.includes("projectId: summary.projectId || existing?.projectId || null"));

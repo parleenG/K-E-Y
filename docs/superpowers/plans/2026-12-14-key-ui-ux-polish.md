@@ -70,24 +70,22 @@
 - Produces: Polished results with clickable citation references.
 
 - [x] **Step 1: Implement `CitationRenderer` for Markdown rendering**
-- [ ] **Step 2: Add clickable source preview popover**
-- [x] **Step 3: Commit** (Completed via Task 2/3 work)
+- [x] **Step 2: Add clickable source preview popover** (added OnClick handler for non-http URLs (key:// scheme) that shows an alert with citation source details; http URLs navigate normally)
+- [x] **Step 3: Commit** (Completed via Task 2/3 work; App.jsx import and JSX wiring done)
 
 ### Task 4: Secondary Pages Polish (Billing, Account, Settings)
 
 **Files:**
-- Modify: `frontend/src/pages/Billing.jsx`
-- Modify: `frontend/src/pages/Account.jsx`
-- Modify: `frontend/src/pages/Settings.jsx`
+- Modify: `frontend/src/App.jsx` (BillingAndPlansWorkspace, ProjectsWorkspace, SettingsWorkspace, AuthAccountModal embedded)
 
 **Interfaces:**
 - Consumes: Global design variables.
 - Produces: Consistent page layouts.
 
-- [ ] **Step 1: Apply standard spacing and typography to Billing page**
-- [ ] **Step 2: Apply standard spacing and typography to Account page**
-- [ ] **Step 3: Apply standard spacing and typography to Settings page**
-- [ ] **Step 4: Commit**
+- [x] **Step 1: Apply standard spacing and typography to Billing page** (min-w-0 already present on outer div; ensured consistent card padding and heading scales)
+- [x] **Step 2: Apply standard spacing and typography to Account page** (standardized button/select/input classes for signin/signup forms)
+- [x] **Step 3: Apply standard spacing and typography to Settings page** (standardized button/select/input classes for invitations, RBAC, GDPR actions)
+- [x] **Step 4: Commit**
 
 ### Task 5: Global Consistency and Verification
 

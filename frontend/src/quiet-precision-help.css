@@ -1,0 +1,121 @@
+.key-help {
+  color: var(--key-ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.key-help [class*="hc-"] { border-color: var(--key-border); }
+.key-help .hc-layout { color: var(--key-ink); }
+.key-help .hc-content svg,
+.key-help .hc-sidebar svg { color: var(--key-muted); }
+.key-help .hc-header-icon svg,
+.key-help .hc-sidebar nav > button.active svg,
+.key-help .hc-primary-action svg { color: var(--key-primary) !important; }
+.key-help .hc-verified svg { color: var(--key-success) !important; }
+.key-help .hc-callout svg,
+.key-help .hc-status-note svg,
+.key-help .hc-trouble-list svg { color: var(--key-attention) !important; }
+.key-help .hc-header-icon,
+.key-help .hc-tip,
+.key-help .hc-step-number,
+.key-help .hc-provider.active,
+.key-help .hc-action,
+.key-help .hc-primary-action,
+.key-help .hc-future-note {
+  background: var(--key-selection) !important;
+  color: var(--key-primary) !important;
+}
+.key-help .hc-illustration,
+.key-help .hc-window-bar,
+.key-help .hc-provider,
+.key-help .hc-input-line,
+.key-help .hc-faq,
+.key-help .hc-trouble-list { background: var(--key-canvas) !important; }
+.key-help .hc-window,
+.key-help .hc-window-body,
+.key-help .hc-security-grid > div,
+.key-help .hc-flow,
+.key-help .hc-step,
+.key-help .hc-footer { background: var(--key-surface) !important; }
+.key-help .hc-sidebar nav > button.active,
+.key-help .hc-sidebar nav > button:hover,
+.key-help .hc-doc-links a:hover { background: var(--key-selection) !important; color: var(--key-primary) !important; }
+.key-help .hc-content a,
+.key-help .hc-doc-links a { color: var(--key-primary); }
+.key-help .hc-flow-arrow,
+.key-help .hc-window-bar b,
+.key-help .hc-provider-detail > span,
+.key-help .hc-small-note { color: var(--key-muted); }
+.key-help .hc-future-note { border-color: color-mix(in srgb, var(--key-primary) 24%, var(--key-border)) !important; }
+
+.key-help h1,
+.key-help h2,
+.key-help h3,
+.key-help strong,
+.key-help b { color: var(--key-ink) !important; }
+
+.key-help p,
+.key-help li,
+.key-help .hc-no-results,
+.key-help .hc-sidebar nav > button { color: var(--key-muted) !important; }
+
+.key-help .hc-header,
+.key-help .hc-section,
+.key-help .hc-faq-item { border-color: var(--key-border) !important; }
+
+.key-help .hc-flow,
+.key-help .hc-step,
+.key-help .hc-security-grid > div,
+.key-help .hc-trouble-list,
+.key-help .hc-sidebar-help,
+.key-help .hc-footer {
+  border-color: var(--key-border) !important;
+  background: var(--key-surface) !important;
+}
+
+.key-help .hc-sidebar nav > button.active,
+.key-help .hc-header-icon,
+.key-help .hc-tip,
+.key-help .hc-step-number,
+.key-help .hc-provider.active,
+.key-help .hc-action,
+.key-help .hc-primary-action {
+  border-color: color-mix(in srgb, var(--key-primary) 24%, var(--key-border)) !important;
+  background: var(--key-selection) !important;
+  color: var(--key-primary) !important;
+}
+
+.key-help .hc-status-note,
+.key-help .hc-callout {
+  border-color: color-mix(in srgb, var(--key-attention) 45%, var(--key-border)) !important;
+  background: color-mix(in srgb, var(--key-attention) 14%, white) !important;
+  color: var(--key-attention-strong) !important;
+}
+
+.key-help .hc-verified,
+.key-help .hc-status-pill { color: var(--key-success) !important; }
+
+.key-help .hc-header h1 { font-size: clamp(1.5rem, 2.2vw, 1.875rem); letter-spacing: -0.035em; }
+.key-help .hc-section h2 { font-size: 1.25rem; letter-spacing: -0.02em; }
+.key-help .hc-header p,
+.key-help .hc-lead { font-size: 13px; }
+.key-help .hc-section-kicker,
+.key-help .hc-eyebrow { font-size: 11px; color: var(--key-muted) !important; }
+.key-help .hc-content p,
+.key-help .hc-content li,
+.key-help .hc-sidebar nav > button,
+.key-help .hc-doc-links a { font-size: 12px; }
+.key-help .hc-content button,
+.key-help .hc-content a { min-height: 36px; }
+.key-help .hc-flow,
+.key-help .hc-step,
+.key-help .hc-security-grid > div { border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .key-help *, .key-help *::before, .key-help *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

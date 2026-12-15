@@ -31,3 +31,13 @@ test('provider UI renews sessions only while the signed-in app is visible',()=>{
   assert.match(source,/5 \* 60 \* 1000/);
   assert.match(source,/Session expired · reconnect required/);
 });
+
+test('model controls distinguish local preferences from verified provider connections',()=>{
+  assert.match(source,/Availability preferences are stored in this browser and used for agent assignments/);
+  assert.match(source,/Suggested · connect to configure/);
+  assert.match(source,/Connect and verify this provider before changing model availability/);
+  assert.match(source,/Connect and verify this provider before adding a model ID/);
+  assert.match(source,/this browser's .* model preferences/);
+  assert.doesNotMatch(source,/Server catalogue/);
+  assert.doesNotMatch(source,/routing pool/);
+});

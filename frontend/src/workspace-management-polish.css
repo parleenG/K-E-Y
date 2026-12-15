@@ -4,7 +4,7 @@
 }
 .workspace-management__card {
   min-width: 0;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
+  box-shadow: 0 1px 2px rgb(32 39 35 / 4%);
 }
 .workspace-management__editor {
   min-width: 0;
@@ -13,7 +13,7 @@
 .workspace-management textarea:focus-visible,
 .workspace-management select:focus-visible,
 .workspace-management button:focus-visible {
-  outline: 2px solid #64748b;
+  outline: 2px solid var(--key-accent, #52665B);
   outline-offset: 2px;
 }
 .workspace-management__editor textarea {

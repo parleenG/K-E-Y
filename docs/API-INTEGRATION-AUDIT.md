@@ -1,38 +1,29 @@
-# Frontend API integration audit
+# API integration audit
 
-Based on the Gemini source snapshot at `source/gemini-frontend-source.txt`. Frontend references do not prove corresponding server routes exist.
+This file previously described an older Gemini-source snapshot and is superseded by the code-based audit in [ENGINEERING-INVENTORY.md](ENGINEERING-INVENTORY.md). Its earlier statement that only health routes existed is no longer current.
 
-## Referenced API areas
-- Provider validation/chat proxy: `POST /api/validate-key`, `POST /api/proxy/chat`.
-- Legal/consent: `GET /api/v1/legal`, `POST /api/v1/account/consents`.
-- Billing: plans, status, checkout, cancellation, invoice refund under `/api/v1/billing`.
-- Metrics: `GET /api/v1/metrics`.
-- Workspace invitations under `/api/v1/workspaces/:workspaceId/invitations`.
-- Account/export: `GET /api/v1/account`, `GET /api/v1/account/export`.
-- Authentication: email sign-in/sign-up, password reset, OTP, two-factor enable, sign-out.
-- Session/orchestration: `GET /api/v1/me`, `GET /api/v1/runs`, run cancellation.
+## Routes mounted by the current API
 
-## Current implementation
-Implemented: `GET /api/health`, `GET /api/v1/health`.
-Not implemented: authentication, account, billing, provider, chat proxy, metrics, workspace, orchestration, persistence, migrations, queues, object storage, email, payment integration, production observability.
+- `/api/v1/auth`: password registration/sign-in, session inspection/revocation, and account authentication flows.
+- `/api/v1/account`: account, consent, export, and deletion operations.
+- `/api/v1/providers`: workspace-scoped provider connection, validation, model discovery, renewal, and deletion. Provider credentials are submitted through authenticated routes and held in the volatile credential broker; the server rejects `x-byok-key`.
+- `/api/v1/runs`: persisted orchestration runs, cancellation, event streaming, and run status.
+- `/api/v1/chat-sessions`: persistent chat-session metadata associated with workspace runs. This is not a separate MAX message or token-streaming chat service.
+- `/api/v1/workspace`: projects, agents, and scoped project memory.
+- `/api/v1/builds`: versioned workspace build artifacts and source files.
+- `/api/v1/usage-events`: scoped provider usage history.
+- `/api/v1/voice`: authenticated, bounded proxy operations for configured voice sidecars.
+- `/api/health` and `/api/v1/health`: process and credential broker health.
 
-Unknown API routes return structured `501 NOT_IMPLEMENTED`. The server must never pretend an operation succeeded.
+Unknown API paths return a structured `501 NOT_IMPLEMENTED` response. This does not establish that external services are configured or operational.
 
-## Security findings
-1. The UI stores workspace, project, session, provider, run, and memory-related state in browser local storage. Browser storage is user-controlled and exposed to same-origin script execution; it is not a secure multi-user database.
-2. The UI AES-GCM vault persists encryption key material in local storage. Keeping the decryption key beside ciphertext weakens protection substantially. Replace with a server-side encrypted secret vault or carefully designed user-held key model.
-3. The UI sends decrypted BYOK credentials in the `x-byok-key` HTTP header to key-validation and chat-proxy endpoints. The API must require HTTPS outside local development, redact this header from all logs/traces/errors, avoid persisting it, and never return it to clients.
-4. Provider credentials must never appear in logs, analytics, URLs, error messages, or client-readable server responses.
-5. Every project, run, memory, provider, and billing resource needs server-side tenant/workspace authorization.
-6. Billing, exports, account deletion, invitations, and credential changes need authorization, audit trails, idempotency where appropriate, and abuse protection.
-7. Age/consent requirements must be defined for target markets and enforced server-side where applicable; frontend-only gates are not access control.
+## UI references without a mounted implementation
 
-## Next engineering sequence
-1. Reproducible frontend builds and responsive UI checks.
-2. Typed API contracts and PostgreSQL schema/migrations.
-3. Identity, sessions, workspace tenancy, authorization, audit logging.
-4. Provider connections and secure BYOK secret handling.
-5. Orchestration runs, task DAGs, worker adapters, event streaming, retries, evidence-based verification.
-6. Scoped memory/context and retention controls.
-7. Billing after entitlement and webhook security design.
-8. Integration/security/load tests, backups, monitoring, deployment automation.
+Billing/Stripe, invitations and email delivery, general `/api/v1/metrics`, and general document upload/storage are referenced by parts of the UI or historical source snapshots, but no corresponding route is mounted in `backend/src/server.js`. Those controls must continue to surface unavailable behavior instead of claiming success.
+
+## Security and operations status
+
+- Workspace resources use authenticated request context and PostgreSQL RLS; server-side membership checks are required even when a workspace identifier comes from the browser.
+- Provider keys must remain out of frontend storage, logs, URLs, and responses. The credential broker must remain volatile and privately networked.
+- Browser localStorage is user-controlled and is used for signed-out/local workspace state. It is not an authorization boundary or a substitute for server persistence.
+- Production database, broker, provider credentials, billing, email, backups, monitoring, and deployment infrastructure were not verified in this audit. See the current inventory for blockers and subsystem tests.

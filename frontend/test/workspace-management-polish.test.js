@@ -17,6 +17,10 @@ test('specialist agents can edit their role, instructions, capabilities and runt
   ]) assert.ok(app.includes(fragment), 'missing agent editor behavior: ' + fragment);
 });
 
+test('creating an agent waits for persistence before clearing the draft or showing success', () => {
+  assert.match(app, /const saved = await onAgentsChange\(\[\.\.\.agents,[\s\S]*?if \(saved === false\) return;[\s\S]*?showToast\('Added specialist agent to workforce\.', 'success'\)/);
+});
+
 test('project memory entries can be edited through the existing scoped API', () => {
   for (const fragment of [
     'Edit context entry',
@@ -34,6 +38,17 @@ test('projects can be renamed and their scope updated through the existing API',
     '/api/v1/workspace/projects/',
     'Project details updated.'
   ]) assert.ok(app.includes(fragment), 'missing project edit behavior: ' + fragment);
+});
+
+test('project creation retains its draft when the save flow fails', () => {
+  assert.match(app, /const saved = await onCreateProject\([\s\S]*?if \(saved === false\) return;[\s\S]*?setName\(''\)/);
+  assert.match(app, /showToast\(`Created project "\$\{savedProject\.name\}"\./);
+  assert.match(app, /showToast\(error\.message \|\| 'Could not create project\.', 'error'\);[\s\S]{0,40}return false;/);
+});
+
+test('memory creation retains its draft until the scoped save completes', () => {
+  assert.match(app, /const saved = await onAddMemory\([\s\S]*?if \(saved === false\) return;[\s\S]*?setTitle\(''\)/);
+  assert.match(app, /showToast\('Saved context entry to project memory\.', 'success'\);[\s\S]{0,30}return true;/);
 });
 
 test('workspace editors retain drafts when saves fail and provide accessible labels', () => {

@@ -1,37 +1,33 @@
 /* My Builds Studio — restrained workspace polish */
 .key-builds {
-  color: #0f172a;
+  color: var(--key-ink, #202723);
 }
 .key-builds__metric {
   min-width: 0;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
-}
-.key-builds__metric:first-child {
-  background: #fbfcfd;
 }
 .key-builds__toolbar {
-  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
+  box-shadow: 0 1px 2px rgb(32 39 35 / 4%);
 }
 .key-builds__library,
 .key-builds__detail {
-  box-shadow: 0 1px 3px rgb(15 23 42 / 4%);
+  box-shadow: 0 1px 3px rgb(32 39 35 / 5%);
 }
 .key-builds__list {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--key-scrollbar, #C9CBC4) transparent;
 }
 .key-builds__item button:focus-visible,
 .key-builds button:focus-visible,
 .key-builds input:focus-visible,
 .key-builds select:focus-visible {
-  outline: 2px solid #64748b;
+  outline: 2px solid var(--key-accent, #52665B);
   outline-offset: 2px;
 }
 .key-builds__preview-stage {
-  background: #f1f5f9;
+  background: #ECEBE5;
 }
 .key-builds__empty {
-  background: #fbfcfd;
+  background: #FFFFFF;
 }
 .key-builds .line-clamp-2 {
   display: -webkit-box;

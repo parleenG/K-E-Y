@@ -200,14 +200,18 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       const run=await db.query('SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
       if(!run.rowCount) return null;
       const tasks=await db.query(
-        "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",
+        "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,t.created_at,t.updated_at,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",
         [workspaceId,req.params.id]
       );
-      return {run:run.rows[0],tasks:tasks.rows};
+      const events=await db.query(
+        'SELECT id,task_id,event_type,message,created_at FROM run_events WHERE workspace_id=$1 AND run_id=$2 ORDER BY id DESC LIMIT 50',
+        [workspaceId,req.params.id]
+      );
+      return {run:run.rows[0],tasks:tasks.rows,events:events.rows};
     });
     if(!result) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
     res.setHeader('Cache-Control','no-store');
-    return res.json({run:runSummary(result.run),tasks:result.tasks});
+    return res.json({run:runSummary(result.run),tasks:result.tasks,events:result.events});
   }));
 
   router.post('/:id/cancel',authenticate,asyncRoute(async(req,res)=>{

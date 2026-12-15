@@ -5,6 +5,7 @@ import {
   ShieldCheck, Sparkles, Unplug, Workflow, XCircle
 } from 'lucide-react';
 import './help-center.css';
+import './quiet-precision-help.css';
 
 const sections = [
   { id: 'start', label: 'Getting started', icon: BookOpen },

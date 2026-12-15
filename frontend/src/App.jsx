@@ -4,11 +4,11 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import LandingPage from './LandingPage.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
+import { getOrchestrationAttachmentError, growComposerTextarea, MAX_ORCHESTRATION_FILES, MAX_ORCHESTRATION_TOTAL_BYTES } from './lib/orchestration-attachments.js';
 import { buildUsageLedgerRows, usageRowsToCsv } from './lib/usage-ledger.js';
 import { buildProviderTelemetry, selectProviderRoute, buildFallbackRoutes } from './lib/provider-routing.js';
 import { createDictationSession, speakText, stopSpeaking } from './lib/voice.js';
@@ -916,12 +916,61 @@ function ProviderBrandLogo({ typeId, size = 'md' }) {
 // 5. SHARED UI PRIMITIVES
 // ============================================================================
 
+function useDialogKeyboard(isOpen, onClose) {
+  const dialogRef = useRef(null);
+  const closeRef = useRef(onClose);
+
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const previousFocus = document.activeElement;
+    const panel = dialogRef.current;
+    const getFocusable = () => panel?.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ) || [];
+    const first = panel?.querySelector('[autofocus]') || getFocusable()[0];
+    (first || panel)?.focus?.();
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRef.current?.();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (!focusable.length) {
+        event.preventDefault();
+        panel?.focus();
+        return;
+      }
+      const firstItem = focusable[0];
+      const lastItem = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === firstItem || document.activeElement === panel)) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && (document.activeElement === lastItem || document.activeElement === panel)) {
+        event.preventDefault();
+        firstItem.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+    };
+  }, [isOpen]);
+
+  return dialogRef;
+}
+
 function SectionHeader({ title, subtitle, action }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200/80">
       <div className="min-w-0">
-        <h1 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">{title}</h1>
-        {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        <h1 className="key-page-title">{title}</h1>
+        {subtitle && <p className="key-supporting mt-1">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -940,6 +989,7 @@ function RunStatusBadge({ status }) {
   };
   return (
     <span
+      data-run-status={status}
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10.5px] font-medium capitalize ${
         styles[status] || 'bg-slate-100 text-slate-600 border-slate-200'
       }`}
@@ -1098,8 +1148,6 @@ function OrchestratorWorkspace({
   onRetryRun,
   routingStrategy,
   setRoutingStrategy,
-  executionMode,
-  setExecutionMode,
   projectMemoriesCount,
   eligibleModelCount,
   sessionTokensTotal,
@@ -1114,6 +1162,7 @@ function OrchestratorWorkspace({
   const [localRecording, setLocalRecording] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
   const [speakingRunId, setSpeakingRunId] = useState(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const mediaStreamRef = useRef(null);
@@ -1121,10 +1170,12 @@ function OrchestratorWorkspace({
   const audioRef = useRef(null);
   const audioUrlRef = useRef(null);
   const fileInputRef = useRef(null);
+  const composerInputRef = useRef(null);
   const bottomRef = useRef(null);
 
   const orderedRuns = useMemo(() => [...runs].reverse(), [runs]);
-  const isBusy = runs.some((r) => r.status === 'planning' || r.status === 'running');
+  const activeRunToStop = runs.find((run) => ['planning', 'queued', 'running', 'waiting_approval', 'verifying'].includes(run.status));
+  const isBusy = Boolean(activeRunToStop);
   const draftTokens = useMemo(() => {
     const attachChars = attachments.reduce((sum, a) => sum + (a.content?.length || 0), 0);
     return Math.ceil((prompt.length + attachChars) / 4);
@@ -1133,6 +1184,10 @@ function OrchestratorWorkspace({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [orderedRuns.length, isBusy]);
+
+  useEffect(() => {
+    growComposerTextarea(composerInputRef.current);
+  }, [prompt]);
 
   useEffect(() => () => {
     try { recognitionRef.current?.stop(); } catch { /* recognition may already have ended */ }
@@ -1259,16 +1314,45 @@ function OrchestratorWorkspace({
     else { setSpeakingRunId(null); setVoiceStatus('Speech output is not supported in this browser.'); }
   };
 
-  const handleFileAttach = async (e) => {
-    const files = Array.from(e.target.files || []);
-    for (const file of files.slice(0, 4)) {
-      const content = await file.text().catch(() => '');
-      setAttachments((prev) => [
-        ...prev,
-        { id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, name: file.name, content }
-      ]);
+  const attachFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    const availableSlots = Math.max(0, MAX_ORCHESTRATION_FILES - attachments.length);
+    let totalBytes = attachments.reduce((sum, attachment) => sum + (attachment.size || 0), 0);
+    const accepted = [];
+    const rejected = [];
+
+    for (const file of files) {
+      const reason = getOrchestrationAttachmentError(file);
+      if (reason) { rejected.push(`${file.name}: ${reason}`); continue; }
+      if (accepted.length >= availableSlots) { rejected.push(`${file.name}: up to ${MAX_ORCHESTRATION_FILES} text files can be attached.`); continue; }
+      if (totalBytes + file.size > MAX_ORCHESTRATION_TOTAL_BYTES) {
+        rejected.push(`${file.name}: attached text files are limited to 512 KB total.`);
+        continue;
+      }
+      const content = await file.text().catch(() => null);
+      if (typeof content !== 'string') { rejected.push(`${file.name}: the file could not be read.`); continue; }
+      totalBytes += file.size;
+      accepted.push({
+        id: globalThis.crypto?.randomUUID?.() || `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        size: file.size,
+        content
+      });
     }
-    e.target.value = '';
+
+    if (accepted.length) setAttachments((previous) => [...previous, ...accepted].slice(0, MAX_ORCHESTRATION_FILES));
+    setVoiceStatus(rejected.length ? rejected.join(' ') : accepted.length ? `${accepted.length} text file${accepted.length === 1 ? '' : 's'} attached as request context.` : '');
+  };
+
+  const handleFileAttach = (event) => {
+    void attachFiles(event.target.files);
+    event.target.value = '';
+  };
+
+  const handleFileDrop = (event) => {
+    event.preventDefault();
+    setIsDraggingFiles(false);
+    if (event.dataTransfer?.files?.length) void attachFiles(event.dataTransfer.files);
   };
 
   const handleDispatch = (e) => {
@@ -1315,8 +1399,12 @@ function OrchestratorWorkspace({
 
           <form
             onSubmit={handleDispatch}
-            className="key-orchestrator__composer bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 p-3.5 space-y-3 transition focus-within:border-blue-400"
+            onDragOver={(event) => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); setIsDraggingFiles(true); } }}
+            onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsDraggingFiles(false); }}
+            onDrop={handleFileDrop}
+            className={`key-orchestrator__composer relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border p-3.5 space-y-3 transition focus-within:border-blue-400 ${isDraggingFiles ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200/90'}`}
           >
+            {isDraggingFiles && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border border-dashed border-blue-400 bg-blue-50/95 text-sm font-medium text-blue-800" role="status">Drop supported text files to attach</div>}
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {attachments.map((att) => (
@@ -1330,6 +1418,7 @@ function OrchestratorWorkspace({
                       type="button"
                       onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
                       className="text-slate-400 hover:text-slate-700"
+                      aria-label={`Remove ${att.name}`}
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -1339,6 +1428,7 @@ function OrchestratorWorkspace({
             )}
 
             <textarea
+              ref={composerInputRef}
               aria-label="Describe the objective for KEY"
               rows={3}
               value={prompt}
@@ -1360,6 +1450,7 @@ function OrchestratorWorkspace({
                   ref={fileInputRef}
                   type="file"
                   multiple
+                  accept=".c,.cc,.conf,.css,.csv,.go,.h,.hpp,.html,.ini,.java,.js,.jsx,.json,.jsonl,.log,.md,.mjs,.py,.rb,.rs,.sh,.sql,.svg,.toml,.ts,.tsx,.txt,.xml,.yaml,.yml,text/*,application/json"
                   onChange={handleFileAttach}
                   className="hidden"
                 />
@@ -1387,6 +1478,7 @@ function OrchestratorWorkspace({
                   onClick={() => fileInputRef.current?.click()}
                   className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
                   title="Attach reference files"
+                  aria-label="Attach text files"
                 >
                   <Paperclip className="w-4 h-4" />
                 </button>
@@ -1466,7 +1558,7 @@ function OrchestratorWorkspace({
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
         <div className="max-w-3xl mx-auto space-y-6">
           {orderedRuns.map((run) => {
-            const isActiveRun = run.status === 'planning' || run.status === 'running' || run.status === 'verifying';
+            const isActiveRun = ['planning', 'queued', 'running', 'waiting_approval', 'verifying'].includes(run.status);
             const timelineOpen = expandedTimelineIds[run.id] ?? isActiveRun;
             const verifiedCount = (run.tasks || []).filter((t) => t.verified).length;
 
@@ -1482,6 +1574,8 @@ function OrchestratorWorkspace({
                   <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                     <button
                       type="button"
+                      aria-expanded={timelineOpen}
+                      aria-label={`${timelineOpen ? 'Collapse' : 'Expand'} task details for ${run.objective}`}
                       onClick={() =>
                         setExpandedTimelineIds((prev) => ({ ...prev, [run.id]: !timelineOpen }))
                       }
@@ -1518,6 +1612,8 @@ function OrchestratorWorkspace({
                       )}
                       <button
                         type="button"
+                        aria-expanded={timelineOpen}
+                        aria-label={`${timelineOpen ? 'Collapse' : 'Expand'} task details for ${run.objective}`}
                         onClick={() =>
                           setExpandedTimelineIds((prev) => ({ ...prev, [run.id]: !timelineOpen }))
                         }
@@ -1532,7 +1628,7 @@ function OrchestratorWorkspace({
                       {(run.tasks || []).length === 0 ? (
                         <div className="text-xs text-slate-500 py-1.5 flex items-center gap-2">
                           <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                          <span>Task Architect decomposing objective into dependency DAG...</span>
+                          <span>Preparing the dependency-aware task plan…</span>
                         </div>
                       ) : (
                         run.tasks.map((task) => (
@@ -1576,6 +1672,25 @@ function OrchestratorWorkspace({
                   <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200/50 text-xs text-slate-600">
                     <Strong>Task breakdown:</Strong> {run.tasks.length} tasks · {verifiedCount} verified
                   </div>
+                )}
+
+                {run.events?.length > 0 && (
+                  <section className="rounded-lg border border-slate-200 bg-white px-3 py-2.5" aria-label="Persisted execution activity">
+                    <h3 className="text-xs font-semibold text-slate-700">Execution activity</h3>
+                    <ol className="mt-2 space-y-2" aria-live={isActiveRun ? 'polite' : undefined}>
+                      {run.events.slice(0, 8).map((event) => (
+                        <li key={event.id} className="flex min-w-0 items-start gap-2 text-xs">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-600" aria-hidden="true" />
+                          <span className="min-w-0 flex-1 text-slate-700">{event.message}</span>
+                          {event.created_at && (
+                            <time className="shrink-0 text-slate-500" dateTime={event.created_at}>
+                              {Number.isNaN(new Date(event.created_at).getTime()) ? '' : new Date(event.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                            </time>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
                 )}
 
                 {run.finalOutput && (() => {
@@ -1681,11 +1796,15 @@ function OrchestratorWorkspace({
       <div className="px-4 sm:px-6 pb-3 pt-1.5 shrink-0">
         <form
           onSubmit={handleDispatch}
-          className="key-orchestrator__composer key-orchestrator__composer--compact max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border border-slate-200/90 px-3 py-2 transition focus-within:border-blue-400"
+          onDragOver={(event) => { if (event.dataTransfer?.types?.includes('Files')) { event.preventDefault(); setIsDraggingFiles(true); } }}
+          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsDraggingFiles(false); }}
+          onDrop={handleFileDrop}
+          className={`key-orchestrator__composer key-orchestrator__composer--compact max-w-2xl mx-auto relative bg-white/95 backdrop-blur-md shadow-sm rounded-2xl border px-3 py-2 transition focus-within:border-blue-400 ${isDraggingFiles ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200/90'}`}
         >
+          {isDraggingFiles && <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl border border-dashed border-blue-400 bg-blue-50/95 text-sm font-medium text-blue-800" role="status">Drop supported text files to attach</div>}
           {routingPopoverOpen && (
             <div className="absolute bottom-full left-2 mb-2 w-64 rounded-xl bg-white border border-slate-200 shadow-lg p-3 space-y-2.5 z-30 text-xs">
-              <div className="font-semibold text-slate-800">Routing & Execution</div>
+              <div className="font-semibold text-slate-800">Model routing profile</div>
               <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100">
                 {[
                   { id: 'cost', label: 'Fast' },
@@ -1704,17 +1823,10 @@ function OrchestratorWorkspace({
                   </button>
                 ))}
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-slate-500">DAG Mode</span>
-                <button                  type="button"
-                  onClick={() => setExecutionMode((m) => (m === 'auto' ? 'manual' : 'auto'))}
-                  className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[11px] text-slate-700 uppercase"
-                >
-                  {executionMode}
-                </button>
-              </div>
             </div>
           )}
+
+          {voiceStatus && <p className="px-1 text-xs text-slate-600" role="status" aria-live="polite">{voiceStatus}</p>}
 
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pb-1.5">
@@ -1727,6 +1839,7 @@ function OrchestratorWorkspace({
                   <button
                     type="button"
                     onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                    aria-label={`Remove ${att.name}`}
                   >
                     <X className="w-3 h-3 text-slate-400" />
                   </button>
@@ -1740,6 +1853,7 @@ function OrchestratorWorkspace({
               ref={fileInputRef}
               type="file"
               multiple
+              accept=".c,.cc,.conf,.css,.csv,.go,.h,.hpp,.html,.ini,.java,.js,.jsx,.json,.jsonl,.log,.md,.mjs,.py,.rb,.rs,.sh,.sql,.svg,.toml,.ts,.tsx,.txt,.xml,.yaml,.yml,text/*,application/json"
               onChange={handleFileAttach}
               className="hidden"
             />
@@ -1748,6 +1862,7 @@ function OrchestratorWorkspace({
               onClick={() => fileInputRef.current?.click()}
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0"
               title="Attach file"
+              aria-label="Attach text files"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -1781,6 +1896,7 @@ function OrchestratorWorkspace({
               <span>Local</span>
             </button>
             <textarea
+              ref={composerInputRef}
               aria-label="Send a follow-up objective"
               rows={1}
               value={prompt}
@@ -1799,13 +1915,25 @@ function OrchestratorWorkspace({
               ~{draftTokens} · {sessionTokensTotal.toLocaleString()} tok
             </span>
 
+            {activeRunToStop && (
+              <button
+                type="button"
+                onClick={() => onCancelRun(activeRunToStop.id)}
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-rose-200 px-3 text-xs font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-600"
+                aria-label="Stop the active orchestration run"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                <span>Stop</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={!prompt.trim() || isBusy}
-              className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center shrink-0 transition"
-              title="Send objective"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 focus-visible:outline-offset-2"
+              title={isBusy ? 'Wait for the active run or stop it before sending' : 'Send objective'}
+              aria-label="Send objective"
             >
-              <Send className="w-3.5 h-3.5" />
+              <Send className="h-4 w-4" />
             </button>
           </div>
         </form>
@@ -1836,15 +1964,17 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
             <button
               type="button"
               onClick={() => setViewMode('topology')}
+              aria-pressed={viewMode === 'topology'}
               className={`px-3 py-1 rounded-md font-medium transition ${
                 viewMode === 'topology' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
               }`}
             >
-              Topology Graph
+              Task Map
             </button>
             <button
               type="button"
               onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
               className={`px-3 py-1 rounded-md font-medium transition ${
                 viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
               }`}
@@ -1895,22 +2025,27 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="divide-y divide-slate-200 border-y border-slate-200">
               {tasks.map((task) => (
                 <button
                   key={task.id}
                   type="button"
                   onClick={() => onInspectTask(task)}
-                  className="text-left p-4 rounded-xl bg-slate-50/70 hover:bg-white border border-slate-200/80 hover:border-blue-300 transition space-y-2"
+                  aria-label={`Inspect task ${task.id}: ${task.title}`}
+                  className="w-full text-left py-3.5 px-2 hover:bg-slate-50/70 transition-colors space-y-2"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-blue-700">{task.id}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-2"><span className="font-mono text-[11px] text-slate-500">{task.id}</span><span className="truncate text-sm font-semibold text-slate-900">{task.title}</span></span>
                     <TaskStatusBadge status={task.status} />
                   </div>
-                  <div className="text-xs font-semibold text-slate-900">{task.title}</div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                     <span>Agent: {task.assignedAgentName}</span>
                     <span className="font-mono">{task.modelId || 'auto-route'}</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600">{task.description}</p>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="text-slate-500">{task.dependencies?.length ? 'Depends on' : 'No prerequisites'}</span>
+                    {(task.dependencies || []).map((dependency) => <span key={dependency} className="rounded bg-key-selection px-1.5 py-0.5 font-mono text-key-primary">{dependency}</span>)}
                   </div>
                 </button>
               ))}
@@ -1924,23 +2059,27 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
           ) : (
             <div className="divide-y divide-slate-100">
               {tasks.map((task) => (
-                <div
+                <button
                   key={task.id}
+                  type="button"
                   onClick={() => onInspectTask(task)}
-                  className="p-4 hover:bg-slate-50 cursor-pointer flex flex-wrap items-center justify-between gap-3"
+                  aria-label={`Inspect task ${task.id}: ${task.title}`}
+                  className="w-full text-left p-4 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-key-primary"
                 >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center justify-between gap-3 w-full">
+                  <span className="block space-y-0.5 min-w-0">
+                    <span className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-slate-700">{task.id}</span>
                       <span className="text-xs font-semibold text-slate-900 truncate">{task.title}</span>
-                    </div>
-                    <p className="text-xs text-slate-500 truncate">{task.description}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                    </span>
+                    <span className="block text-xs text-slate-500 truncate">{task.description}</span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
                     <span className="font-mono text-[11px] text-slate-500">{task.modelId || 'pending'}</span>
                     <TaskStatusBadge status={task.status} />
-                  </div>
-                </div>
+                  </span>
+                  </span>
+                </button>
               ))}
             </div>
           )}
@@ -1957,18 +2096,23 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
   const [editingAgentId, setEditingAgentId] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
 
-  const handleCreateAgent = (event) => {
+  const handleCreateAgent = async (event) => {
     event.preventDefault();
     if (!newName.trim()) return;
-    onAgentsChange([...agents, {
+    try {
+      const saved = await onAgentsChange([...agents, {
       id: `agent-${Date.now()}`, name: newName.trim(), role: newRole.trim() || 'specialist',
       runtimeType: 'native', description: 'Custom user-configured specialist agent.',
       capabilities: ['reasoning', 'analysis', 'coding'], preferredProviderId: 'auto',
       preferredModelId: 'auto', enabled: true,
       systemPrompt: newPrompt.trim() || `You are ${newName.trim()}, a specialized K.E.Y. agent.`
-    }]);
-    setNewName(''); setNewPrompt('');
-    showToast('Added specialist agent to workforce.', 'success');
+      }]);
+      if (saved === false) return;
+      setNewName(''); setNewPrompt('');
+      showToast('Added specialist agent to workforce.', 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not add this specialist agent.', 'error');
+    }
   };
   const beginEdit = (agent) => {
     setEditingAgentId(agent.id);
@@ -1992,21 +2136,21 @@ function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToas
   return (
     <section className="key-agents space-y-5 min-w-0">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / workforce</div><h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">AI agents</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Shape your specialist team, define responsibilities and choose which connected models each agent can use.</p></div>
+        <div><h1 className="text-2xl font-semibold tracking-tight text-slate-950">AI agents</h1><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Shape your specialist team, define responsibilities and choose which connected models each agent can use.</p></div>
         <a href="#agent-create" className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-700"><Plus className="h-4 w-4" /> Create agent</a>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Specialist agents</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{agents.length}</div></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available to orchestrator</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{enabledCount}</div></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Pinned model bindings</div><div className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{boundCount}</div></div>
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-2 border-y border-slate-200 py-3 text-xs" aria-label="Agent totals">
+        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{agents.length}</strong> specialist agents</span>
+        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{enabledCount}</strong> available to orchestrator</span>
+        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{boundCount}</strong> pinned model bindings</span>
       </div>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-slate-950">Your workforce</h2><p className="mt-0.5 text-xs text-slate-500">Each agent has its own role, capabilities and model preference.</p></div><span className="text-[11px] font-medium text-slate-500">{agents.length} configured</span></div>
         {agents.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center"><Bot className="mx-auto h-7 w-7 text-slate-400" /><h3 className="mt-3 text-sm font-semibold text-slate-900">No specialist agents yet</h3><p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-slate-500">Create your first specialist and define what it should handle.</p><a href="#agent-create" className="mt-4 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white">Create first agent</a></div> :
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-            {agents.map((agent) => <article key={agent.id} className={`rounded-2xl border bg-white p-4 shadow-sm transition ${agent.enabled ? 'border-slate-200' : 'border-slate-200 opacity-70'}`}>
+          <div className="divide-y divide-slate-200 border-y border-slate-200">
+            {agents.map((agent) => <article key={agent.id} className={`py-4 sm:py-5 transition ${agent.enabled ? '' : 'opacity-70'}`}>
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700"><Bot className="h-5 w-5" /></div>
                 <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="text-sm font-semibold text-slate-950">{agent.name}</h3><span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{agent.role}</span></div><p className="mt-1 text-xs leading-5 text-slate-500">{agent.description || 'No description added.'}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-md border border-slate-200 px-2 py-1 text-[10px] text-slate-500">{runtimeLabel(agent)}</span>{(agent.capabilities || []).slice(0,5).map((capability) => <span key={capability} className="rounded-md bg-slate-50 px-2 py-1 text-[10px] text-slate-600">{capability}</span>)}</div></div>
@@ -2047,10 +2191,11 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
   const [editingMemoryId, setEditingMemoryId] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
     if (!title.trim() || !summary.trim()) return;
-    onAddMemory({ id: `mem-${Date.now()}`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
+    const saved = await onAddMemory({ id: `mem-${Date.now()}`, projectId: activeProjectId, category, title: title.trim(), summary: summary.trim(), source: 'Manual Project Decision', createdAt: new Date().toISOString() });
+    if (saved === false) return;
     setTitle('');
     setSummary('');
   };
@@ -2072,7 +2217,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
   return (
     <div className="workspace-management space-y-5 min-w-0">
       <SectionHeader title="Shared Project Memory & Context" subtitle="Review and maintain project decisions and discoveries selectively retrieved by downstream agents." />
-      <form onSubmit={handleSave} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
+      <form onSubmit={handleSave} className="rounded-xl bg-white border border-slate-200 p-4 space-y-3 text-xs">
         <div className="font-semibold text-slate-900">Add project context</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label className="sm:col-span-2 space-y-1 text-[10px] font-medium text-slate-600">Entry title
@@ -2090,7 +2235,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
         <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white font-medium">Store context entry</button>
       </form>
 
-      <div className="space-y-2.5">
+      <div className="divide-y divide-slate-200 border-y border-slate-200">
         {memories.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
             <Database className="mx-auto h-5 w-5 text-slate-400" />
@@ -2098,7 +2243,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
             <p className="mt-1 text-[11px] text-slate-500">Add a decision or discovery above to give agents durable project context.</p>
           </div>
         ) : memories.map((memory) => (
-          <div key={memory.id} className="workspace-management__card rounded-xl bg-white border border-slate-200/80 p-4 space-y-3">
+          <div key={memory.id} className="workspace-management__card bg-white py-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2183,12 +2328,13 @@ function SessionsAndHistoryWorkspace({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search conversation history..."
-          className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:border-blue-500 focus:outline-none"
+          aria-label="Search conversation history"
+          className="w-full pl-8 pr-3 py-2 rounded-lg bg-white border border-slate-200 text-sm focus:border-key-primary focus:outline-none"
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 space-y-2">
+        <div className="lg:col-span-7 divide-y divide-slate-200 border-y border-slate-200">
           {filteredSessions.length === 0 ? (
             <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
               No saved conversation threads yet.
@@ -2200,7 +2346,7 @@ function SessionsAndHistoryWorkspace({
               return (
                 <div
                   key={sess.id}
-                  className="rounded-xl bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-3 hover:border-blue-300 transition"
+                  className="bg-white py-3.5 flex items-center justify-between gap-3 transition-colors hover:bg-slate-50/70"
                 >
                   <button
                     type="button"
@@ -2217,6 +2363,7 @@ function SessionsAndHistoryWorkspace({
                     onClick={() => onDeleteSession(sess.id)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 shrink-0"
                     title="Delete thread"
+                    aria-label={`Delete conversation ${sess.title}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -2226,13 +2373,13 @@ function SessionsAndHistoryWorkspace({
           )}
         </div>
 
-        <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200/80 p-4 space-y-2.5 max-h-[460px] overflow-y-auto">
+        <div className="lg:col-span-5 border-y border-slate-200 py-3 space-y-2.5 max-h-[460px] overflow-y-auto">
           <div className="text-xs font-semibold text-slate-900">Recent Orchestration Events</div>
           {events.length === 0 ? (
             <p className="text-xs text-slate-400">No events recorded yet.</p>
           ) : (
             events.slice(0, 25).map((evt) => (
-              <div key={evt.id} className="p-2.5 rounded-lg bg-slate-50 text-xs space-y-0.5">
+              <div key={evt.id} className="border-l-2 border-key-orchestration pl-3 py-1.5 text-xs space-y-0.5">
                 <div className="font-medium text-slate-800">{evt.title}</div>
                 {evt.detail && <div className="text-[11px] text-slate-500 truncate">{evt.detail}</div>}
               </div>
@@ -2351,8 +2498,37 @@ function UsageCostWorkspace({ runs, workspaceId }) {
           </div>
         )}
         {serverUsage.events.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-left text-[11px]">
+          <div className="divide-y divide-slate-200 lg:hidden">
+            {serverUsage.events.map((event) => {
+              const token = (value) => value === null || value === undefined ? '—' : Number(value).toLocaleString();
+              return <article key={event.id} className="px-4 py-3 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0"><h3 className="font-semibold text-slate-900 break-words">{event.provider}</h3><p className="mt-0.5 break-all font-mono text-[11px] text-slate-500">{event.modelId}</p></div>
+                  <span className="shrink-0 rounded-md bg-slate-100 px-2 py-1 text-[10px] font-medium capitalize text-slate-700">{event.outcome}</span>
+                </div>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 tabular-nums">
+                  <div><dt className="text-[10px] text-slate-500">Input</dt><dd className="mt-0.5 font-mono text-slate-800">{token(event.inputTokens)}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">Output</dt><dd className="mt-0.5 font-mono text-slate-800">{token(event.outputTokens)}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">Estimate</dt><dd className="mt-0.5 font-mono text-slate-800">{event.estimatedCost == null ? 'Unavailable' : '$' + Number(event.estimatedCost).toFixed(6)}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">Usage / pricing</dt><dd className="mt-0.5 capitalize text-slate-700">{event.usageStatus} · {event.pricingStatus || 'unavailable'}</dd></div>
+                </dl>
+                <details className="border-t border-slate-100 pt-2 text-[11px] text-slate-600">
+                  <summary className="min-h-9 cursor-pointer py-1 font-medium text-slate-700">More call details</summary>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 py-2">
+                    <div><dt className="text-slate-400">Cached input</dt><dd>{token(event.cachedInputTokens)}</dd></div>
+                    <div><dt className="text-slate-400">Cache creation</dt><dd>{token(event.cacheCreationInputTokens)}</dd></div>
+                    <div><dt className="text-slate-400">Reasoning</dt><dd>{token(event.reasoningOutputTokens)}</dd></div>
+                    <div><dt className="text-slate-400">Attempt / route</dt><dd>{event.attemptNumber} / {event.routeIndex + 1}</dd></div>
+                    <div className="col-span-2"><dt className="text-slate-400">Started</dt><dd>{event.startedAt ? new Date(event.startedAt).toLocaleString() : '—'}</dd></div>
+                    {event.errorCode && <div className="col-span-2"><dt className="text-slate-400">Error</dt><dd className="break-words text-amber-700">{event.errorCode}</dd></div>}
+                  </dl>
+                </details>
+              </article>;
+            })}
+          </div>
+        ) : <div className="px-4 py-5 text-xs text-slate-400 lg:hidden">{serverUsageLoading ? 'Loading provider-call telemetry…' : 'No server-recorded provider calls are available for this workspace yet.'}</div>}
+        {serverUsage.events.length ? <div className="hidden overflow-x-auto lg:block">
+            <table className="w-full text-left text-[11px]">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                 <tr><th className="px-3 py-2">Provider / model</th><th className="px-3 py-2">Outcome</th><th className="px-3 py-2">Usage</th><th className="px-3 py-2 text-right">Input</th><th className="px-3 py-2 text-right">Output</th><th className="px-3 py-2 text-right">Cached input</th><th className="px-3 py-2 text-right">Cache creation</th><th className="px-3 py-2 text-right">Reasoning</th><th className="px-3 py-2 text-right">Server estimate</th><th className="px-3 py-2">Pricing</th><th className="px-3 py-2">Started</th></tr>
               </thead>
@@ -2375,33 +2551,18 @@ function UsageCostWorkspace({ runs, workspaceId }) {
                 })}
               </tbody>
             </table>
-          </div>
-        ) : <div className="px-4 py-5 text-xs text-slate-400">{serverUsageLoading ? 'Loading provider-call telemetry…' : 'No server-recorded provider calls are available for this workspace yet.'}</div>}
+          </div> : <div className="hidden px-4 py-5 text-xs text-slate-400 lg:block">{serverUsageLoading ? 'Loading provider-call telemetry…' : 'No server-recorded provider calls are available for this workspace yet.'}</div>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-2.5">
           <span className="text-[10px] text-slate-400">Server estimates appear only when a verified, effective-dated rate and all billable usage categories are available. Unpriced calls remain unavailable.</span>
           {serverUsage.nextCursor && <button type="button" onClick={() => loadServerUsage(serverUsage.nextCursor, true)} disabled={serverUsageLoading} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">Load older events</button>}
         </div>
       </section>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 tabular-nums">
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Reported tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{(totals.input + totals.output).toLocaleString()}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{totals.reportedTasks} of {rows.length} tasks reported usage</div>
-        </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Input tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.input.toLocaleString()}</div>
-        </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Output tokens</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{totals.output.toLocaleString()}</div>
-        </div>
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Known server estimates (USD)</div>
-          <div className="text-xl font-semibold text-slate-900 mt-1">{serverUsage.summary?.knownEstimatedCostUsd == null ? 'Unavailable' : '$' + Number(serverUsage.summary.knownEstimatedCostUsd).toFixed(4)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{serverUsage.summary ? `${serverUsage.summary.pricedEvents || 0} of ${serverUsage.summary.totalEvents || 0} provider calls priced · ${serverUsage.summary.unpricedEvents || 0} unpriced` : 'Server pricing summary unavailable'}</div>
-        </div>
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-4 border-y border-slate-200 py-3 tabular-nums">
+        <div><div className="text-xs text-slate-500">Reported tokens</div><div className="mt-1 text-base font-semibold text-slate-900">{(totals.input + totals.output).toLocaleString()}</div><div className="text-xs text-slate-500">{totals.reportedTasks} of {rows.length} tasks</div></div>
+        <div><div className="text-xs text-slate-500">Input tokens</div><div className="mt-1 text-base font-semibold text-slate-900">{totals.input.toLocaleString()}</div></div>
+        <div><div className="text-xs text-slate-500">Output tokens</div><div className="mt-1 text-base font-semibold text-slate-900">{totals.output.toLocaleString()}</div></div>
+        <div><div className="text-xs text-slate-500">Known server estimate</div><div className="mt-1 text-base font-semibold text-slate-900">{serverUsage.summary?.knownEstimatedCostUsd == null ? 'Unavailable' : '$' + Number(serverUsage.summary.knownEstimatedCostUsd).toFixed(4)}</div><div className="text-xs text-slate-500">{serverUsage.summary ? `${serverUsage.summary.pricedEvents || 0} of ${serverUsage.summary.totalEvents || 0} calls priced` : 'No pricing summary returned'}</div></div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2.5">
@@ -2432,7 +2593,28 @@ function UsageCostWorkspace({ runs, workspaceId }) {
           <div className="text-[10px] text-slate-400 tabular-nums">{filteredRows.length} of {rows.length} tasks</div>
         </div>
         {filteredRows.length ? (
-          <div className="overflow-x-auto">
+          <div className="divide-y divide-slate-200 md:hidden">
+            {filteredRows.map((row, index) => (
+              <article key={`${row.createdAt}-${row.taskTitle}-${index}`} className="space-y-2.5 px-4 py-3 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0"><h3 className="font-semibold text-slate-900 break-words">{row.taskTitle}</h3><p className="mt-1 line-clamp-2 text-slate-500">{row.objective}</p></div>
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-700">{row.taskStatus}</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="min-w-0 break-all">{row.provider || 'Provider unavailable'} · {row.model || 'Model unavailable'}</span>
+                  <time className="shrink-0">{formatDate(row.createdAt)}</time>
+                </div>
+                <dl className="grid grid-cols-3 gap-2 border-t border-slate-100 pt-2 tabular-nums">
+                  <div><dt className="text-[10px] text-slate-500">Input / output</dt><dd className="mt-0.5 font-mono text-slate-700">{row.inputTokens == null || row.outputTokens == null ? 'Not reported' : `${row.inputTokens.toLocaleString()} / ${row.outputTokens.toLocaleString()}`}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">Estimate</dt><dd className="mt-0.5 font-mono text-slate-700">{row.estimatedCost === null ? 'Unavailable' : row.estimatedCost.toFixed(4)}</dd></div>
+                  <div><dt className="text-[10px] text-slate-500">Latency</dt><dd className="mt-0.5 font-mono text-slate-700">{row.latencyMs === null ? '—' : `${row.latencyMs.toLocaleString()} ms`}</dd></div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        ) : null}
+        {filteredRows.length ? (
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                 <tr>
@@ -2461,7 +2643,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
                       <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{row.taskStatus}</span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
-                      {row.inputTokens === null ? 'Not reported' : `${row.inputTokens.toLocaleString()} / ${row.outputTokens.toLocaleString()}`}
+                      {row.inputTokens == null || row.outputTokens == null ? 'Not reported' : `${row.inputTokens.toLocaleString()} / ${row.outputTokens.toLocaleString()}`}
                     </td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
                       {row.estimatedCost === null ? 'Unavailable' : `${row.estimatedCost.toFixed(4)}`}
@@ -2495,10 +2677,11 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
   const [editingProjectId, setEditingProjectId] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
 
-  const handleAdd = (event) => {
+  const handleAdd = async (event) => {
     event.preventDefault();
     if (!name.trim()) return;
-    onCreateProject({ id: `proj-${Date.now().toString(36)}`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
+    const saved = await onCreateProject({ id: `proj-${Date.now().toString(36)}`, name: name.trim(), description: description.trim() || 'Dedicated multi-agent orchestration workspace.', createdAt: new Date().toISOString() });
+    if (saved === false) return;
     setName('');
     setDescription('');
   };
@@ -2536,9 +2719,9 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
       {projects.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">No projects yet. Create your first project above.</div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="divide-y divide-slate-200 border-y border-slate-200">
           {projects.map((project) => (
-            <div key={project.id} className={`workspace-management__card rounded-2xl border p-4 space-y-3 ${project.id === activeProjectId ? 'bg-slate-50 border-slate-300' : 'bg-white border-slate-200/80'}`}>
+            <div key={project.id} className={`workspace-management__card py-4 space-y-3 ${project.id === activeProjectId ? 'bg-key-selection/40' : 'bg-white'}`}>
               <div className="flex items-start justify-between gap-3">
                 <button type="button" onClick={() => onSelectProject(project.id)} aria-pressed={project.id === activeProjectId} className="min-w-0 flex-1 text-left">
                   <span className="flex flex-wrap items-center gap-2">
@@ -2548,20 +2731,20 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
                   <span className="mt-1 block text-xs text-slate-500">{project.description || 'No project scope added.'}</span>
                   {project.updatedAt && <span className="mt-2 block text-[10px] text-slate-400">Updated {new Date(project.updatedAt).toLocaleDateString()}</span>}
                 </button>
-                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${project.name}`}>Edit</button>
+                <button type="button" onClick={() => beginEdit(project)} className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${project.name}`}>Edit</button>
               </div>
               {editingProjectId === project.id && editDraft && (
                 <form onSubmit={saveEdit} className="workspace-management__editor space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
                   <div className="text-[11px] font-semibold text-slate-800">Edit project details</div>
                   <label className="block space-y-1 text-[10px] font-medium text-slate-600">Project name
-                    <input value={editDraft.name} onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} required className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                    <input value={editDraft.name} onChange={(event) => setEditDraft((current) => ({ ...current, name: event.target.value }))} maxLength={120} required className="w-full rounded-md border border-slate-200 px-2.5 py-2 text-xs" />
                   </label>
                   <label className="block space-y-1 text-[10px] font-medium text-slate-600">Scope and context
-                    <textarea value={editDraft.description} onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} maxLength={2000} rows={3} className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+                    <textarea value={editDraft.description} onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} maxLength={2000} rows={3} className="w-full rounded-md border border-slate-200 px-2.5 py-2 text-xs" />
                   </label>
                   <div className="flex justify-end gap-2">
-                    <button type="button" onClick={() => { setEditingProjectId(null); setEditDraft(null); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
-                    <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
+                    <button type="button" onClick={() => { setEditingProjectId(null); setEditDraft(null); }} className="rounded-md border border-slate-200 px-3 py-1.5 text-[10px] font-medium text-slate-600">Cancel</button>
+                    <button type="submit" className="rounded-md bg-slate-900 px-3 py-1.5 text-[10px] font-semibold text-white">Save changes</button>
                   </div>
                 </form>
               )}
@@ -2612,7 +2795,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
     if (!authUser) {
       localStorage.setItem(`key_consent_${documentType}`, JSON.stringify({ granted, at: new Date().toISOString() }));
       showToast('Saved local browser consent preference.', 'info');
-      return;
+      return true;
     }
     try {
       const res = await fetch('/api/v1/account/consents', {
@@ -2626,13 +2809,14 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
           lawfulBasis
         })
       });
-      if (res.ok) {
-        const data = await res.json();
-        setConsents((prev) => ({ ...prev, [documentType]: data.consent }));
-        showToast(granted ? `Recorded acceptance for ${documentType}.` : `Withdrew consent for ${documentType}.`, 'success');
-      }
-    } catch {
-      showToast('Failed to record consent on server.', 'error');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed to record consent on server.');
+      setConsents((prev) => ({ ...prev, [documentType]: data.consent }));
+      showToast(granted ? `Recorded acceptance for ${documentType}.` : `Withdrew consent for ${documentType}.`, 'success');
+      return true;
+    } catch (error) {
+      showToast(error.message || 'Failed to record consent on server.', 'error');
+      return false;
     }
   };
 
@@ -2661,8 +2845,8 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
       )}
 
       {/* Granular Consent Controls (Cookie/Telemetry + Unbundled Marketing Opt-In) */}
-      <div className="rounded-2xl bg-white border border-slate-200/80 p-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+      <div className="divide-y divide-slate-200 border-y border-slate-200 text-xs">
+        <div className="flex items-start justify-between gap-3 py-4">
           <div>
             <div className="font-semibold text-slate-900">Marketing Communications (Opt-In Only)</div>
             <p className="text-slate-500 mt-0.5">
@@ -2671,10 +2855,10 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
           </div>
           <button
             type="button"
+            aria-pressed={marketingOptIn}
             onClick={() => {
               const next = !marketingOptIn;
-              setMarketingOptIn(next);
-              handleSaveConsent('marketing_communications', next, 'consent');
+              void handleSaveConsent('marketing_communications', next, 'consent').then((saved) => { if (saved) setMarketingOptIn(next); });
             }}
             className={`px-3 py-1.5 rounded-lg font-medium shrink-0 ${
               marketingOptIn ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
@@ -2684,7 +2868,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
           </button>
         </div>
 
-        <div className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+        <div className="flex items-start justify-between gap-3 py-4">
           <div>
             <div className="font-semibold text-slate-900">Optional Diagnostics & Analytics</div>
             <p className="text-slate-500 mt-0.5">
@@ -2693,10 +2877,10 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
           </div>
           <button
             type="button"
+            aria-pressed={analyticsOptIn}
             onClick={() => {
               const next = !analyticsOptIn;
-              setAnalyticsOptIn(next);
-              handleSaveConsent('optional_telemetry', next, 'consent');
+              void handleSaveConsent('optional_telemetry', next, 'consent').then((saved) => { if (saved) setAnalyticsOptIn(next); });
             }}
             className={`px-3 py-1.5 rounded-lg font-medium shrink-0 ${
               analyticsOptIn ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-700'
@@ -2709,7 +2893,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
 
       {/* 15 Launch Compliance Documents Master-Detail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-4 rounded-2xl bg-white border border-slate-200/80 p-2.5 space-y-1 max-h-[540px] overflow-y-auto">
+        <div className="lg:col-span-4 divide-y divide-slate-200 border-y border-slate-200 max-h-[540px] overflow-y-auto">
           {docs.length === 0 ? (
             <div className="p-4 text-xs text-slate-500">
               Start the KEY backend server (`npm start`) to load the 15 versioned legal policies.
@@ -2720,7 +2904,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
                 key={doc.id}
                 type="button"
                 onClick={() => setSelectedDocId(doc.id)}
-                className={`w-full text-left px-3 py-2 rounded-xl text-xs transition flex items-center gap-2 ${
+                className={`w-full text-left px-3 py-3 text-xs transition flex items-center gap-2 ${
                   activeDoc?.id === doc.id
                     ? 'bg-blue-50 text-blue-800 font-semibold'
                     : 'text-slate-600 hover:bg-slate-50'
@@ -2735,7 +2919,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
           )}
         </div>
 
-        <div className="lg:col-span-8 rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3 min-h-[360px]">
+        <div className="lg:col-span-8 bg-white border-y border-slate-200 px-4 py-5 sm:px-6 space-y-3 min-h-[360px]">
           {activeDoc ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -2747,7 +2931,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
                 </span>
               </div>
               <p className="text-xs font-medium text-slate-600">{activeDoc.summary}</p>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+              <div className="max-w-3xl text-sm text-slate-700 whitespace-pre-line leading-7">
                 {activeDoc.body}
               </div>
             </>
@@ -2768,14 +2952,21 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
   const [billing, setBilling] = useState(null);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(true);
+  const [billingError, setBillingError] = useState('');
 
   const loadBilling = useCallback(async () => {
+    setPageLoading(true);
+    setBillingError('');
     try {
       const plansRes = await fetch('/api/v1/billing/plans');
-      if (plansRes.ok) {
-        const pd = await plansRes.json();
-        setPlans(pd.plans || []);
+      const plansData = await plansRes.json().catch(() => ({}));
+      if (!plansRes.ok) {
+        setPlans([]);
+        setBillingError(plansData.message || 'Plan information is unavailable because billing is not configured on this server.');
+        return;
       }
+      setPlans(plansData.plans || []);
       if (authUser) {
         const stRes = await fetch('/api/v1/billing/status', {
           credentials: 'include',
@@ -2783,10 +2974,15 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         });
         if (stRes.ok) {
           setBilling(await stRes.json());
+        } else {
+          const statusData = await stRes.json().catch(() => ({}));
+          setBillingError(statusData.message || 'Workspace billing status could not be loaded.');
         }
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      setBillingError(error.message || 'The billing service could not be reached.');
+    } finally {
+      setPageLoading(false);
     }
   }, [authUser, workspaceId]);
 
@@ -2810,13 +3006,15 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         },
         body: JSON.stringify({ planId })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(data.message || 'Payment provider checkout unavailable.', 'error');
         return;
       }
       if (data.checkoutUrl) {
         window.location.assign(data.checkoutUrl);
+      } else {
+        showToast('Checkout did not return a payment link. No subscription was changed.', 'error');
       }
     } catch {
       showToast('Unable to reach billing service.', 'error');
@@ -2840,6 +3038,27 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
         showToast('Subscription set to cancel at period end.', 'info');
         loadBilling();
       }
+    } catch {
+      showToast('Unable to reach the billing service. Your subscription was not changed.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefundRequest = async (invoice) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(invoice.id)}/refund`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-workspace-id': workspaceId }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Refund request could not be submitted.');
+      showToast('Refund request recorded.', 'info');
+      await loadBilling();
+    } catch (error) {
+      showToast(error.message || 'Unable to reach the billing service. No refund request was recorded.', 'error');
     } finally {
       setLoading(false);
     }
@@ -2849,7 +3068,7 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
     <div className="space-y-5 min-w-0">
       <SectionHeader
         title="Plans, Entitlements & Billing"
-        subtitle="Server-enforced workspace run quotas, concurrency tiers, and verified payment webhooks."
+        subtitle="Review the subscription details currently available for this workspace."
         action={
           billing?.plan?.id && billing.plan.id !== 'free' && (
             <button
@@ -2863,6 +3082,9 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
           )
         }
       />
+      {billingError && <div role="alert" className="rounded-panel border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{billingError}</div>}
+      {pageLoading && <div role="status" className="py-8 text-center text-sm text-slate-500">Loading plan information…</div>}
+      {!pageLoading && !billingError && plans.length === 0 && <div className="border-y border-slate-200 py-8 text-center text-sm text-slate-500">No subscription plans are available for this workspace.</div>}
 
       {billing && !billing.providerConfigured && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
@@ -2934,17 +3156,8 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
                 {inv.status === 'paid' && !inv.refund_status && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      const res = await fetch(`/api/v1/billing/invoices/${encodeURIComponent(inv.id)}/refund`, {
-                        method: 'POST',
-                        credentials: 'include',
-                        headers: { 'x-workspace-id': workspaceId }
-                      });
-                      if (res.ok) {
-                        showToast('Refund request recorded.', 'info');
-                        loadBilling();
-                      }
-                    }}
+                    disabled={loading}
+                    onClick={() => handleRefundRequest(inv)}
                     className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700"
                   >
                     Request Refund
@@ -2963,14 +3176,16 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
 // 10. SRE OBSERVABILITY, TEAM RBAC & SETTINGS WORKSPACES
 // ============================================================================
 
-function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs, providers, showToast }) {
+function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, providers, showToast }) {
   const [metricsSnapshot, setMetricsSnapshot] = useState(null);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
+  const [metricsError, setMetricsError] = useState('');
 
   const fetchMetrics = useCallback(async () => {
     if (!authUser) {
       setMetricsSnapshot(null);
-      return;
+      setMetricsError('Sign in to view authenticated workspace telemetry.');
+      return false;
     }
     setLoadingMetrics(true);
     try {
@@ -2978,14 +3193,15 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs,
         credentials: 'include',
         headers: { 'x-workspace-id': workspaceId }
       });
-      if (res.ok) {
-        const data = await res.json();
-        setMetricsSnapshot(data);
-      } else {
-        setMetricsSnapshot(null);
-      }
-    } catch {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Server telemetry is not available.');
+      setMetricsSnapshot(data);
+      setMetricsError('');
+      return true;
+    } catch (error) {
       setMetricsSnapshot(null);
+      setMetricsError(error.message || 'The telemetry service could not be reached.');
+      return false;
     } finally {
       setLoadingMetrics(false);
     }
@@ -2998,14 +3214,15 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs,
   return (
     <div className="space-y-5 min-w-0">
       <SectionHeader
-        title="SRE Telemetry, Durable Job Queue & Circuit Breakers"
-        subtitle="Tenant-isolated backend metrics, relational queue depth, and provider circuit states."
+        title="Service & Workspace Telemetry"
+        subtitle="Current API availability, server telemetry, and connected provider status."
         action={
           <button
             type="button"
-            onClick={() => {
-              fetchMetrics();
-              showToast('Refreshed backend SRE telemetry.', 'info');
+            disabled={loadingMetrics}
+            onClick={async () => {
+              const refreshed = await fetchMetrics();
+              showToast(refreshed ? 'Workspace telemetry refreshed.' : 'Telemetry could not be refreshed. Review the status below.', refreshed ? 'success' : 'warning');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium"
           >
@@ -3016,87 +3233,47 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs,
       />
 
       {!authUser && backendOnline && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          Sign in (18+) to view authenticated workspace SRE metrics and keep provider connection metadata synced; credentials stay in volatile sessions.
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800" role="status">
+          Sign in to view workspace telemetry. Provider credentials remain in their server-side sessions.
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 tabular-nums">
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Backend Runtime</div>
-          <div className="text-base font-semibold text-slate-900 mt-1 flex items-center gap-2">
-            <span className={`w-2 h-2 rounded-full ${backendOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            <span>{backendOnline ? 'Node.js API Online' : 'Browser Standalone'}</span>
-          </div>
-          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
-            {metricsSnapshot?.uptimeSec != null ? `Uptime: ${metricsSnapshot.uptimeSec}s` : 'Port 8787'}
-          </div>
-        </div>
+      {metricsError && authUser && <div role="alert" className="border-y border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{metricsError}</div>}
 
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Durable Job Queue</div>
-          <div className="text-base font-semibold text-slate-900 mt-1">
-            {metricsSnapshot?.queue ? `${metricsSnapshot.queue.queued} queued · ${metricsSnapshot.queue.running} active` : 'In-Browser Worker'}
-          </div>
-          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
-            {metricsSnapshot?.queue ? `DLQ: ${metricsSnapshot.queue.deadLetter} · Lease TTL 30s` : 'PostgreSQL / SQLite WAL'}
-          </div>
-        </div>
+      <dl className="grid grid-cols-1 divide-y divide-slate-200 border-y border-slate-200 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 tabular-nums">
+        <div className="py-3 pr-4"><dt className="text-xs text-slate-500">API status</dt><dd className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-900"><span className={`h-2 w-2 rounded-full ${backendOnline ? 'bg-emerald-600' : 'bg-amber-600'}`} />{backendOnline ? 'Reachable' : 'Unavailable'}</dd><dd className="mt-1 text-xs text-slate-500">{metricsSnapshot?.uptimeSec != null ? `Uptime ${metricsSnapshot.uptimeSec}s` : 'Runtime metrics unavailable'}</dd></div>
+        <div className="py-3 pr-4"><dt className="text-xs text-slate-500">Queue</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{metricsSnapshot?.queue ? `${metricsSnapshot.queue.queued ?? '—'} queued · ${metricsSnapshot.queue.running ?? '—'} active` : 'Unavailable'}</dd><dd className="mt-1 text-xs text-slate-500">{metricsSnapshot?.queue ? `Dead-letter ${metricsSnapshot.queue.deadLetter ?? '—'}` : 'No queue telemetry returned'}</dd></div>
+        <div className="py-3 pr-4"><dt className="text-xs text-slate-500">API latency</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{metricsSnapshot?.http ? `${metricsSnapshot.http.p95Ms ?? '—'} ms p95 · ${metricsSnapshot.http.avgMs ?? '—'} ms avg` : 'Unavailable'}</dd><dd className="mt-1 text-xs text-slate-500">No latency sample reported</dd></div>
+        <div className="py-3 pr-4"><dt className="text-xs text-slate-500">Run quota</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{metricsSnapshot?.quota && metricsSnapshot.quota.runsToday != null && metricsSnapshot.quota.dailyRunLimit != null ? `${metricsSnapshot.quota.runsToday} / ${metricsSnapshot.quota.dailyRunLimit} runs` : 'Unavailable'}</dd><dd className="mt-1 text-xs text-slate-500">{metricsSnapshot?.quota?.planTier ? `Plan ${metricsSnapshot.quota.planTier}` : 'No quota telemetry returned'}</dd></div>
+      </dl>
 
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">API Latency (p95 / avg)</div>
-          <div className="text-base font-semibold text-slate-900 mt-1">
-            {metricsSnapshot?.http ? `${metricsSnapshot.http.p95Ms} ms / ${metricsSnapshot.http.avgMs} ms` : '—'}
-          </div>
-          <div className="font-mono text-[10.5px] text-slate-400 mt-1">
-            SLO Target: &lt; 200ms cached
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4">
-          <div className="text-[11px] text-slate-500">Quota & Plan Tier</div>
-          <div className="text-base font-semibold text-slate-900 mt-1">
-            {metricsSnapshot?.quota
-              ? `${metricsSnapshot.quota.runsToday} / ${metricsSnapshot.quota.dailyRunLimit} runs`
-              : `${runs.length} local runs`}
-          </div>
-          <div className="font-mono text-[10.5px] text-slate-400 mt-1 uppercase">
-            Plan: {metricsSnapshot?.quota?.planTier || 'free'}
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3">
+      <div className="space-y-3 border-b border-slate-200 pb-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-slate-900">Provider Circuit Breakers & Health</h3>
-          <span className="font-mono text-[10.5px] text-slate-400">Trip threshold: 5 consecutive failures · 30s half-open</span>
+          <h3 className="text-sm font-semibold text-slate-900">Provider connection status</h3>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+        <div className="divide-y divide-slate-200 border-y border-slate-200 text-sm">
           {providers.map((p) => {
-            const cb = metricsSnapshot?.circuitBreakers?.[p.typeId];
-            const state = cb?.state || (p.enabled ? 'CLOSED' : 'DISABLED');
+            const state = p.enabled ? p.status || 'status unavailable' : 'paused';
             return (
-              <div key={p.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
+              <div key={p.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-800 truncate">{p.name}</div>
-                  <div className="font-mono text-[10.5px] text-slate-400 truncate">
-                    {cb ? `Failures: ${cb.failures}` : p.status}
-                  </div>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
-                    state === 'OPEN'
-                      ? 'bg-rose-100 text-rose-700'
-                      : state === 'HALF_OPEN'
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-emerald-100 text-emerald-700'
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium capitalize ${
+                    state === 'connected' || state === 'tested'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : state === 'needs_reconnect'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {state}
+                  {state.replace(/_/g, ' ')}
                 </span>
               </div>
             );
           })}
+          {providers.length === 0 && <p className="py-3 text-sm text-slate-500">No providers are configured for this workspace.</p>}
         </div>
       </div>
     </div>
@@ -3116,6 +3293,7 @@ function SettingsWorkspace({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('member');
   const [invitations, setInvitations] = useState([]);
+  const [invitationService, setInvitationService] = useState('checking');
   const [lastToken, setLastToken] = useState('');
 
   useEffect(() => {
@@ -3124,33 +3302,44 @@ function SettingsWorkspace({
       credentials: 'include',
       headers: { 'x-workspace-id': workspaceId }
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.invitations) setInvitations(d.invitations);
+      .then(async (r) => {
+        if (!r.ok) {
+          setInvitationService('unavailable');
+          return null;
+        }
+        return r.json();
       })
-      .catch(() => {});
+      .then((d) => {
+        if (d && Array.isArray(d.invitations)) {
+          setInvitations(d.invitations);
+          setInvitationService('available');
+        }
+      })
+      .catch(() => setInvitationService('unavailable'));
   }, [authUser, workspaceId]);
 
   const handleInviteMember = async (e) => {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
-    const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-workspace-id': workspaceId
-      },
-      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
-    });
-    const data = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/invitations`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-workspace-id': workspaceId
+        },
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Workspace invitations are not available on this server.');
       setInviteEmail('');
       setLastToken(data.inviteToken || '');
       setInvitations((prev) => [data.invitation, ...prev]);
       showToast('Workspace invitation created.', 'success');
-    } else {
-      showToast(data.message || 'Failed to create invitation.', 'error');
+    } catch (error) {
+      setInvitationService('unavailable');
+      showToast(error.message || 'Failed to create invitation.', 'error');
     }
   };
 
@@ -3228,33 +3417,38 @@ function SettingsWorkspace({
 
       {authUser && (
         <>
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-3 text-xs">
+          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2 font-semibold text-slate-900">
               <Users className="w-4 h-4 text-blue-600" />
               <span>Workspace Invitations & RBAC</span>
             </div>
-            <form onSubmit={handleInviteMember} className="flex flex-wrap gap-2">
+            {invitationService === 'available' && <form onSubmit={handleInviteMember} className="flex flex-wrap gap-2">
               <input
                 type="email"
                 required
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="teammate@company.com"
-                className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-200 focus:border-blue-500 focus:outline-none"
+                className="flex-1 min-w-[200px] px-3 py-2 rounded-md border border-slate-200 focus:border-blue-500 focus:outline-none"
               />
               <select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                className="px-3 py-2 rounded-md border border-slate-200 bg-white"
               >
                 <option value="viewer">Viewer</option>
                 <option value="member">Member</option>
                 <option value="admin">Admin</option>
               </select>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
+              <button type="submit" className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-medium">
                 Send Invite
               </button>
-            </form>
+            </form>}
+            {invitationService !== 'available' && (
+              <p className="border-y border-key-border py-3 text-sm text-key-muted" role="status">
+                {invitationService === 'checking' ? 'Checking workspace invitation support…' : 'Workspace invitations are unavailable because this server does not provide the invitations API.'}
+              </p>
+            )}
             {lastToken && (
               <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 font-mono text-[11px] text-blue-900 break-all">
                 Invitation Token: {lastToken}
@@ -3267,7 +3461,7 @@ function SettingsWorkspace({
             )}
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="rounded-xl bg-white border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
               <div className="font-semibold text-slate-900">GDPR Data Portability & Account Erasure</div>
               <div className="text-slate-500">Export a complete JSON archive or permanently erase your account and owned workspaces.</div>
@@ -3276,14 +3470,14 @@ function SettingsWorkspace({
               <button
                 type="button"
                 onClick={handleExportPersonalData}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
               >
                 Export Personal Data (.json)
               </button>
               <button
                 type="button"
                 onClick={handleDeleteAccount}
-                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-medium"
               >
                 Delete Account
               </button>
@@ -3434,17 +3628,16 @@ function MyBuildsWorkspace({
         }
       />
 
-      <div className="key-builds__overview grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+      <div className="key-builds__overview flex flex-wrap items-start gap-x-8 gap-y-3 border-y border-slate-200 py-3">
         {[
           { label: 'Saved builds', value: builds.length, detail: 'Across this workspace' },
           { label: 'Project files', value: totalSourceFiles, detail: 'Source files available' },
           { label: 'Saved versions', value: totalVersions, detail: 'Version snapshots' },
           { label: 'Current selection', value: activeBuild ? 'v' + (activeBuild.currentVersion || 1) : '—', detail: activeBuild ? activeBuild.title : 'Choose a build to inspect' }
         ].map((item) => (
-          <div key={item.label} className="key-builds__metric rounded-xl border border-slate-200/80 bg-white px-3.5 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</div>
-            <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900 tabular-nums truncate">{item.value}</div>
-            <div className="mt-0.5 text-[10.5px] text-slate-500 truncate">{item.detail}</div>
+          <div key={item.label} className="key-builds__metric min-w-[120px] max-w-[260px]">
+            <div className="text-xs text-slate-500">{item.label}</div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-slate-900 tabular-nums"><span className="truncate">{item.value}</span><span className="text-xs font-normal text-slate-500">{item.detail}</span></div>
           </div>
         ))}
       </div>
@@ -3932,22 +4125,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
 
   const handleToggleModel = (modelId) => {
     if (!connectedProvider) {
-      const newProv = {
-        id: `prov-${selectedTemplate.id}-${Date.now()}`,
-        typeId: selectedTemplate.id,
-        name: selectedTemplate.name,
-        baseUrl: selectedTemplate.defaultBaseUrl,
-        organizationId: null,
-        encryptedKey: null,
-        maskedKey: selectedTemplate.supportsZeroKeyRuntime ? 'Local / Runtime' : 'Needs API Key',
-        enabled: true,
-        status: selectedTemplate.supportsZeroKeyRuntime ? 'connected' : 'configured',
-        models: selectedTemplate.models.map((m) => ({
-          ...m,
-          enabled: m.id === modelId ? false : true
-        }))
-      };
-      setProviders((prev) => [...prev, newProv]);
+      showToast('Connect and verify this provider before changing model availability.', 'info');
       return;
     }
     setProviders((prev) =>
@@ -3966,8 +4144,16 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
 
   const handleAddCustomModel = (e) => {
     e.preventDefault();
+    if (!connectedProvider?.serverConnectionId) {
+      showToast('Connect and verify this provider before adding a model ID.', 'info');
+      return;
+    }
     const id = customModelId.trim();
     if (!id) return;
+    if ((connectedProvider.models || []).some((model) => model.id === id)) {
+      showToast(`"${id}" is already in this provider's model list.`, 'info');
+      return;
+    }
     const newModel = {
       id,
       name: id,
@@ -4002,7 +4188,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       );
     }
     setCustomModelId('');
-    showToast(`Added "${id}" to ${selectedTemplate.name} routing pool.`, 'success');
+    showToast(`Added "${id}" to this browser's ${selectedTemplate.name} model preferences.`, 'success');
   };
 
   const handleDisconnect = async () => {
@@ -4038,17 +4224,16 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     <section className="key-integrations space-y-5 min-w-0">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / integrations</div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are held in renewable 24-hour sessions and are not stored in PostgreSQL.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Provider sessions</button></div>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Connected integrations</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{connectedCount}</span><span className="text-xs text-slate-500">of {catalogList.length} available</span></div></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available models</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{modelCount}</span><span className="text-xs text-slate-500">enabled across connections</span></div></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Ephemeral credential sessions</div><p className="mt-1 text-xs text-slate-500">Keys are held only in the volatile broker and are never returned to the browser.</p></div>
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-2 border-y border-slate-200 py-3 text-xs" aria-label="Integration status">
+        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{connectedCount}</strong> connected of {catalogList.length} integrations</span>
+        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{modelCount}</strong> enabled models</span>
+        <span className="inline-flex items-center gap-1.5 text-slate-600"><ShieldCheck className="h-3.5 w-3.5 text-emerald-700" /> Ephemeral provider sessions</span>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -4090,9 +4275,9 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
               </div>
             </form>
             <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model routing</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} catalogue / discovered models · enable only the models you want K.E.Y. to route to.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} enabled</span></div>
-              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">'Server catalogue'</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
-              <form onSubmit={handleAddCustomModel} className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3"><input type="text" value={customModelId} onChange={(event) => setCustomModelId(event.target.value)} placeholder="Add a custom model ID…" className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-slate-400" /><select value={customModelTier} onChange={(event) => setCustomModelTier(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="frontier">Frontier</option></select><button type="submit" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100">Add model</button></form>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model availability</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} suggested or discovered models. Availability preferences are stored in this browser and used for agent assignments.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} available</span></div>
+              <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span>{connectedProvider?.serverConnectionId ? <button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-h-9 min-w-[88px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Available' : 'Hidden'}</button> : <span className="text-[10px] text-slate-500">Suggested · connect to configure</span>}</div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
+              {connectedProvider?.serverConnectionId && <form onSubmit={handleAddCustomModel} className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/70 p-3"><label className="sr-only" htmlFor="custom-provider-model-id">Custom model ID</label><input id="custom-provider-model-id" type="text" value={customModelId} onChange={(event) => setCustomModelId(event.target.value)} placeholder="Add a custom model ID…" className="min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-slate-400" /><label className="sr-only" htmlFor="custom-provider-model-tier">Model preference</label><select id="custom-provider-model-tier" value={customModelTier} onChange={(event) => setCustomModelTier(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="frontier">Frontier</option></select><button type="submit" className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-100">Add model</button></form>}
             </section>
           </main>
         </div>
@@ -4110,6 +4295,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const [selectedTypeId, setSelectedTypeId] = useState('openai');
   const [keyInput, setKeyInput] = useState('');
   const [probing, setProbing] = useState(false);
+  const dialogRef = useDialogKeyboard(isOpen, onClose);
 
   useEffect(() => {
     if (!authUser?.id) return;
@@ -4212,7 +4398,12 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 p-4 sm:p-5 text-slate-100 shadow-2xl space-y-4"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="key-modal-panel w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-surface bg-slate-900/95 border border-slate-800 p-4 sm:p-5 text-slate-900 shadow-xl space-y-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Provider credential session"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -4221,11 +4412,11 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Provider credential session</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Provider credential session</h2>
               <p className="text-[11px] text-slate-400">Volatile broker · 24-hour sliding expiry</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900" aria-label="Close provider credential session">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -4244,8 +4435,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                 }}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
                   selectedTypeId === tid
-                    ? 'bg-blue-600/20 border-blue-500/50 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-800'
+                    : 'bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <span>{tpl.name}</span>
@@ -4260,7 +4451,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             <div className="flex items-center gap-2.5">
               <ProviderBrandLogo typeId={activeTpl.id} size="sm" />
               <div>
-                <div className="font-semibold text-white">{activeTpl.name}</div>
+                <div className="font-semibold text-slate-900">{activeTpl.name}</div>
                 <div className="font-mono text-[10.5px] text-slate-400">
                   {existing?.maskedKey || 'Not configured'}
                 </div>
@@ -4284,7 +4475,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                 ? 'Optional BYOK key (or verify default runtime)'
                 : 'Paste API key (sk-... / AIza... / sk-ant-...)'
             }
-            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
+            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-900 font-mono text-xs focus:border-blue-500 focus:outline-none"
           />
 
           <div className="flex items-center justify-between gap-2">
@@ -4337,10 +4528,16 @@ function CommandPaletteModal({
   onNewChat
 }) {
   const [query, setQuery] = useState('');
+  const dialogRef = useDialogKeyboard(isOpen, onClose);
 
   if (!isOpen) return null;
 
-  const filteredNav = navItems.filter((n) => n.label.toLowerCase().includes(query.toLowerCase()));
+  const normalizedQuery = query.trim().toLowerCase();
+  const matchesQuery = (label) => !normalizedQuery || label.toLowerCase().includes(normalizedQuery);
+  const filteredNav = navItems.filter((item) => matchesQuery(item.label));
+  const filteredProjects = projects.filter((project) => matchesQuery(project.name));
+  const showNewChat = matchesQuery('New Orchestration Chat');
+  const showProviderSessions = matchesQuery('Open provider sessions');
 
   return (
     <div
@@ -4348,7 +4545,12 @@ function CommandPaletteModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white/95 backdrop-blur-lg shadow-2xl rounded-2xl border border-slate-200 overflow-hidden"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md max-h-[90dvh] bg-white shadow-xl rounded-surface border border-key-border overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center gap-2">
@@ -4358,13 +4560,14 @@ function CommandPaletteModal({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to workspace, project, or action..."
+            aria-label="Search pages, projects, and actions"
+            placeholder="Search pages, projects, and actions…"
             className="flex-1 bg-transparent text-xs text-slate-900 focus:outline-none"
           />
           <kbd className="font-mono text-[10px] text-slate-400">ESC</kbd>
         </div>
         <div className="max-h-72 overflow-y-auto p-2 space-y-1 text-xs">
-          <button
+          {showNewChat && <button
             type="button"
             onClick={() => {
               onNewChat();
@@ -4374,8 +4577,8 @@ function CommandPaletteModal({
           >
             <MessageSquarePlus className="w-3.5 h-3.5" />
             <span>New Orchestration Chat</span>
-          </button>
-          <button
+          </button>}
+          {showProviderSessions && <button
             type="button"
             onClick={() => {
               onOpenVault();
@@ -4385,9 +4588,9 @@ function CommandPaletteModal({
           >
             <Key className="w-3.5 h-3.5 text-slate-500" />
             <span>Open provider sessions</span>
-          </button>
+          </button>}
 
-          <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Workspaces</div>
+          {filteredNav.length > 0 && <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Pages</div>}
           {filteredNav.map((item) => {
             const Icon = item.icon;
             return (
@@ -4406,10 +4609,10 @@ function CommandPaletteModal({
             );
           })}
 
-          {projects.length > 0 && (
+          {filteredProjects.length > 0 && (
             <>
-              <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Switch Project</div>
-              {projects.map((p) => (
+              <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Projects</div>
+              {filteredProjects.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -4425,6 +4628,9 @@ function CommandPaletteModal({
               ))}
             </>
           )}
+          {filteredNav.length === 0 && filteredProjects.length === 0 && !showNewChat && !showProviderSessions && (
+            <p className="px-3 py-6 text-center text-xs text-slate-500" role="status">No pages, projects, or actions match “{query}”.</p>
+          )}
         </div>
       </div>
     </div>
@@ -4432,7 +4638,7 @@ function CommandPaletteModal({
 }
 
 // ============================================================================
-// 14. PRODUCTION AUTH, 18+ GATE, PASSWORD RESET, 2FA & LEGAL CONSENT MODAL
+// 14. PASSWORD AUTH, 18+ GATE & LEGAL CONSENT MODAL
 // ============================================================================
 
 function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLegal, showToast }) {
@@ -4444,13 +4650,9 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
   const [confirmed18Plus, setConfirmed18Plus] = useState(false);
   const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [marketingOptIn, setMarketingOptIn] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  const [twoFactorUri, setTwoFactorUri] = useState('');
-  const [twoFactorPassword, setTwoFactorPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const dialogRef = useDialogKeyboard(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -4480,12 +4682,13 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         setErrorMsg('Invalid email or password.');
         return;
       }
-      const data = await res.json();
-      onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageAttested18Plus: true });
+      const data = await res.json().catch(() => ({}));
+      if (!data.user) throw new Error('Authentication succeeded without returning an account profile. Check the session before continuing.');
+      onAuthSuccess?.(data.user);
       showToast('Signed in with HttpOnly session cookie.', 'success');
       onClose();
-    } catch {
-      setErrorMsg('Authentication service unavailable. Ensure the backend server is running.');
+    } catch (error) {
+      setErrorMsg(error.message || 'Authentication service unavailable. Ensure the backend server is running.');
     } finally {
       setLoading(false);
     }
@@ -4548,115 +4751,34 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         })
       }).catch(() => {});
 
-      onAuthSuccess?.(data.user || { email: email.trim(), name: name.trim(), ageAttested18Plus: true });
+      if (!data.user) throw new Error('Registration succeeded without returning an account profile. Check the session before continuing.');
+      onAuthSuccess?.(data.user);
       showToast('18+ Account created with HttpOnly session cookie.', 'success');
       onClose();
-    } catch {
-      setErrorMsg('Authentication service unavailable. Ensure the backend server is running.');
+    } catch (error) {
+      setErrorMsg(error.message || 'Authentication service unavailable. Ensure the backend server is running.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleRequestPasswordReset = async (e) => {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      await fetch('/api/auth/forget-password', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim(),
-          redirectTo: `${window.location.origin}/?reset=1`
-        })
-      });
-      setResetSent(true);
-      showToast('If an account exists, a password reset link was dispatched.', 'info');
-    } catch {
-      setErrorMsg('Unable to dispatch password reset.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleEnable2FA = async (e) => {
-    e.preventDefault();
-    if (!twoFactorPassword) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const res = await fetch('/api/auth/two-factor/enable', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: twoFactorPassword })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrorMsg(data.message || 'Unable to enable 2FA. Verify your password.');
-        return;
-      }
-      setTwoFactorUri(data.totpURI || 'TOTP 2FA Enabled');
-      showToast('Two-Factor Authentication (TOTP) enabled.', 'success');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSendOtp = async () => {
-    if (!email.trim()) return;
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      await fetch('/api/auth/email-otp/send-verification-otp', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), type: 'sign-in' })
-      });
-      setOtpSent(true);
-      showToast('If an account exists, a 5-minute single-use code was sent.', 'info');
-    } catch {
-      setErrorMsg('Authentication service unavailable.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const res = await fetch('/api/v1/auth/login-otp', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), otp: otpCode.trim() })
-      });
-      if (!res.ok) {
-        setErrorMsg('Invalid or expired verification code.');
-        return;
-      }
-      const data = await res.json();
-      onAuthSuccess?.(data.user);
-      showToast('Verified via single-use OTP.', 'success');
-      onClose();
-    } catch {
-      setErrorMsg('Authentication service unavailable.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Ensure consistent min-w-0 on form controls inside AuthAccountModal to prevent horizontal overflow
+  // (already handled by parent layout; no inline change needed beyond this comment)
 
   const handleSignOut = async () => {
-    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-    onAuthSuccess?.(null);
-    showToast('Session revoked and signed out.', 'info');
-    onClose();
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const response = await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
+      if (!response.ok) throw new Error('The server did not revoke this session. You remain signed in.');
+      onAuthSuccess?.(null);
+      showToast('Session revoked and signed out.', 'info');
+      onClose();
+    } catch (error) {
+      setErrorMsg(error.message || 'Unable to revoke this session.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -4665,7 +4787,12 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-slate-800 p-5 text-slate-100 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="key-modal-panel w-full max-w-md rounded-surface bg-slate-900/95 border border-slate-800 p-5 text-slate-900 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Account and age verification"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -4674,11 +4801,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               <Lock className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">KEY Account & 18+ Gate</h2>
+              <h2 className="text-sm font-semibold text-slate-900">KEY Account & 18+ Gate</h2>
               <p className="text-[11px] text-slate-400">KEY Auth · HttpOnly SameSite=Lax · 18+ Gate</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900" aria-label="Close account dialog">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -4688,7 +4815,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
             <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-white">{authUser.name || authUser.email}</div>
+                  <div className="font-semibold text-slate-900">{authUser.name || authUser.email}</div>
                   <div className="font-mono text-[11px] text-slate-400">{authUser.email}</div>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[10.5px] font-medium">
@@ -4698,63 +4825,42 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               <button
                 type="button"
                 onClick={handleSignOut}
+                disabled={loading}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 border border-rose-800/70 text-rose-200 font-medium"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out & Revoke Session</span>
+                <span>{loading ? 'Revoking session…' : 'Sign Out & Revoke Session'}</span>
               </button>
             </div>
 
-            {!authUser.twoFactorEnabled && (
-              <form onSubmit={handleEnable2FA} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
-                <div className="font-semibold text-white">Enable Two-Factor Authentication (TOTP)</div>
-                <input
-                  type="password"
-                  required
-                  value={twoFactorPassword}
-                  onChange={(e) => setTwoFactorPassword(e.target.value)}
-                  placeholder="Confirm current password"
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
-                >
-                  Generate TOTP Secret
-                </button>
-                {twoFactorUri && (
-                  <div className="p-2 rounded bg-slate-900 font-mono text-[10.5px] text-emerald-300 break-all">
-                    {twoFactorUri}
-                  </div>
-                )}
-              </form>
-            )}
+            {errorMsg && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{errorMsg}</div>}
+            {!authUser.twoFactorEnabled && <p role="status" className="border-y border-key-border py-3 text-sm text-key-muted">Two-factor setup is unavailable because this server does not provide a 2FA endpoint.</p>}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-key-canvas border border-key-border text-sm" role="group" aria-label="Account access method">
               {[
                 { id: 'signin', label: 'Sign In' },
-                { id: 'signup', label: 'Sign Up' },
-                { id: 'otp', label: 'OTP' },
-                { id: 'reset', label: 'Reset' }
+                { id: 'signup', label: 'Sign Up' }
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={mode === t.id}
                   onClick={() => {
                     setMode(t.id);
                     setErrorMsg('');
                   }}
-                  className={`py-1.5 rounded-lg font-medium transition ${
-                    mode === t.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  className={`min-h-10 rounded-lg font-medium transition ${
+                    mode === t.id ? 'bg-key-selection text-key-primary' : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
+
+            <p role="status" className="text-xs leading-relaxed text-key-muted">Email-code sign-in and password recovery are unavailable on this server.</p>
 
             {errorMsg && (
               <div className="p-3 rounded-lg bg-rose-950/70 border border-rose-800/80 text-xs text-rose-200">
@@ -4764,8 +4870,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 
             {mode === 'signin' && (
               <form onSubmit={handleSignIn} className="space-y-3 text-xs">
-                <div>
-                  <label className="block text-slate-300 mb-1">Email</label>
+                <label className="block text-slate-300 mb-1">Email
                   <input
                     type="email"
                     required
@@ -4774,9 +4879,8 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                     placeholder="architect@domain.com"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                   />
-                </div>
-                <div>
-                  <label className="block text-slate-300 mb-1">Password</label>
+                </label>
+                <label className="block text-slate-300 mb-1">Password
                   <input
                     type="password"
                     required
@@ -4785,11 +4889,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                     placeholder="••••••••••"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                   />
-                </div>
+                </label>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition"
                 >
                   {loading ? 'Authenticating...' : 'Sign In'}
                 </button>
@@ -4798,8 +4902,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 
             {mode === 'signup' && (
               <form onSubmit={handleSignUp} className="space-y-3 text-xs">
-                <div>
-                  <label className="block text-slate-300 mb-1">Display Name</label>
+                <label className="block text-slate-300 mb-1">Display Name
                   <input
                     type="text"
                     required
@@ -4808,9 +4911,8 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                     placeholder="Alex Rivera"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                   />
-                </div>
-                <div>
-                  <label className="block text-slate-300 mb-1">Email</label>
+                </label>
+                <label className="block text-slate-300 mb-1">Email
                   <input
                     type="email"
                     required
@@ -4819,22 +4921,20 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                     placeholder="architect@domain.com"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                   />
-                </div>
+                </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-slate-300 mb-1">Password (10+ chars)</label>
+                  <label className="block text-slate-300 mb-1">Password (12+ chars)
                     <input
                       type="password"
                       required
-                      minLength={10}
+                      minLength={12}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Min 10 characters"
+                      placeholder="Min 12 characters"
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-slate-300 mb-1">Date of Birth (18+)</label>
+                  </label>
+                  <label className="block text-slate-300 mb-1">Date of Birth (18+)
                     <input
                       type="date"
                       required
@@ -4842,7 +4942,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                       onChange={(e) => setDateOfBirth(e.target.value)}
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
                     />
-                  </div>
+                  </label>
                 </div>
 
                 <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
@@ -4850,21 +4950,23 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                     type="checkbox"
                     checked={confirmed18Plus}
                     onChange={(e) => setConfirmed18Plus(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-700"
+                    className="rounded border-slate-700"
                   />
                   <span className="text-[11px] text-slate-300 leading-relaxed">
                     I confirm that I am <strong>18 years of age or older</strong>.
                   </span>
                 </label>
 
-                <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
+                <div className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
                   <input
                     type="checkbox"
                     checked={acceptedLegal}
+                    aria-label="Accept the Terms and Privacy Policy"
+                    aria-describedby="account-legal-description"
                     onChange={(e) => setAcceptedLegal(e.target.checked)}
                     className="mt-0.5 rounded border-slate-700"
                   />
-                  <span className="text-[11px] text-slate-300 leading-relaxed">
+                  <span id="account-legal-description" className="text-[11px] text-slate-300 leading-relaxed">
                     I agree to the{' '}
                     <button
                       type="button"
@@ -4875,10 +4977,9 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                       className="text-blue-400 underline"
                     >
                       Terms & Privacy Policy
-                    </button>
-                    .
+                    </button>.
                   </span>
-                </label>
+                </div>
 
                 <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer">
                   <input
@@ -4902,81 +5003,6 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               </form>
             )}
 
-            {mode === 'otp' && (
-              <form onSubmit={handleVerifyOtp} className="space-y-3 text-xs">
-                <div>
-                  <label className="block text-slate-300 mb-1">Account Email</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="architect@domain.com"
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSendOtp}
-                      disabled={loading || !email.trim()}
-                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0"
-                    >
-                      Send Code
-                    </button>
-                  </div>
-                </div>
-
-                {otpSent && (
-                  <div>
-                    <label className="block text-slate-300 mb-1">6-Digit Single-Use Code (5 min TTL)</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={6}
-                      value={otpCode}                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="000000"
-                      className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono tracking-widest focus:border-blue-500 focus:outline-none"
-                    />
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={loading || !otpSent || otpCode.length < 6}
-                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium transition"
-                >
-                  Verify & Sign In
-                </button>
-              </form>
-            )}
-
-            {mode === 'reset' && (
-              <form onSubmit={handleRequestPasswordReset} className="space-y-3 text-xs">
-                <div>
-                  <label className="block text-slate-300 mb-1">Account Email</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="architect@domain.com"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-                {resetSent && (
-                  <div className="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-200">
-                    Password reset instructions dispatched. Resetting your password revokes all active sessions.
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition"
-                >
-                  {loading ? 'Dispatching...' : 'Send Password Reset Link'}
-                </button>
-              </form>
-            )}
           </>
         )}
       </div>
@@ -4989,31 +5015,6 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 // ============================================================================
 
 function KEYOSApp() {
-  const [showLanding, setShowLanding] = useState(true);
-
-  // Transition from landing page to authenticated workspace after first interaction
-  useEffect(() => {
-    const handleInteraction = () => {
-      setShowLanding(false);
-    };
-
-    const timeoutId = setTimeout(() => {
-      // Auto-transition after 3 seconds
-      setShowLanding(false);
-    }, 3000);
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('click', handleInteraction);
-      window.removeEventListener('keydown', handleInteraction);
-    };
-
-    window.addEventListener('click', handleInteraction);
-    window.addEventListener('keydown', handleInteraction);
-
-    return cleanup;
-  }, []);
-
   const [activeTab, setActiveTab] = useState('orchestrator');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -5025,6 +5026,7 @@ function KEYOSApp() {
   const [authUser, setAuthUser] = useState(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
+  const taskDialogRef = useDialogKeyboard(Boolean(inspectedTask), () => setInspectedTask(null));
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((message, type = 'info') => {
@@ -5206,7 +5208,6 @@ function KEYOSApp() {
 
   const [events, setEvents] = useState([]);
   const [routingStrategy, setRoutingStrategy] = useState('balanced');
-  const [executionMode, setExecutionMode] = useState('auto');
   const [maxConcurrency, setMaxConcurrency] = useState(2);
 
   // Keep async callbacks pointed at the latest workspace state.
@@ -5559,6 +5560,8 @@ function KEYOSApp() {
         ...(prior || {}),
         id: row.task_key,
         backendTaskId: row.id || prior?.backendTaskId,
+        createdAt: row.created_at || prior?.createdAt,
+        updatedAt: row.updated_at || prior?.updatedAt,
         title: row.title || prior?.title || row.task_key,
         description: row.instructions || prior?.description || '',
         status: row.status === 'ready' ? 'pending' : row.status || fallbackStatus,
@@ -5611,6 +5614,7 @@ function KEYOSApp() {
         createdAt: summary.createdAt || existing?.createdAt || new Date().toISOString(),
         updatedAt: summary.updatedAt || existing?.updatedAt || null,
         completedAt: summary.completedAt || null,
+        events: Array.isArray(summary.events) ? summary.events : (existing?.events || []),
         error: summary.result?.error?.message || existing?.error || null,
         backendResult: summary.result || null,
         verified: summary.result?.verified === true,
@@ -5643,7 +5647,7 @@ function KEYOSApp() {
       setRuns((previous) => {
         const index = previous.findIndex((run) => run.backendRunId === backendRunId);
         if (index < 0) return previous;
-        const updated = mapRun(snapshot.run, snapshot.tasks, previous[index]);
+        const updated = mapRun({ ...snapshot.run, events: snapshot.events }, snapshot.tasks, previous[index]);
         const next = [...previous];
         next[index] = updated;
         return next;
@@ -5666,6 +5670,7 @@ function KEYOSApp() {
       const serverRuns = Array.isArray(data.runs) ? data.runs : [];
       const hydrated = await Promise.all(serverRuns.map(async (summary) => {
         let taskRows = [];
+        let runEvents = [];
         let currentSummary = summary;
         try {
             const detailResponse = await fetch(
@@ -5675,10 +5680,11 @@ function KEYOSApp() {
             const detail = await readProviderApiResponse(detailResponse);
             currentSummary = detail.run;
             taskRows = detail.tasks || [];
+            runEvents = detail.events || [];
         } catch {
           // The run summary still provides a useful history entry.
         }
-        return mapRun(currentSummary, taskRows);
+        return mapRun({ ...currentSummary, events: runEvents }, taskRows);
       }));
       if (cancelled) return;
       setRuns((previous) => {
@@ -5952,7 +5958,6 @@ function KEYOSApp() {
       buildId: targetBuild?.id || null,
       buildVersion: targetBuild?.currentVersion || null,
       routingStrategy,
-      executionMode,
       attachments,
       status: 'planning',
       createdAt: nowIso,
@@ -6417,6 +6422,8 @@ Return ONLY valid JSON matching this schema:
           ...template,
           id: row.task_key,
           backendTaskId: row.id,
+        createdAt: row.created_at || template.createdAt,
+        updatedAt: row.updated_at || template.updatedAt,
           title: row.title,
           providerId: provider?.id || result.provider || template.providerId || null,
           providerConnectionId: actualConnectionId || null,
@@ -6455,6 +6462,7 @@ Return ONLY valid JSON matching this schema:
           backendRunId,
           status: snapshot.run.status,
           tasks: mappedTasks,
+          events: snapshot.events || [],
           finalOutput,
           inputTokens,
           outputTokens,
@@ -6643,40 +6651,6 @@ Return ONLY valid JSON matching this schema:
       }
 
 
-      const handleRetryRun = useCallback(
-        async (runId) => {
-          const runToRetry = runs.find((run) => run.id === runId);
-          if (!runToRetry) {
-            showToast('Run not found for retry.', 'error');
-            return;
-          }
-          showToast(`Retrying orchestration run ${runId}...`, 'info');
-          // Reset run status and re-dispatch objective
-          setRuns((prev) =>
-            prev.map((run) =>
-              run.id === runId
-                ? {
-                    ...run,
-                    status: 'planning',
-                    error: null,
-                    finalOutput: '',
-                    tasks: [],
-                    verificationStatus: 'pending',
-                    verificationNote: ''
-                  }
-                : run
-            )
-          );
-          // Re-submit the objective
-          await handleSubmitObjective({
-            objective: runToRetry.objective,
-            attachments: runToRetry.attachments || [],
-            buildId: runToRetry.buildId || null
-          });
-        },
-        [runs, handleSubmitObjective]
-      );
-
       setMemories((prev) => [
         {
           id: `mem-${Date.now()}`,
@@ -6713,6 +6687,23 @@ Return ONLY valid JSON matching this schema:
     }
   };
 
+  const handleRetryRun = async (runId) => {
+    const runToRetry = runs.find((run) => run.id === runId);
+
+    if (!runToRetry) {
+      showToast('Run not found for retry.', 'error');
+      return;
+    }
+
+    showToast(`Starting a new orchestration run from ${runId}...`, 'info');
+
+    await handleSubmitObjective({
+      objective: runToRetry.objective,
+      attachments: runToRetry.attachments || [],
+      buildId: runToRetry.buildId || null
+    });
+  };
+
   const navItems = [
     { id: 'orchestrator', label: 'Orchestrator', icon: Command },
     { id: 'my-builds', label: 'My Builds', icon: Box, count: projectBuilds.length },
@@ -6736,12 +6727,18 @@ Return ONLY valid JSON matching this schema:
   ];
 
   const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
+  const navGroups = [
+    { label: 'Workspace', ids: ['orchestrator', 'my-builds', 'projects'] },
+    { label: 'Execution', ids: ['tasks', 'agents', 'providers', 'memory'] },
+    { label: 'Insights', ids: ['history', 'usage', 'observability'] },
+    { label: 'Account', ids: ['billing', 'settings', 'help', 'legal'] }
+  ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
   return (
-    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-col bg-white text-slate-900">
+    <div className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-lg lg:hidden"
+          className="fixed inset-0 z-50 bg-slate-900/35 lg:hidden"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
@@ -6749,10 +6746,10 @@ Return ONLY valid JSON matching this schema:
             role="dialog"
             aria-modal="true"
             aria-label="Main navigation"
-            className="key-mobile-nav w-full max-w-full h-full bg-white border-t border-slate-200 p-4 flex flex-col justify-between overflow-y-auto rounded-b-lg space-y-2"
+            className="key-mobile-nav w-full max-w-full h-full bg-key-sidebar border-t border-key-border p-4 flex flex-col justify-between overflow-y-auto space-y-2"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-2 py-1.5 border-b border-slate-200">
+            <div className="flex items-center justify-between px-2 py-1.5 border-b border-key-border">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center overflow-hidden">
                   <img src="/key-logo.svg" alt="K.E.Y." className="w-7 h-7 object-contain" />
@@ -6767,51 +6764,51 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => { handleNewChat(); setMobileNavOpen(false); }}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-xs"
+              className="key-primary-action w-full flex items-center justify-center gap-2 px-3 py-2 rounded-control bg-key-primary text-white text-xs font-medium transition"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
               <span>New Chat</span>
             </button>
 
-            <nav className="space-y-1.5 w-full">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMobileNavOpen(false);
-                    }}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.count != null && (
-                      <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
-                    )}
-                  </button>
-                );
-              })}
+            <nav aria-label="Workspace sections" className="space-y-4 w-full">
+              {navGroups.map((group) => (
+                <div key={group.label} className="space-y-1">
+                  <h2 className="px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">{group.label}</h2>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => { setActiveTab(item.id); setMobileNavOpen(false); }}
+                        aria-current={active ? 'page' : undefined}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-control text-sm font-medium transition-colors ${
+                          active ? 'bg-key-selection text-key-primary' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.count != null && <span className="font-mono text-[10px] text-slate-500 tabular-nums">{item.count}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
           </aside>
         </div>
       )}
 
       <aside
-        className={`hidden lg:flex flex-col justify-between bg-white border-r border-slate-200/75 transition-all duration-200 shrink-0 ${
+        className={`hidden lg:flex flex-col justify-between bg-key-sidebar border-r border-key-border transition-all duration-200 shrink-0 ${
           sidebarCollapsed ? 'w-16' : 'w-60'
         }`}
       >
-        <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
-          <div className="flex items-center justify-between px-1.5 py-1 border-b border-slate-200">
+          <div className="p-3 space-y-3 overflow-y-auto flex-1 min-h-0">
+          <div className="flex items-center justify-between px-1.5 py-1 border-b border-key-border">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 overflow-hidden">
                 <img src="/key-mark.svg" alt="K.E.Y." className="w-full h-full object-contain" />
@@ -6819,7 +6816,7 @@ Return ONLY valid JSON matching this schema:
               {!sidebarCollapsed && (
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-900 truncate">K.E.Y.</div>
-                  <div className="text-[10px] text-slate-400 truncate">AI Orchestration</div>
+                  <div className="text-[10px] text-slate-500 truncate">Workspace</div>
                 </div>
               )}
             </div>
@@ -6839,37 +6836,40 @@ Return ONLY valid JSON matching this schema:
             type="button"
             onClick={handleNewChat}
             title="Start a new chat thread"
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition shadow-xs"
+            className="key-primary-action w-full flex items-center justify-center gap-2 px-3 py-2 rounded-control bg-key-primary text-white text-xs font-medium transition"
           >
             <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
             {!sidebarCollapsed && <span>New Chat</span>}
           </button>
 
-          <nav className="space-y-1.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  title={sidebarCollapsed ? item.label : undefined}
-                  aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100/70 hover:text-slate-900'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.count != null && (
-                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">{item.count}</span>
-                  )}
-                </button>
-              );
-            })}
+          <nav aria-label="Workspace sections" className="space-y-3">
+            {navGroups.map((group) => (
+              <div key={group.label} className="space-y-0.5">
+                {!sidebarCollapsed && <h2 className="px-3 pt-1 pb-1 text-[9px] font-semibold uppercase tracking-[0.13em] text-slate-500">{group.label}</h2>}
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      title={sidebarCollapsed ? item.label : undefined}
+                      aria-current={active ? 'page' : undefined}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-control text-[12px] font-medium transition-colors ${
+                        active ? 'bg-key-selection text-key-primary' : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </span>
+                      {!sidebarCollapsed && item.count != null && <span className="font-mono text-[10px] text-slate-500 tabular-nums">{item.count}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
           {!sidebarCollapsed && chatSessions.length > 0 && (
@@ -6895,7 +6895,7 @@ Return ONLY valid JSON matching this schema:
                       onClick={() => handleOpenSession(sess.id, sess.projectId)}
                       className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11.5px] transition ${
                         isCurrent
-                          ? 'bg-slate-100 text-slate-900 font-medium'
+                          ? 'bg-key-selection text-key-ink font-medium'
                           : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                       }`}
                     >
@@ -6923,7 +6923,7 @@ Return ONLY valid JSON matching this schema:
           <button
             type="button"
             onClick={() => setVaultOpen(true)}
-            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-control bg-key-ink hover:bg-slate-800 text-white text-xs font-medium transition"
           >
             <Key className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             {!sidebarCollapsed && <span>BYOK Vault</span>}
@@ -6931,18 +6931,15 @@ Return ONLY valid JSON matching this schema:
         </div>
       </aside>
 
-      {showLanding ? (
-        <LandingPage />
-      ) : (
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <header className="h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-key-canvas">
+          <header className="key-app-header min-h-14 px-3 sm:px-6 bg-key-surface border-b border-key-border flex items-center justify-between gap-2 shrink-0 z-20">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 ref={mobileNavTriggerRef}
                 onClick={() => setMobileNavOpen(true)}
                 aria-expanded={mobileNavOpen}
-                className="lg:hidden p-1.5 rounded-lg bg-slate-100 text-slate-700 shrink-0"
+                className="lg:hidden min-h-9 min-w-9 p-2 rounded-control bg-key-sidebar text-slate-700 shrink-0"
                 aria-label="Open navigation"
               >
               <Menu className="w-4 h-4" />
@@ -6952,7 +6949,7 @@ Return ONLY valid JSON matching this schema:
               aria-label="Select active project"
               value={activeProjectId}
               onChange={(e) => setActiveProjectId(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-800 max-w-[130px] sm:max-w-[200px] truncate focus:outline-none"
+              className="px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-xs font-medium text-key-ink max-w-[110px] sm:max-w-[200px] truncate focus:outline-none"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -6961,8 +6958,8 @@ Return ONLY valid JSON matching this schema:
               ))}
             </select>
 
-            <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-            <span className="text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
+            <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <span className="hidden sm:inline text-xs font-semibold text-slate-900 truncate">{currentNavLabel}</span>
             <div
               className={`key-shell-status hidden md:inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-medium ${backendOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}
               role="status"
@@ -6983,7 +6980,7 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => setActiveTab('legal')}
-              className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-[11px] font-medium text-slate-600 transition"
+              className="hidden xl:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-[11px] font-medium text-slate-600 transition"
               title="Privacy Policy, Terms & GDPR Rights"
             >
               <Scale className="w-3 h-3 text-slate-500" />
@@ -6993,7 +6990,7 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={handleNewChat}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-xs font-medium text-slate-700 transition"
               title="Start new chat"
             >
               <MessageSquarePlus className="w-3.5 h-3.5 text-blue-600" />
@@ -7003,7 +7000,7 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-[11px] text-slate-500 transition"
+              className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-[11px] text-slate-500 transition"
             >
               <Search className="w-3 h-3" />
               <span>Search</span>
@@ -7013,11 +7010,11 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => setVaultOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-control bg-key-sidebar hover:bg-key-selection text-xs font-medium text-slate-700 transition"
             >
               <Shield className="w-3.5 h-3.5 text-blue-600" />
               <span className="hidden sm:inline">Vault</span>
-              <span className="font-mono text-[10px] px-1.5 rounded-full bg-blue-600 text-white tabular-nums">
+              <span className="font-mono text-[10px] px-1.5 rounded-full bg-key-primary text-white tabular-nums">
                 {eligibleModelCount}
               </span>
             </button>
@@ -7025,7 +7022,7 @@ Return ONLY valid JSON matching this schema:
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control bg-key-ink hover:bg-slate-800 text-white text-xs font-medium transition"
               title="Account & 18+ Verification"
             >
               <UserCheck className="w-3.5 h-3.5 text-blue-400" />
@@ -7053,8 +7050,6 @@ Return ONLY valid JSON matching this schema:
             onRetryRun={handleRetryRun}
             routingStrategy={routingStrategy}
             setRoutingStrategy={setRoutingStrategy}
-            executionMode={executionMode}
-            setExecutionMode={setExecutionMode}
             projectMemoriesCount={projectMemories.length}
             eligibleModelCount={eligibleModelCount}
             sessionTokensTotal={Object.values(sessionMetrics).reduce((s, m) => s + (m.tokens || 0), 0)}
@@ -7062,7 +7057,7 @@ Return ONLY valid JSON matching this schema:
             onOpenVault={() => setVaultOpen(true)}
           />
         ) : (
-          <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
+          <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0 bg-key-canvas">
             <div className="max-w-6xl mx-auto min-w-0">
               {activeTab === 'my-builds' && (
                 <MyBuildsWorkspace
@@ -7262,8 +7257,10 @@ Return ONLY valid JSON matching this schema:
                         setMemories((prev) => [entry, ...prev]);
                       }
                       showToast('Saved context entry to project memory.', 'success');
+                      return true;
                     } catch (error) {
                       showToast(error.message || 'Could not save project memory.', 'error');
+                      return false;
                     }
                   }}
                   onUpdateMemory={async (id, entry) => {
@@ -7329,7 +7326,6 @@ Return ONLY valid JSON matching this schema:
                   backendOnline={backendOnline}
                   authUser={authUser}
                   workspaceId={workspaceId}
-                  runs={projectRuns}
                   providers={providers}
                   showToast={showToast}
                 />
@@ -7365,8 +7361,10 @@ Return ONLY valid JSON matching this schema:
                       setProjects((prev) => [savedProject, ...prev]);
                       setActiveProjectId(savedProject.id);
                       showToast(`Created project "${savedProject.name}".`, 'success');
+                      return true;
                     } catch (error) {
                       showToast(error.message || 'Could not create project.', 'error');
+                      return false;
                     }
                   }}
                   onUpdateProject={async (id, changes) => {
@@ -7413,9 +7411,9 @@ Return ONLY valid JSON matching this schema:
           </main>
         )}
       </div>
-    )}
       {inspectedTask && (
-        <aside className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/25" onClick={() => setInspectedTask(null)}>
+        <aside ref={taskDialogRef} tabIndex={-1} className="key-task-inspector h-full w-full max-w-md bg-white border-l border-key-border shadow-xl flex flex-col" role="dialog" aria-modal="true" aria-label="Task details" onClick={(event) => event.stopPropagation()}>
           <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800 shrink-0">
@@ -7427,6 +7425,7 @@ Return ONLY valid JSON matching this schema:
               type="button"
               onClick={() => setInspectedTask(null)}
               className="p-1 rounded-lg text-slate-400 hover:text-slate-700 shrink-0"
+              aria-label="Close task details"
             >
               <X className="w-4 h-4" />
             </button>
@@ -7437,6 +7436,26 @@ Return ONLY valid JSON matching this schema:
               <span className="text-slate-500">Agent: {inspectedTask.assignedAgentName}</span>
               {inspectedTask.modelId && <span className="font-mono text-slate-500">· {inspectedTask.modelId}</span>}
               {inspectedTask.fallbackUsed && <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-medium">Provider fallback used</span>}
+            </div>
+
+            {(inspectedTask.backendTaskId || inspectedTask.updatedAt) && (
+              <div className="space-y-1 text-[11px] text-slate-500">
+                {inspectedTask.backendTaskId && <div>Persisted task ID: <code className="break-all text-slate-700">{inspectedTask.backendTaskId}</code></div>}
+                {inspectedTask.updatedAt && !Number.isNaN(new Date(inspectedTask.updatedAt).getTime()) && (
+                  <div>Last updated <time dateTime={inspectedTask.updatedAt}>{new Date(inspectedTask.updatedAt).toLocaleString()}</time></div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500 uppercase mb-1">Dependencies</div>
+              {inspectedTask.dependencies?.length ? (
+                <ul className="flex flex-wrap gap-1.5">
+                  {inspectedTask.dependencies.map((dependency) => (
+                    <li key={dependency} className="rounded-md bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-700">{dependency}</li>
+                  ))}
+                </ul>
+              ) : <p className="text-slate-600">No task dependencies.</p>}
             </div>
 
             {inspectedTask.verificationNote && (
@@ -7462,6 +7481,7 @@ Return ONLY valid JSON matching this schema:
             </div>
           </div>
         </aside>
+        </div>
       )}
 
       <ProviderVaultModal
@@ -7497,9 +7517,9 @@ Return ONLY valid JSON matching this schema:
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
-        <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 text-slate-200 shadow-xl text-xs space-y-2.5">
-          <div className="font-semibold text-white">Privacy, Cookies & Local Storage Notice</div>
-          <p className="text-[11px] text-slate-300 leading-relaxed">
+        <section className="key-cookie-notice fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-xl bg-white border border-key-border p-4 text-key-ink shadow-lg text-xs space-y-3" role="region" aria-label="Privacy and storage notice">
+          <h2 className="font-semibold text-sm">Privacy, Cookies & Local Storage Notice</h2>
+          <p className="text-xs text-key-muted leading-relaxed">
             KEY OS uses strictly necessary session cookies and temporary server-side credential sessions with 24-hour sliding expiry; API keys are not stored in browser storage or PostgreSQL. Optional telemetry is disabled unless you opt in.
           </p>
           <div className="flex items-center justify-end gap-2">
@@ -7510,7 +7530,7 @@ Return ONLY valid JSON matching this schema:
                 setCookieBannerDismissed(true);
                 localStorage.setItem('key_cookie_notice_v1', 'acknowledged');
               }}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]"
+              className="min-h-10 px-3 py-2 rounded-control border border-key-border bg-white hover:bg-key-canvas text-key-ink text-xs font-medium"
             >
               Manage Preferences
             </button>
@@ -7520,17 +7540,21 @@ Return ONLY valid JSON matching this schema:
                 setCookieBannerDismissed(true);
                 localStorage.setItem('key_cookie_notice_v1', 'acknowledged');
               }}
-              className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-[11px]"
+              className="min-h-10 px-3 py-2 rounded-control bg-key-primary hover:bg-key-ink text-white font-medium text-xs"
             >
               Acknowledge
             </button>
           </div>
-        </div>
+        </section>
       )}
 
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-[90vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
-          <Info className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+        <div
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
+          className={`key-toast fixed ${cookieBannerDismissed ? 'bottom-4' : 'key-toast--with-notice bottom-36'} right-3 sm:right-4 z-50 max-w-[90vw] px-4 py-3 rounded-xl text-white text-xs font-medium shadow-lg flex items-center gap-2 ${toast.type === 'error' ? 'bg-rose-700' : toast.type === 'success' ? 'bg-emerald-800' : toast.type === 'warning' ? 'bg-amber-800' : 'bg-key-ink'}`}
+        >
+          <Info className="w-3.5 h-3.5 text-white/80 shrink-0" />
           <span className="truncate">{toast.message}</span>
         </div>
       )}

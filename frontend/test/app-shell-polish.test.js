@@ -27,13 +27,44 @@ test('mobile navigation is a keyboard-accessible modal drawer', () => {
   ]) assert.ok(app.includes(fragment), 'missing mobile navigation behavior: ' + fragment);
 });
 
+test('navigation groups existing sections while retaining the flat command palette index', () => {
+  for (const label of ['Workspace', 'Execution', 'Insights', 'Account']) assert.ok(app.includes(`label: '${label}'`));
+  assert.match(app, /navGroups\.map/);
+  assert.match(app, /navItems=\{navItems\}[\s\S]*?onNavigate=\{setActiveTab\}/);
+  assert.match(app, /filteredProjects = projects\.filter/);
+  assert.match(app, /showNewChat = matchesQuery/);
+  assert.match(app, /aria-label="Search pages, projects, and actions"/);
+  assert.match(app, /No pages, projects, or actions match/);
+});
+
 test('header exposes backend availability without claiming sync while signed out', () => {
   assert.match(app, /role="status"/);
   assert.match(app, /backendOnline \? \(authUser \? 'Workspace connected' : 'API online'\) : 'Standalone mode'/);
   assert.match(app, /Sign in to sync workspace data/);
+  assert.match(app, /hidden sm:inline text-xs font-semibold text-slate-900 truncate/);
+  assert.match(app, /max-w-\[110px\] sm:max-w-\[200px\]/);
+  assert.match(styles, /button\[aria-label\] \{ min-width: 2\.75rem; min-height: 2\.75rem; \}/);
+});
+
+test('shared dialogs and task inspector expose modal semantics and dismiss controls', () => {
+  assert.ok((app.match(/aria-modal="true"/g) || []).length >= 4);
+  assert.match(app, /aria-label="Command palette"/);
+  assert.match(app, /aria-label="Provider credential session"/);
+  assert.match(app, /aria-label="Account and age verification"/);
+  assert.match(app, /key-task-inspector/);
+  assert.match(app, /function useDialogKeyboard\(isOpen, onClose\)/);
+  assert.match(app, /event\.key === 'Escape'/);
+  assert.match(app, /event\.shiftKey && \(document\.activeElement === firstItem/);
+  assert.match(app, /previousFocus\.focus\(\)/);
+  assert.match(styles, /text-white.*var\(--key-ink\)/);
+  assert.match(styles, /text-slate-300.*var\(--key-ink\)/);
+  assert.match(styles, /text-slate-500"\] \{ color: var\(--key-muted\) !important/);
 });
 
 test('app shell styles preserve focus visibility and reduced-motion preferences', () => {
   assert.match(styles, /:focus-visible/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
+  assert.match(app, /role="region" aria-label="Privacy and storage notice"/);
+  assert.match(app, /toast\.type === 'error' \? 'alert' : 'status'/);
+  assert.match(styles, /key-toast--with-notice/);
 });
