@@ -1,6 +1,6 @@
 /* Focused visual polish for the primary orchestration workflow. */
 .key-orchestrator {
-  --key-accent: #2563eb;
+  --key-accent: var(--key-orchestration);
   --key-ink: #0f172a;
   --key-muted: #64748b;
 }
