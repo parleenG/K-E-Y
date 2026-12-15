@@ -249,7 +249,13 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
 
   const updateName = (value) => {
     const next = value.trim().slice(0, 24) || 'MAX';
-    setName(next); try { localStorage.setItem('key_max_display_name', next); } catch {}
+    setName(next);
+    try {
+      localStorage.setItem('key_max_display_name', next);
+    } catch {
+      // The in-memory name remains available when browser storage is disabled.
+      setName(next);
+    }
   };
 
   const toggleVoice = (enabled) => {
