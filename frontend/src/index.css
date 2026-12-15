@@ -2,20 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Pre-12 December light workspace foundation, with compatibility tokens
+   for the current feature components and Tailwind semantic utilities. */
 :root {
   color-scheme: light;
-  --key-canvas: #F5F4F0;
-  --key-surface: #FFFFFF;
-  --key-sidebar: #ECEBE5;
-  --key-ink: #202723;
-  --key-muted: #737B75;
-  --key-border: #E4E3DC;
-  --key-primary: #52665B;
-  --key-selection: #DCE5DD;
-  --key-attention: #D5A45B;
-  --key-error: #B85C55;
-  --key-success: #47745B;
-  --key-orchestration: #647B8B;
+  --key-canvas: #f8fafc;
+  --key-surface: #ffffff;
+  --key-sidebar: #f1f5f9;
+  --key-ink: #0f172a;
+  --key-muted: #64748b;
+  --key-border: #e2e8f0;
+  --key-primary: #2563eb;
+  --key-selection: #eff6ff;
+  --key-attention: #d97706;
+  --key-error: #dc2626;
+  --key-success: #059669;
+  --key-orchestration: #2563eb;
   --key-radius-control: 8px;
   --key-radius-panel: 12px;
   --key-radius-surface: 16px;
@@ -25,71 +27,70 @@
   --key-space-4: 16px;
   --key-space-6: 24px;
   --key-space-8: 32px;
-  --key-scrollbar: #C9CBC4;
-  --key-error-soft: #F9F0EF;
-  --key-error-border: #E6C1BC;
-  --key-error-strong: #873E3A;
-  --key-attention-strong: #6F5125;
-  --key-motion-fast: 140ms;
-  --key-motion-standard: 190ms;
-  --key-ease: cubic-bezier(0.2, 0, 0, 1);
+  --key-scrollbar: #cbd5e1;
   --key-font-interface: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --key-font-technical: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --key-neutral-50: 250 250 248;
-  --key-neutral-100: 245 244 240;
-  --key-neutral-200: 228 227 220;
-  --key-neutral-300: 211 211 202;
-  --key-neutral-400: 171 175 168;
-  --key-neutral-500: 115 123 117;
-  --key-neutral-600: 87 96 90;
-  --key-neutral-700: 63 73 67;
-  --key-neutral-800: 43 53 47;
-  --key-neutral-900: 32 39 35;
-  --key-neutral-950: 22 27 24;
-  --key-accent-50: 240 244 241;
-  --key-accent-100: 220 229 221;
-  --key-accent-200: 202 216 204;
-  --key-accent-300: 174 190 179;
-  --key-accent-400: 130 151 137;
-  --key-accent-500: 82 102 91;
-  --key-accent-600: 82 102 91;
-  --key-accent-700: 69 87 75;
-  --key-accent-800: 52 68 58;
-  --key-accent-900: 32 39 35;
-  --key-accent-950: 22 27 24;
-  --key-success-50: 238 244 239;
-  --key-success-100: 220 233 222;
-  --key-success-200: 193 216 198;
-  --key-success-300: 154 188 162;
-  --key-success-400: 104 151 116;
-  --key-success-500: 71 116 91;
-  --key-success-600: 71 116 91;
-  --key-success-700: 56 94 72;
-  --key-success-800: 42 70 54;
-  --key-success-900: 32 39 35;
-  --key-success-950: 22 27 24;
-  --key-attention-50: 250 247 240;
-  --key-attention-100: 246 238 222;
-  --key-attention-200: 234 213 179;
-  --key-attention-300: 222 187 131;
-  --key-attention-400: 213 164 91;
-  --key-attention-500: 213 164 91;
-  --key-attention-600: 162 119 55;
-  --key-attention-700: 111 81 37;
-  --key-attention-800: 82 62 36;
-  --key-attention-900: 48 40 30;
-  --key-attention-950: 28 25 21;
-  --key-error-50: 249 240 239;
-  --key-error-100: 243 224 221;
-  --key-error-200: 230 193 188;
-  --key-error-300: 213 154 147;
-  --key-error-400: 195 115 106;
-  --key-error-500: 184 92 85;
-  --key-error-600: 165 75 69;
-  --key-error-700: 135 62 58;
-  --key-error-800: 101 48 46;
-  --key-error-900: 52 35 34;
-  --key-error-950: 30 24 24;
+
+  --key-neutral-50: 248 250 252;
+  --key-neutral-100: 241 245 249;
+  --key-neutral-200: 226 232 240;
+  --key-neutral-300: 203 213 225;
+  --key-neutral-400: 148 163 184;
+  --key-neutral-500: 100 116 139;
+  --key-neutral-600: 71 85 105;
+  --key-neutral-700: 51 65 85;
+  --key-neutral-800: 30 41 59;
+  --key-neutral-900: 15 23 42;
+  --key-neutral-950: 2 6 23;
+
+  --key-accent-50: 239 246 255;
+  --key-accent-100: 219 234 254;
+  --key-accent-200: 191 219 254;
+  --key-accent-300: 147 197 253;
+  --key-accent-400: 96 165 250;
+  --key-accent-500: 59 130 246;
+  --key-accent-600: 37 99 235;
+  --key-accent-700: 29 78 216;
+  --key-accent-800: 30 64 175;
+  --key-accent-900: 30 58 138;
+  --key-accent-950: 23 37 84;
+
+  --key-success-50: 236 253 245;
+  --key-success-100: 209 250 229;
+  --key-success-200: 167 243 208;
+  --key-success-300: 110 231 183;
+  --key-success-400: 52 211 153;
+  --key-success-500: 16 185 129;
+  --key-success-600: 5 150 105;
+  --key-success-700: 4 120 87;
+  --key-success-800: 6 95 70;
+  --key-success-900: 6 78 59;
+  --key-success-950: 2 44 34;
+
+  --key-attention-50: 255 251 235;
+  --key-attention-100: 254 243 199;
+  --key-attention-200: 253 230 138;
+  --key-attention-300: 252 211 77;
+  --key-attention-400: 251 191 36;
+  --key-attention-500: 245 158 11;
+  --key-attention-600: 217 119 6;
+  --key-attention-700: 180 83 9;
+  --key-attention-800: 146 64 14;
+  --key-attention-900: 120 53 15;
+  --key-attention-950: 69 26 3;
+
+  --key-error-50: 254 242 242;
+  --key-error-100: 254 226 226;
+  --key-error-200: 254 202 202;
+  --key-error-300: 252 165 165;
+  --key-error-400: 248 113 113;
+  --key-error-500: 239 68 68;
+  --key-error-600: 220 38 38;
+  --key-error-700: 185 28 28;
+  --key-error-800: 153 27 27;
+  --key-error-900: 127 29 29;
+  --key-error-950: 69 10 10;
+
   font-family: var(--key-font-interface);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -103,11 +104,11 @@ html, body, #root {
   margin: 0;
 }
 
-html { background: var(--key-canvas); }
+html { background: #f8fafc; }
 
 body {
   min-height: 100vh;
-  background: var(--key-canvas);
+  background: #f8fafc;
   color: var(--key-ink);
   font-size: 14px;
   line-height: 1.5;

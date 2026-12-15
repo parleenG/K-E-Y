@@ -1,11 +1,11 @@
-.key-integrations,.key-agents{min-width:0;color:var(--key-ink)}
+.key-integrations,.key-agents{min-width:0;color:#0f172a}
 .key-integrations input,.key-integrations select,.key-agents input,.key-agents select,.key-agents textarea{min-width:0;max-width:100%}
 .key-integrations button,.key-agents button,.key-integrations a,.key-agents a{-webkit-tap-highlight-color:transparent}
-.key-integrations :focus-visible,.key-agents :focus-visible{outline:2px solid var(--key-accent);outline-offset:2px}
+.key-integrations :focus-visible,.key-agents :focus-visible{outline:2px solid #64748b;outline-offset:2px}
 .key-integrations img{display:block;max-width:100%}
 .key-integrations aside{overscroll-behavior:contain}
 .key-integrations main{min-width:0}
-.key-agents article{min-width:0;box-shadow:none}
+.key-agents article{min-width:0;box-shadow:0 1px 2px rgb(15 23 42 / 3%)}
 .key-agents article select{max-width:100%}
 .key-agents textarea{resize:vertical}
 @media(max-width:639px){.key-integrations .max-h-\[620px\]{max-height:19rem}.key-agents article{padding:0.9rem}}
