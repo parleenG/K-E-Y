@@ -4394,7 +4394,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+      className="key-auth-overlay fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -4678,11 +4678,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg('Invalid email or password.');
+        setErrorMsg(data?.error?.message || 'Invalid email or password. Check your details and try again.');
         return;
       }
-      const data = await res.json().catch(() => ({}));
       if (!data.user) throw new Error('Authentication succeeded without returning an account profile. Check the session before continuing.');
       onAuthSuccess?.(data.user);
       showToast('Signed in with HttpOnly session cookie.', 'success');
@@ -4721,9 +4721,10 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setErrorMsg(
-          data?.error?.code === 'AGE_GATE'
-            ? 'Registration denied: 18+ age verification failed on server.'
-            : 'Unable to complete registration. Verify your details and password length (12+ chars).'
+          data?.error?.message ||
+          (data?.error?.code === 'AGE_GATE'
+            ? 'Registration is unavailable because the 18+ age requirement was not met.'
+            : 'Unable to complete registration. Check the details and password requirements, then try again.')
         );
         return;
       }
@@ -4789,7 +4790,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="key-modal-panel w-full max-w-md rounded-surface bg-slate-900/95 border border-slate-800 p-5 text-slate-900 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto"
+        className="key-auth-dialog key-modal-panel w-full max-w-md rounded-surface bg-slate-900/95 border border-slate-800 p-5 text-slate-900 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto"
         role="dialog"
         aria-modal="true"
         aria-label="Account and age verification"
@@ -4873,6 +4874,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 <label className="block text-slate-300 mb-1">Email
                   <input
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -4883,6 +4885,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                 <label className="block text-slate-300 mb-1">Password
                   <input
                     type="password"
+                    autoComplete="current-password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -4926,6 +4929,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
                   <label className="block text-slate-300 mb-1">Password (12+ chars)
                     <input
                       type="password"
+                      autoComplete="new-password"
                       required
                       minLength={12}
                       value={password}
