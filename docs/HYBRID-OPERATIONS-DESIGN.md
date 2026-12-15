@@ -86,3 +86,18 @@ Added page-specific styling hooks and responsive visual treatments for Shared Me
 ### Implementation pass 3
 
 Applied additional responsive styling to My Builds and Help Center, including dark-theme surfaces, compact artifact navigation, and a mobile single-column support layout. Existing artifact generation, editing, preview, export and support content logic remains unchanged. No new runtime assets or dependencies were introduced.
+
+
+## Page reference decisions — pass 4
+
+- **Authentication:** focused account-access dialog in the hybrid operations shell. Server-issued HttpOnly sessions and the server-side 18+ gate remain authoritative.
+- **Landing page:** AxonOps AI and selected SaaS landing references translated into a product-led orchestration story. The workflow visual is explicitly illustrative, not live telemetry.
+- **Onboarding:** no separate onboarding flow is mounted in the current app. This pass does not invent setup steps or claim provider connections; onboarding remains a separate future integration task.
+
+### Implementation pass 4
+
+- Reworked the standalone LandingPage component into a responsive hybrid-operations entry experience and removed its automatic three-second transition. Parent app callbacks are required; App.jsx does not currently mount this component.
+- Restyled the existing authentication dialog for responsive mobile use and accessible focus states.
+- Updated sign-in and sign-up error handling to show the server's structured error message when available.
+- Preserved the 12-character password minimum, server-side 18+ eligibility gate, legal consent, optional marketing consent and HttpOnly session flow.
+- No new dependencies added. Validation pending.
