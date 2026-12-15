@@ -38,6 +38,10 @@ export default function MaxCompanion() {
   const [showPro, setShowPro] = useState(false);
   const endRef = useRef(null);
   const recognitionRef = useRef(null);
+  const busyRef = useRef(false);
+  const characterStateRef = useRef('idle');
+  busyRef.current = busy;
+  characterStateRef.current = characterState;
   const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const canListen = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
@@ -47,7 +51,7 @@ export default function MaxCompanion() {
     setCharacterState('greeting'); setEmotion('happy');
     const greetingTimer = window.setTimeout(() => setCharacterState('idle'), 1700);
     const wanderTimer = window.setInterval(() => {
-      if (!busy && !['listening', 'speaking', 'thinking', 'greeting'].includes(characterState)) {
+      if (!busyRef.current && !['listening', 'speaking', 'thinking', 'greeting'].includes(characterStateRef.current)) {
         setCharacterState('wandering');
         window.setTimeout(() => setCharacterState((current) => current === 'wandering' ? 'idle' : current), 1800);
       }
@@ -55,10 +59,10 @@ export default function MaxCompanion() {
     return () => { window.clearTimeout(greetingTimer); window.clearInterval(wanderTimer); };
   }, [open]);
 
-  const speak = (text) => {
+  const speak = (text, emotionOverride) => {
     if (!canSpeak || !voiceEnabled) return;
     window.speechSynthesis.cancel();
-    const mood = inferEmotion(text);
+    const mood = emotionOverride || inferEmotion(text);
     const style = voiceStyle(mood);
     const utterance = new SpeechSynthesisUtterance(text);
     const voices = window.speechSynthesis.getVoices();
@@ -111,10 +115,10 @@ export default function MaxCompanion() {
       const reply = String(payload.reply || '').trim();
       if (!reply) throw new Error('MAX returned an empty response.');
       setMessages((current) => [...current, { role: 'assistant', content: reply }].slice(-13));
-      const replyMood = inferEmotion(reply);
+      const replyMood = userMood === 'empathetic' ? 'empathetic' : inferEmotion(reply);
       setEmotion(replyMood);
       setCharacterState(replyMood === 'celebrating' ? 'celebrating' : replyMood === 'empathetic' ? 'concerned' : 'speaking');
-      speak(reply);
+      speak(reply, replyMood);
     } catch (err) {
       setError(err.message || 'MAX could not respond. Please try again.');
       setCharacterState('concerned'); setEmotion('empathetic');
