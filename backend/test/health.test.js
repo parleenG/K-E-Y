@@ -8,7 +8,7 @@ function startServer(port, nodeEnv = 'test') {
     env: {
       ...process.env,
       DATABASE_URL: '',
-            NODE_ENV: nodeEnv,
+      NODE_ENV: nodeEnv,
       API_HOST: '127.0.0.1',
       API_PORT: String(port)
     },
@@ -39,6 +39,7 @@ test('health endpoint reports API status and unconfigured database honestly', as
   assert.equal(body.status, 'degraded');
   assert.equal(body.checks.database, 'unavailable');
   assert.equal(body.checks.credentialStore, 'process_memory');
+  assert.equal(body.checks.taskWorker, 'not_configured');
   assert.equal(body.dependencies.credentialStore, 'process_memory');
   assert.equal(body.service, 'key-api');
   assert.equal(body.dependencies.database, 'not_configured');
