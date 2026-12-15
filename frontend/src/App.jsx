@@ -2215,7 +2215,7 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
   };
 
   return (
-    <div className="workspace-management space-y-5 min-w-0">
+    <div className="key-memory-workspace workspace-management space-y-5 min-w-0">
       <SectionHeader title="Shared Project Memory & Context" subtitle="Review and maintain project decisions and discoveries selectively retrieved by downstream agents." />
       <form onSubmit={handleSave} className="rounded-xl bg-white border border-slate-200 p-4 space-y-3 text-xs">
         <div className="font-semibold text-slate-900">Add project context</div>
@@ -2305,7 +2305,7 @@ function SessionsAndHistoryWorkspace({
   }, [sessions, search]);
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-history-workspace space-y-5 min-w-0">
       <SectionHeader
         title="Chat History & Execution Stream"
         subtitle="Resume previous multi-agent threads or inspect real-time orchestration telemetry."
@@ -2464,7 +2464,7 @@ function UsageCostWorkspace({ runs, workspaceId }) {
   };
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-usage-workspace space-y-5 min-w-0">
       <SectionHeader
         title="Usage & Cost Intelligence"
         subtitle="Run-level provider usage and estimated BYOK spend. Token counts are shown only when reported by the provider."
@@ -2701,7 +2701,7 @@ function ProjectsWorkspace({ projects, activeProjectId, onSelectProject, onCreat
   };
 
   return (
-    <div className="workspace-management space-y-5 min-w-0">
+    <div className="key-projects-workspace workspace-management space-y-5 min-w-0">
       <SectionHeader title="Projects & Isolated Workspaces" subtitle="Manage project names and scope while keeping runs, conversations and shared agent memory isolated." />
       <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 text-xs">
         <div className="font-semibold text-slate-900">Create a project</div>
@@ -2821,7 +2821,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
   };
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-legal-workspace space-y-5 min-w-0">
       <SectionHeader
         title="Legal, Privacy & Compliance Center"
         subtitle={`Public launch disclosures (Version ${catalog?.version || '2026.1.0'}) · Accessible without login.`}
@@ -3065,7 +3065,7 @@ function BillingAndPlansWorkspace({ authUser, workspaceId, showToast }) {
   };
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-billing-workspace space-y-5 min-w-0">
       <SectionHeader
         title="Plans, Entitlements & Billing"
         subtitle="Review the subscription details currently available for this workspace."
@@ -3212,7 +3212,7 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, provi
   }, [fetchMetrics]);
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-observability-workspace space-y-5 min-w-0">
       <SectionHeader
         title="Service & Workspace Telemetry"
         subtitle="Current API availability, server telemetry, and connected provider status."
@@ -3374,7 +3374,7 @@ function SettingsWorkspace({
   };
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="key-settings-workspace space-y-5 min-w-0">
       <SectionHeader
         title="System Settings, Team RBAC & Data Rights"
         subtitle="Configure DAG concurrency limits, workspace invitations, GDPR data export, and account erasure."
