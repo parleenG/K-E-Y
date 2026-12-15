@@ -4134,6 +4134,10 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const dialogRef = useDialogKeyboard(isOpen, onClose);
 
   useEffect(() => {
+    if (!isOpen) setKeyInput('');
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
     if (!hasLegacy) return;
@@ -4221,6 +4225,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
+      setKeyInput('');
       showToast(err.message || 'Unable to store provider credential.', 'error');
     } finally {
       setProbing(false);
