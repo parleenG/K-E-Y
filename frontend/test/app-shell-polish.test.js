@@ -99,8 +99,8 @@ test('dark mode uses a coherent product palette across shared components',()=>{
     '--key-muted: #98a7ba',
     '--key-border: #29374a'
   ]) assert.ok(themeTokens.includes(token),'missing dark theme token: '+token);
-  assert.match(themeTokens,/html\\[data-key-theme="dark"\\]/);
-  assert.match(styles,/html\\[data-key-theme="dark"\\] \\.key-app/);
+  assert.match(themeTokens,/html\[data-key-theme="dark"\]/);
+  assert.match(styles,/html\\[data-key-theme="dark"\\] \.key-app/);
   assert.match(styles,/\.max-panel__hero/);
   assert.match(styles,/\.max-message--user/);
   assert.match(styles,/\.max-composer/);
