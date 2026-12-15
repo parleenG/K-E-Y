@@ -6835,7 +6835,7 @@ Return ONLY valid JSON matching this schema:
       showToast={showToast}
     />
   ) : (
-    <div data-theme={theme} className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
+    <div data-theme={theme} className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900`}>
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 flex items-stretch bg-slate-900/35 lg:hidden"
@@ -7032,7 +7032,7 @@ Return ONLY valid JSON matching this schema:
       </aside>
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-key-canvas">
-          <header className="key-app-header min-h-14 px-3 sm:px-6 bg-key-surface border-b border-key-border flex items-center justify-between gap-2 shrink-0 z-20">
+          <header className="key-app-header h-12 px-4 sm:px-6 bg-white/85 backdrop-blur-md border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 z-20">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
