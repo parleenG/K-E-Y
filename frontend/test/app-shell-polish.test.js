@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../src/app-shell-polish.css', import.meta.url), 'utf8');
+const integrationStyles = await readFile(new URL('../src/integrations-workspace.css', import.meta.url), 'utf8');
 
 test('K.E.Y. app shell uses its own product identity', () => {
   assert.match(app, /K\.E\.Y\./);
@@ -79,4 +80,10 @@ test('session restoration is independent of health-check and has bounded timeout
   assert.match(app, /setTimeout\(\(\) => healthController\.abort\(\), 6000\)/);
   assert.match(app, /setTimeout\(\(\) => sessionController\.abort\(\), 8000\)/);
   assert.match(app, /\.finally\(\(\) => \{\s*clearTimeout\(sessionTimeout\);\s*if \(!cancelled\) setAuthCheckComplete\(true\);/);
+});
+
+
+test('integration workspace uses a valid escaped utility selector', () => {
+  assert.match(integrationStyles, /\.max-h-\\\[620px\\\]/);
+  assert.doesNotMatch(integrationStyles, /\.max-h-\\\\\[620px\\\\\]/);
 });
