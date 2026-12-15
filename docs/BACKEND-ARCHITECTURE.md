@@ -18,7 +18,7 @@ The server creates the process-local credential broker and rate limiter, configu
 | Prefix | Router source | Responsibility |
 | --- | --- | --- |
 | `/api/v1/auth` | `backend/src/routes/auth.js` | Registration, sign-in, session inspection/revocation and authentication middleware. |
-| `/api/v1/chat-sessions` | `backend/src/routes/chat-sessions.js` | Persisted chat-session metadata associated with workspace runs; not a general MAX message-stream service. |
+| `/api/v1/chat-sessions` | `backend/src/routes/chat-sessions.js` | Persisted K.E.Y chat-session metadata associated with workspace runs. |
 | `/api/v1/account` | `backend/src/routes/account.js` | Account profile, legal consent, export and deletion operations. |
 | `/api/v1/providers` | `backend/src/routes/providers.js` | Workspace-scoped provider connection metadata, credential validation, model discovery, session renewal and disconnect. |
 | `/api/v1/runs` | `backend/src/routes/runs.js` | Persisted run creation/status, task/run state, cancellation and event streaming. |
@@ -26,7 +26,7 @@ The server creates the process-local credential broker and rate limiter, configu
 | `/api/v1/builds` | `backend/src/routes/builds.js` | Versioned build artifacts and project source files. |
 | `/api/v1/workspace` | `backend/src/routes/workspace.js` | Projects, agents and project-scoped memory. |
 | `/api/v1/voice` | `backend/src/routes/voice.js` | Authenticated, bounded proxy operations for configured voice services. |
-| `/api/v1/max/chat` | `backend/src/routes/max-chat.js` | Authenticated managed MAX conversation endpoint. |
+
 
 Unknown `/api/*` routes return a structured `501 NOT_IMPLEMENTED`. The mounted route list is defined by `server.js`; do not assume a UI reference means a backend endpoint exists.
 
