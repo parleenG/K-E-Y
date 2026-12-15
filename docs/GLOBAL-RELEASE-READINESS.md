@@ -4,6 +4,41 @@ Status: **BLOCKED — do not publish a global production release until every cri
 
 This document is the release source of truth for the first public global release. A successful local frontend build is not sufficient. Every completed gate must link to a passing test, verified configuration, reviewed policy, or production deployment record.
 
+## Confirmed launch decisions and current environment
+
+- Launch target: **full global release with paid plans and every advertised capability enabled**. This is not a free-only or reduced-feature launch.
+- Selected architecture: **Vercel + Supabase + a managed Redis-compatible volatile broker**.
+- Existing Supabase project: zlmrqkndtwykunetuvnh, region ap-southeast-2, currently on the Free plan. Existing project data must be preserved; do not replace or reset this project as a shortcut.
+- Connected Vercel team is currently on Hobby and has no K.E.Y. Git-linked project or deployment. Vercel Hobby is restricted to personal/non-commercial use; a commercial launch therefore requires an approved eligible plan before production use. See https://vercel.com/docs/plans and https://vercel.com/pricing.
+- Supabase Free does not include automatic daily database backups. Supabase documents daily backups with seven days of retention on Pro; the current production-data plan must include verified off-site backups and a restore rehearsal. See https://supabase.com/docs/guides/platform/backups.
+- Vercel documents Services and Daemons for running app services and background workers. Validate their availability, region, resource limits, and costs for the selected team before relying on them; do not assume a persistent worker can run as a request function. See https://vercel.com/docs/daemons.
+- The live application-owned public.schema_migrations ledger was read without modification. It contains 33 applied migration filenames, including the two historical duplicate numeric prefixes (010_* and 013_*) and the applied MAX/provider migrations through 031_*. The recovered sources are in this PR branch. Migration 032_account_consent_reads_and_telemetry.sql is not applied.
+- Latest GitHub Actions attempts still terminate before any workflow step is reported. Existing issue #81 tracks runner initialization; this is an Actions execution/availability blocker, not evidence of an application test failure.
+- Supabase project health checks completed. Current advisor output includes an informational RLS-enabled/no-policy notice for the private migration ledger and unused-index notices; no critical or warning security findings were returned by that check.
+- No purchases, plan upgrades, domain registrations, production deployments, production migrations, or live schema changes are authorized by these decisions.
+
+## Dependency-ordered implementation roadmap
+
+1. **Migration and CI integrity** — review PR #107; verify all 33 applied migration sources against the application ledger; execute the complete migration chain on an isolated disposable PostgreSQL database; test migration 032 there; resolve GitHub Actions runner startup and obtain exact-head CI evidence.
+2. **Identity, legal delivery, and account lifecycle** — implement versioned legal-policy delivery, email verification, password recovery, account export/deletion, and verified transactional email. These depend on approved legal content, a verified sender domain/provider, retention rules, and support/security contact details.
+3. **Security and operational resilience** — complete two-tenant isolation tests, auth/session and origin/CSRF review, secret redaction/non-persistence tests, Redis outage/reconnect tests, worker retry/idempotency tests, backup automation, isolated restore rehearsal, monitoring, alerts, and incident/rollback runbooks.
+4. **Paid product services** — finish billing provider integration, signed webhook handling, subscription lifecycle, invoices/refunds/tax configuration, authoritative plan/usage enforcement, and MAX managed inference. Preserve provider limits: Free 2, Plus 4, Pro 7, Team 15, Ultimate unlimited. Never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
+5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, MAX monitoring/alerts/subscription capabilities, and any other advertised workflow. Every visible feature must have a real tested backend path.
+6. **Production topology** — configure Vercel frontend/API/services and worker daemon (or a separately approved compatible worker runtime), Supabase production controls, managed Redis with TLS/auth/private networking/noeviction and persistence disabled, environment isolation, DNS/domain, and operational monitoring. Verify regions and latency before finalizing topology.
+7. **Global release certification** — run backend/frontend/integration/E2E tests on exact release commit; mobile/desktop/browser/accessibility checks; two-account isolation; billing test-mode scenarios; load/resilience/security scans; restore drill; legal/privacy review for target jurisdictions; and a signed release checklist.
+8. **Controlled launch** — only after the user approves the quoted recurring/usage costs, plan upgrades, domain, final production migration plan, and exact deployment commit. Stage, smoke-test, monitor, and retain rollback capability before promoting.
+
+## Decisions still required before production provisioning
+
+- Vercel plan upgrade approval and an acceptable monthly/usage ceiling.
+- Supabase plan/compute approval and acceptable monthly/usage ceiling; backup and recovery requirements.
+- Managed Redis vendor/region/plan and spend ceiling.
+- Domain name and registration approval.
+- Transactional email provider and verified sender/support/security addresses.
+- Billing provider, merchant eligibility, currencies, tax/invoice and refund policies.
+- MAX managed inference provider/model, region, and spend ceiling.
+- Target launch jurisdictions and approved legal policy text.
+
 ## Verified engineering baseline
 
 - Repository: `parleenG/K-E-Y`.
@@ -35,10 +70,10 @@ This document is the release source of truth for the first public global release
 
 ### 2. Production infrastructure and deployment
 
-- [ ] Select the production hosting platform and create isolated production, preview, and staging environments.
+- [ ] Obtain approval for the required commercial Vercel plan and provision isolated production, preview, and staging environments.
 - [ ] Deploy the React frontend, Express API, and background worker as separate services with health checks and restart policies.
 - [ ] Provision a private Redis-compatible broker shared by API and worker. Require TLS, authentication, private networking, `noeviction`, and disabled RDB/AOF persistence for volatile credentials and rate-limit state.
-- [ ] Configure Supabase PostgreSQL with restricted API and worker connection strings. Keep migration credentials separate and unavailable to application runtime services.
+- [ ] Approve and configure a production-capable Supabase plan/compute tier with verified backups; retain the existing project/data and use restricted API and worker connection strings. Keep migration credentials separate and unavailable to application runtime services.
 - [ ] Configure production environment variables, trusted proxy topology, allowed origins, secure cookies, request limits, and TLS.
 - [ ] Register the approved global brand domain only after naming and legal clearance; configure DNS, HTTPS, redirects, renewal, and domain monitoring.
 - [ ] Configure automated backups, retention, point-in-time recovery where available, and complete a documented restore rehearsal.
@@ -94,7 +129,7 @@ This document is the release source of truth for the first public global release
 ## Decisions and access required before production setup
 
 - Approved company/product brand and legally cleared domain.
-- Hosting platform and acceptable monthly infrastructure budget.
+- Approved Vercel plan and acceptable monthly/usage ceiling; approved Supabase plan/compute and managed Redis budget.
 - Verified sender/support email and legal publisher/controller contact details.
 - Reviewed Terms/Privacy text and confirmed launch jurisdictions.
 - Production Redis-compatible service and restricted database connection details.
