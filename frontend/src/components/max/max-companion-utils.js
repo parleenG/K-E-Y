@@ -46,7 +46,6 @@ export const proFeatureDescriptions = Object.freeze([
   'Proactive alerts and guided navigation'
 ]);
 
-
 const NAVIGATION_INTENTS = Object.freeze([
   { id: 'orchestrator', label: 'Orchestrator', aliases: ['orchestrator', 'build workspace', 'new build'] },
   { id: 'my-builds', label: 'My Builds', aliases: ['my builds', 'saved builds', 'build library'] },
@@ -66,9 +65,9 @@ const NAVIGATION_INTENTS = Object.freeze([
 
 export function resolveNavigationIntent(text = '') {
   const value = String(text).trim().toLowerCase().replace(/[.!?]+$/, '');
-  const match = value.match(/^(?:please\\s+)?(?:open|go to|take me to|navigate to|switch to|show me)\\s+(?:the\\s+)?(.+)$/i);
+  const match = value.match(/^(?:please\s+)?(?:open|go to|take me to|navigate to|switch to|show me)\s+(?:the\s+)?(.+)$/i);
   if (!match) return null;
-  const target = match[1].replace(/\\s+(?:page|section|workspace)$/, '').trim();
+  const target = match[1].replace(/\s+(?:page|section|workspace)$/, '').trim();
   const route = NAVIGATION_INTENTS.find((item) => item.aliases.includes(target));
   return route ? { id: route.id, label: route.label } : null;
 }
@@ -78,10 +77,10 @@ export function isBuildObjective(text = '') {
   if (!value) return false;
   const verbs = '(?:build|create|develop|implement|generate|make|execute|run)';
   return [
-    new RegExp('^(?:please\\\\s+)?' + verbs + '\\\\b', 'i'),
-    new RegExp('^(?:could you|can you|would you)\\\\s+(?:please\\\\s+)?' + verbs + '\\\\b', 'i'),
-    new RegExp('\\\\bi want (?:you\\\\s+)?to\\\\s+' + verbs + '\\\\b', 'i'),
-    new RegExp('\\\\bi need you to\\\\s+' + verbs + '\\\\b', 'i'),
-    new RegExp('\\\\bhelp (?:me|us)\\\\s+(?:to\\\\s+)?' + verbs + '\\\\b', 'i')
+    new RegExp('^(?:please\\s+)?' + verbs + '\\b', 'i'),
+    new RegExp('^(?:could you|can you|would you)\\s+(?:please\\s+)?' + verbs + '\\b', 'i'),
+    new RegExp('\\bi want (?:you\\s+)?to\\s+' + verbs + '\\b', 'i'),
+    new RegExp('\\bi need you to\\s+' + verbs + '\\b', 'i'),
+    new RegExp('\\bhelp (?:me|us)\\s+(?:to\\s+)?' + verbs + '\\b', 'i')
   ].some((pattern) => pattern.test(value));
 }
