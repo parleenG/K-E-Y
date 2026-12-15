@@ -7572,7 +7572,7 @@ Return ONLY valid JSON matching this schema:
         onNewChat={handleNewChat}
       />
 
-      <MaxCompanion userName={authUser?.name || ''} />
+      <MaxCompanion />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
