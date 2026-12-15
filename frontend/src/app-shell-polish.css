@@ -1,119 +1,15 @@
-/* Quiet Precision shell refinements. Shared values live in index.css. */
-.key-app {
-  --key-accent: var(--key-primary);
-  --key-accent-soft: var(--key-selection);
-  scrollbar-color: var(--key-scrollbar) transparent;
-}
-
-.key-app-header { padding-top: env(safe-area-inset-top); }
-
-.key-app button,
-.key-app a,
-.key-app input,
-.key-app select,
-.key-app textarea {
-  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-  transition-duration: var(--key-motion-fast);
-  transition-timing-function: var(--key-ease);
-}
-
-.key-app button:disabled { cursor: not-allowed; opacity: 0.55; }
-.key-primary-action:hover:not(:disabled) { filter: brightness(0.94); }
-
-.key-app main button[class~="bg-slate-900"],
-.key-app main a[class~="bg-slate-900"] {
-  background-color: var(--key-primary);
-}
-.key-app main button[class~="bg-slate-900"]:hover:not(:disabled),
-.key-app main a[class~="bg-slate-900"]:hover { background-color: color-mix(in srgb, var(--key-primary) 88%, var(--key-ink)); }
-
+/* Global shell polish: K.E.Y. identity, navigation and status affordances. */
 .key-mobile-nav {
   overscroll-behavior: contain;
-  padding-top: max(1rem, env(safe-area-inset-top));
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-  animation: key-sheet-in var(--key-motion-standard) var(--key-ease) both;
 }
-
 .key-mobile-nav :focus-visible,
 .key-shell-status:focus-visible {
-  outline: 2px solid var(--key-accent);
+  outline: 2px solid #64748b;
   outline-offset: 2px;
 }
-
-.key-shell-status { white-space: nowrap; }
-.key-toast { bottom: max(1rem, env(safe-area-inset-bottom)) !important; }
-.key-toast--with-notice { bottom: calc(9rem + env(safe-area-inset-bottom)) !important; }
-
-.key-app main h1 {
-  color: var(--key-ink);
-  font-size: clamp(1.5rem, 2.2vw, 1.875rem);
-  font-weight: 650;
-  line-height: 1.18;
-  letter-spacing: -0.035em;
+.key-shell-status {
+  white-space: nowrap;
 }
-
-.key-app main h2 {
-  font-weight: 620;
-  line-height: 1.35;
-  letter-spacing: -0.015em;
-}
-
-.key-app main h3 { font-weight: 620; line-height: 1.4; }
-.key-app button[aria-label] { min-width: 2.25rem; min-height: 2.25rem; }
-.key-app--orchestration [data-run-status="planning"],
-.key-app--orchestration [data-run-status="running"] {
-  background: color-mix(in srgb, var(--key-orchestration) 11%, var(--key-surface));
-  border-color: color-mix(in srgb, var(--key-orchestration) 30%, var(--key-border));
-  color: color-mix(in srgb, var(--key-orchestration) 84%, var(--key-ink));
-}
-.key-task-inspector { padding-bottom: env(safe-area-inset-bottom); animation: key-drawer-in var(--key-motion-standard) var(--key-ease) both; }
-
-@keyframes key-drawer-in {
-  from { opacity: 0.85; transform: translateX(10px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-.key-modal-panel {
-  background-color: var(--key-surface) !important;
-  border-color: var(--key-border) !important;
-  color: var(--key-ink) !important;
-}
-
-.key-modal-panel [class~="text-white"] { color: var(--key-ink) !important; }
-.key-modal-panel [class~="text-slate-100"],
-.key-modal-panel [class~="text-slate-200"],
-.key-modal-panel [class~="text-slate-300"] { color: var(--key-ink) !important; }
-.key-modal-panel [class~="text-slate-400"],
-.key-modal-panel [class~="text-slate-500"] { color: var(--key-muted) !important; }
-
-.key-modal-panel [class~="bg-slate-950"],
-.key-modal-panel [class~="bg-slate-900"],
-.key-modal-panel [class~="bg-slate-900/95"] {
-  background-color: var(--key-canvas) !important;
-}
-
-.key-modal-panel [class~="border-slate-800"] { border-color: var(--key-border) !important; }
-.key-modal-panel [class~="text-blue-400"],
-.key-modal-panel [class~="text-blue-300"] { color: var(--key-primary) !important; }
-.key-modal-panel button[class~="bg-blue-600"] { color: #fff !important; }
-.key-modal-panel button[class~="bg-blue-600/20"] { color: var(--key-primary) !important; }
-.key-modal-panel input { background: var(--key-surface) !important; color: var(--key-ink) !important; border-color: var(--key-border) !important; }
-.key-modal-panel [class~="bg-rose-950/70"] { background: var(--key-error-soft) !important; border-color: var(--key-error-border) !important; }
-.key-modal-panel [class~="text-rose-200"] { color: var(--key-error-strong) !important; }
-.key-modal-panel [class~="text-emerald-300"] { color: var(--key-success) !important; }
-
-@keyframes key-sheet-in {
-  from { opacity: 0.8; transform: translateY(-6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@media (max-width: 640px) {
-  .key-app { font-size: 13px; }
-  .key-app main { padding-inline: 1rem; }
-  .key-app main { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
-  .key-app button[aria-label] { min-width: 2.75rem; min-height: 2.75rem; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .key-mobile-nav,
   .key-mobile-nav *,
