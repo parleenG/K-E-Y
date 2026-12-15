@@ -208,8 +208,10 @@ const SERVER_MANAGED_PROVIDER_IDS = new Set([
 
 function normalizeStoredProviders(value) {
   if (!Array.isArray(value)) return [];
-  return value.map((provider) => {
-    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider?.typeId)) return provider;
+  return value
+    .filter((provider) => provider && typeof provider === 'object' && !Array.isArray(provider))
+    .map((provider) => {
+    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider.typeId)) return provider;
     return {
       ...provider,
       enabled: false,
