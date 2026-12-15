@@ -41,3 +41,20 @@ test('model controls distinguish local preferences from verified provider connec
   assert.doesNotMatch(source,/Server catalogue/);
   assert.doesNotMatch(source,/routing pool/);
 });
+
+test('cloud provider badges never claim a connection without a server credential session',()=>{
+  assert.match(source,/const DEFAULT_PROVIDERS = \[\];/);
+  assert.match(source,/supportsZeroKeyRuntime: false/);
+  assert.match(source,/Connect with your own Google AI API key/);
+  assert.match(source,/function normalizeStoredProviders/);
+  assert.match(source,/enabled: false,[\s\S]*?status: 'needs_reconnect'/);
+  assert.match(source,/const SERVER_MANAGED_PROVIDER_IDS = new Set/);
+  assert.match(source,/function reconcileServerProviders/);
+  assert.match(source,/!SERVER_MANAGED_PROVIDER_IDS\.has\(provider\.typeId\)/);
+  assert.doesNotMatch(source,/Runtime \/ BYOK Ready/);
+});
+
+test('server provider list is authoritative and clears stale cloud connection badges',()=>{
+  assert.match(source,/setProviders\(\(previous\) => reconcileServerProviders\(previous, data\.connections\)\)/);
+  assert.match(source,/setProviders\(\(previous\) => reconcileServerProviders\(previous, providerData\.connections\)\)/);
+});
