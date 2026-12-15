@@ -76,3 +76,13 @@ The next workspace pages follow the previously selected reference library:
 ### Implementation pass 2
 
 Added page-specific styling hooks and responsive visual treatments for Shared Memory, Chat History, Usage & Cost, Projects, Plans & Billing, SRE & Telemetry, Legal & Privacy, and Settings. Existing data, controls, permission checks, backend calls and billing entitlement logic are unchanged. Mobile ledger tables scroll within their own containers. No new dependencies were added. Validation remains pending.
+
+
+## Page reference decisions — pass 3
+
+- **My Builds:** Cursor + Lovable — prioritize artifact navigation, preview, source and export actions over dashboard-style metrics.
+- **Help Center:** Intercom — support search and section navigation with a readable article area.
+
+### Implementation pass 3
+
+Applied additional responsive styling to My Builds and Help Center, including dark-theme surfaces, compact artifact navigation, and a mobile single-column support layout. Existing artifact generation, editing, preview, export and support content logic remains unchanged. No new runtime assets or dependencies were introduced.
