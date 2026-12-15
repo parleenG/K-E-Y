@@ -88,16 +88,21 @@ Added page-specific styling hooks and responsive visual treatments for Shared Me
 Applied additional responsive styling to My Builds and Help Center, including dark-theme surfaces, compact artifact navigation, and a mobile single-column support layout. Existing artifact generation, editing, preview, export and support content logic remains unchanged. No new runtime assets or dependencies were introduced.
 
 
-## Page reference decisions — pass 4
+## Authentication entry — dedicated sign-in, then workspace
 
-- **Authentication:** focused account-access dialog in the hybrid operations shell. Server-issued HttpOnly sessions and the server-side 18+ gate remain authoritative.
-- **Landing page:** AxonOps AI and selected SaaS landing references translated into a product-led orchestration story. The workflow visual is explicitly illustrative, not live telemetry.
-- **Onboarding:** no separate onboarding flow is mounted in the current app. This pass does not invent setup steps or claim provider connections; onboarding remains a separate future integration task.
+- K.E.Y. opens on a focused sign-in experience; there is no marketing landing page in the application flow.
+- The sign-in surface uses the approved graphite/steel-blue operations identity, with a concise product statement and a direct account form.
+- Returning users with a valid HttpOnly session proceed directly to the workspace after the session check.
+- Signed-out users remain on the authentication entry until sign-in or registration succeeds.
+- Sign-up remains available from the same screen. The server-side 18+ eligibility gate, password minimum, legal consent and optional marketing consent remain authoritative.
+- No mock provider setup, workspace activity or telemetry is presented on the authentication screen.
+- Onboarding remains unimplemented until a real first-run setup contract is available.
 
-### Implementation pass 4
+### Implementation pass 5
 
-- Reworked the standalone LandingPage component into a responsive hybrid-operations entry experience and removed its automatic three-second transition. Parent app callbacks are required; App.jsx does not currently mount this component.
-- Restyled the existing authentication dialog for responsive mobile use and accessible focus states.
-- Updated sign-in and sign-up error handling to show the server's structured error message when available.
-- Preserved the 12-character password minimum, server-side 18+ eligibility gate, legal consent, optional marketing consent and HttpOnly session flow.
-- No new dependencies added. Validation pending.
+- Reused the existing authentication handlers and session bootstrap; no second auth system was introduced.
+- Added a full-screen responsive sign-in entry for signed-out users and gated the workspace until the initial session check completes.
+- Returning authenticated sessions bypass the sign-in screen and enter the existing workspace.
+- Preserved structured server errors, HttpOnly cookies, password requirements, registration age verification and consent handling.
+- Added restrained entrance motion with reduced-motion support. No new dependencies.
+- Production build, lint, automated tests and browser/device QA remain unverified.
