@@ -16,7 +16,7 @@ test('registration keeps the current age gate and sends date of birth for server
 
 test('account dialog exposes only supported sign-in methods and truthful service states', () => {
   assert.doesNotMatch(source, /\/api\/auth\/(?:forget-password|two-factor\/enable|email-otp\/send)/);
-  assert.match(source, /Email-code sign-in and password recovery are unavailable on this server/);
+  assert.match(source, /Email verification and password recovery are not configured yet; account recovery is unavailable in this beta/);
   assert.match(source, /Two-factor setup is unavailable because this server does not provide a 2FA endpoint/);
   assert.match(source, /minLength=\{12\}/);
   assert.match(source, /if \(!response\.ok\) throw new Error\('The server did not revoke this session/);
