@@ -1951,7 +1951,7 @@ function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask
   const tasks = activeRun?.tasks || [];
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="key-tasks-workspace space-y-4 min-w-0">
       <SectionHeader
         title="Tasks & Live Agent Topology"
         subtitle={
