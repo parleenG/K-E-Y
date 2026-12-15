@@ -149,12 +149,16 @@ function Arm({ side, state, reducedMotion }) {
     if (!upper.current || !forearm.current || reducedMotion) return;
     const t = clock.getElapsedTime();
     const wave = state === 'greeting' && isLeft;
-    const explain = (state === 'speaking' || state === 'explaining') && (isLeft || !isLeft);
+    const explain = state === 'speaking' || state === 'explaining';
     const celebrate = state === 'celebrating';
     const reassure = state === 'concerned' && isLeft;
+    const listening = state === 'listening' && !isLeft;
+    const curious = (state === 'curious' || state === 'listening') && isLeft;
     upper.current.rotation.z = celebrate ? (isLeft ? 0.9 : -0.9) + Math.sin(t * 3) * 0.08
       : wave ? 0.72 + Math.sin(t * 5) * 0.18
       : reassure ? 0.34 + Math.sin(t * 1.5) * 0.04
+      : listening ? -0.28 + Math.sin(t * 2.2) * 0.035
+      : curious ? 0.42 + Math.sin(t * 2.4) * 0.045
       : (isLeft ? 0.12 : -0.12) + (explain ? Math.sin(t * 3.2 + (isLeft ? 0 : Math.PI)) * 0.2 : 0);
     forearm.current.rotation.z = celebrate ? Math.sin(t * 3.8) * 0.18 : wave ? Math.sin(t * 5) * 0.22 : explain ? Math.sin(t * 3.2) * 0.16 : 0;
   });
