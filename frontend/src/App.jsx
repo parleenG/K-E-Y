@@ -2967,13 +2967,13 @@ function BillingAndPlansWorkspace() {
           <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">$0 · Always free</span>
         </div>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
-          {['AI orchestration and multi-agent workflows','My Builds and project memory','All supported BYOK provider connections','MAX companion when managed inference is configured','Usage history and workspace tools','No subscription or upgrade required'].map((feature) => (
+          {['AI orchestration and multi-agent workflows','My Builds and project memory','All supported BYOK provider connections','Usage history and workspace tools','No subscription or upgrade required'].map((feature) => (
             <li key={feature} className="flex items-start gap-2"><Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /><span>{feature}</span></li>
           ))}
         </ul>
       </section>
       <p className="text-xs leading-relaxed text-slate-500">
-        Provider API usage is billed by the AI provider under your own provider account when you use BYOK. K.E.Y. does not store provider keys in persistent application storage. MAX uses K.E.Y.-managed inference and may be temporarily unavailable if its platform service is not configured.
+        Provider API usage is billed by the AI provider under your own provider account when you use BYOK. K.E.Y. does not store provider keys in persistent application storage.
       </p>
     </div>
   );
