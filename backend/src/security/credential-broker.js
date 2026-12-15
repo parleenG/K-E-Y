@@ -4,6 +4,7 @@ const DEFAULT_TTL_SECONDS=24*60*60;
 const MIN_TTL_SECONDS=60;
 const MAX_TTL_SECONDS=7*24*60*60;
 const MAX_RATE_LIMIT_ENTRIES=50000;
+const MAX_CREDENTIAL_SESSIONS=10000;
 
 export class CredentialBrokerConfigurationError extends Error {
   constructor(message='The in-memory credential store is unavailable.') {
@@ -30,7 +31,7 @@ function ttlSeconds(value=process.env.KEY_CREDENTIAL_SESSION_TTL_SECONDS) {
   return parsed;
 }
 
-export function createCredentialBroker({ttl=DEFAULT_TTL_SECONDS,now=()=>Date.now(),maxRateLimitEntries=MAX_RATE_LIMIT_ENTRIES}={}) {
+export function createCredentialBroker({ttl=DEFAULT_TTL_SECONDS,now=()=>Date.now(),maxRateLimitEntries=MAX_RATE_LIMIT_ENTRIES,maxCredentialSessions=MAX_CREDENTIAL_SESSIONS}={}) {
   const sessionTtl=ttlSeconds(ttl);
   const sessions=new Map();
   const rateLimits=new Map();
@@ -46,8 +47,13 @@ export function createCredentialBroker({ttl=DEFAULT_TTL_SECONDS,now=()=>Date.now
       const error=new Error('Provider credential is invalid.');error.code='INVALID_CREDENTIAL';error.status=400;throw error;
     }
     pruneExpired();
+    const key=scopeKey(scope);
+    if(!sessions.has(key)&&sessions.size>=maxCredentialSessions) {
+      const error=new CredentialBrokerConfigurationError('The in-memory provider session capacity has been reached.');
+      error.code='CREDENTIAL_SESSION_CAPACITY_REACHED';throw error;
+    }
     const expiresAt=now()+sessionTtl*1000;
-    sessions.set(scopeKey(scope),{secret,expiresAt});
+    sessions.set(key,{secret:secret.trim(),expiresAt});
     return {expiresAt:new Date(expiresAt).toISOString(),ttlSeconds:sessionTtl};
   }
   async function get(scope) {
