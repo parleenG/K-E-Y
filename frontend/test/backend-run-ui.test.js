@@ -17,6 +17,7 @@ test('orchestration monitors authoritative backend run state and task events',()
   assert.match(app,/new EventSource\(/);
   assert.match(app,/addEventListener\('run_event'/);
   assert.match(app,/snapshot\.run\.status/);
+  assert.doesNotMatch(app,/\/api\/v1\/events\/stream/);
 });
 
 test('final synthesis is a real dependency-gated backend task',()=>{
