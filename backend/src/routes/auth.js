@@ -6,6 +6,7 @@ import { withUserTransaction } from '../db/pool.js';
 
 const scrypt=promisify(scryptCallback);
 const SESSION_DAYS=30;
+const TERMS_DOCUMENT_VERSION='2026.1.0';
 const SESSION_MS=SESSION_DAYS*24*60*60*1000;
 const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DUMMY_SALT=Buffer.from('key-auth-dummy-salt');
@@ -130,6 +131,9 @@ export function createAuthRouter({
     const displayName=typeof req.body?.displayName==='string'?req.body.displayName.trim().slice(0,80):'';
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254) throw new AuthInputError('Enter a valid email address.');
     if(!displayName) throw new AuthInputError('Display name is required.');
+    if(req.body?.termsAccepted!==true||req.body?.termsVersion!==TERMS_DOCUMENT_VERSION) {
+      throw new AuthInputError('Accept the current Terms & Privacy Policy before creating an account.',400,'TERMS_REQUIRED');
+    }
     // The shipped product currently declares an 18+ gate. The server enforces
     // it independently of the browser and stores evidence, not the DOB itself.
     if(!validAdultDateOfBirth(req.body?.dateOfBirth)) {
@@ -144,6 +148,10 @@ export function createAuthRouter({
       const inserted=await db.query(
         "INSERT INTO users (id,email,display_name,password_hash,age_attested_at,age_policy_version) VALUES ($1,$2,$3,$4,now(),'18-plus-v1') RETURNING id,email,display_name,email_verified_at,age_attested_at,created_at",
         [userId,email,displayName,passwordHash]
+      );
+      await db.query(
+        'INSERT INTO account_consents (id,user_id,document_type,document_version,granted,lawful_basis) VALUES ($1,$2,$3,$4,true,$5)',
+        [randomUUID(),userId,'terms_and_privacy_bundle',TERMS_DOCUMENT_VERSION,'contract']
       );
       const workspaceName=displayName+"'s workspace";
       await db.query('INSERT INTO workspaces (id,name,slug,owner_user_id) VALUES ($1,$2,$3,$4)',
