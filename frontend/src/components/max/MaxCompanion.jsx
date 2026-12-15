@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Max3DCharacter } from './Max3DCharacter.jsx';
 import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
 
@@ -45,6 +45,13 @@ export default function MaxCompanion() {
   const characterStateRef = useRef('idle');
   busyRef.current = busy;
   characterStateRef.current = characterState;
+  const closeCompanion = useCallback(() => {
+    recognitionRef.current?.stop?.();
+    window.speechSynthesis?.cancel?.();
+    requestRef.current?.abort?.();
+    window.clearTimeout(stateTimerRef.current);
+    setOpen(false);
+  }, []);
   const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const canListen = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
@@ -74,7 +81,7 @@ export default function MaxCompanion() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  }, [open, closeCompanion]);
 
   useEffect(() => () => {
     recognitionRef.current?.stop?.();
@@ -179,14 +186,6 @@ export default function MaxCompanion() {
   const updateName = (value) => {
     const next = value.trim().slice(0, 24) || 'MAX';
     setName(next); try { localStorage.setItem('key_max_display_name', next); } catch {}
-  };
-
-  const closeCompanion = () => {
-    recognitionRef.current?.stop?.();
-    window.speechSynthesis?.cancel?.();
-    requestRef.current?.abort?.();
-    window.clearTimeout(stateTimerRef.current);
-    setOpen(false);
   };
 
   return (
