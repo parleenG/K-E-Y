@@ -699,3 +699,76 @@ button { -webkit-tap-highlight-color: transparent; }
     grid-template-columns: minmax(0,1fr) !important;
   }
 }
+
+
+/* --------------------------------------------------------------------------
+   Reference-led page systems — third implementation pass
+   -------------------------------------------------------------------------- */
+
+/* My Builds — Cursor/Lovable: artifact-first workspace, not a project KPI board. */
+.key-app .key-builds { gap: 16px; }
+.key-app .key-builds > header { padding-bottom: 14px; border-bottom: 1px solid var(--key-border); }
+.key-app .key-builds__toolbar {
+  border: 1px solid var(--key-border); border-radius: 10px;
+  background: var(--key-surface); box-shadow: none;
+}
+.key-app .key-builds__library,
+.key-app .key-builds__detail {
+  border-color: var(--key-border); border-radius: 11px;
+  background: var(--key-surface); box-shadow: 0 2px 9px rgba(25,43,57,.035);
+}
+.key-app .key-builds__item button { border-radius: 8px; }
+.key-app .key-builds__item button[aria-current="true"],
+.key-app .key-builds__item button[aria-selected="true"] {
+  background: var(--key-selection); color: var(--key-ink);
+}
+.key-app .key-builds__preview-stage {
+  background: #e5edf2; border: 1px solid var(--key-border);
+  border-radius: 9px;
+}
+.key-app .key-builds__metric { padding: 8px 0; }
+.key-app .key-builds__empty {
+  border: 1px dashed #bac8d2; border-radius: 11px;
+  background: var(--key-surface-raised);
+}
+.key-app[data-theme="dark"] .key-builds__preview-stage { background: #0f1921; }
+.key-app[data-theme="dark"] .key-builds__empty { background: #1d2a35; border-color: #405361; }
+
+/* Help Center — Intercom-inspired support index with clear reading hierarchy. */
+.key-app .key-help { max-width: 1240px; margin-inline: auto; }
+.key-app .key-help .hc-header {
+  border-bottom: 1px solid var(--key-border);
+  padding-bottom: 18px; margin-bottom: 16px;
+}
+.key-app .key-help .hc-header h1 { letter-spacing: -.05em; }
+.key-app .key-help .hc-status-note {
+  border-radius: 10px; border-color: var(--key-border);
+  background: var(--key-surface-raised);
+}
+.key-app .key-help .hc-layout { gap: 18px; }
+.key-app .key-help .hc-sidebar {
+  border-color: var(--key-border); border-radius: 10px;
+}
+.key-app .key-help .hc-sidebar button[aria-current="page"],
+.key-app .key-help .hc-sidebar button[aria-pressed="true"] {
+  background: var(--key-selection); color: var(--key-ink);
+}
+.key-app .key-help .hc-content,
+.key-app .key-help .hc-article {
+  min-width: 0;
+}
+.key-app .key-help input { min-height: 36px; }
+.key-app .key-help button { transition: background-color .16s ease, border-color .16s ease, color .16s ease; }
+.key-app[data-theme="dark"] .key-help .hc-status-note,
+.key-app[data-theme="dark"] .key-help .hc-sidebar {
+  background: var(--key-surface); border-color: var(--key-border);
+}
+.key-app[data-theme="dark"] .key-help .hc-sidebar button[aria-current="page"],
+.key-app[data-theme="dark"] .key-help .hc-sidebar button[aria-pressed="true"] {
+  background: #263b4b; color: #d7e6f0;
+}
+@media (max-width: 760px) {
+  .key-app .key-help .hc-layout { grid-template-columns: minmax(0,1fr); }
+  .key-app .key-help .hc-sidebar { position: static; width: 100%; }
+  .key-app .key-builds__preview-stage { min-height: 300px; }
+}
