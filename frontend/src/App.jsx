@@ -4,6 +4,8 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
+import './components/max/max-companion.css';
+import MaxCompanion from './components/max/MaxCompanion.jsx';
 import HelpCenter from './HelpCenter.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
@@ -7569,6 +7571,8 @@ Return ONLY valid JSON matching this schema:
         onOpenVault={() => setVaultOpen(true)}
         onNewChat={handleNewChat}
       />
+
+      <MaxCompanion userName={authUser?.name || ''} />
 
       {/* Cookie & Storage Notice Banner */}
       {!cookieBannerDismissed && (
