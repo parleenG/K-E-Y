@@ -12,29 +12,6 @@ const EMOTION_TINTS = {
   concerned: '#d9dafa'
 };
 
-function GlassShell({ children, color = '#d9f7fb', roughness = 0.12 }) {
-  return (
-    <mesh>
-      <sphereGeometry args={[1, 40, 32]} />
-      <MeshTransmissionMaterial
-        backside
-        samples={3}
-        resolution={256}
-        thickness={0.22}
-        roughness={roughness}
-        transmission={0.96}
-        ior={1.32}
-        chromaticAberration={0.035}
-        anisotropy={0.12}
-        color={color}
-        attenuationColor="#d9faff"
-        attenuationDistance={1.8}
-      />
-      {children}
-    </mesh>
-  );
-}
-
 function Joint({ position, scale = 1 }) {
   return (
     <group position={position} scale={scale}>
@@ -272,7 +249,7 @@ function CharacterRig({ emotion, state, reducedMotion }) {
         />
       </mesh>
       <mesh position={[0, 0.42, 0.235]}>
-        <roundedBoxGeometry args={[0.24, 0.12, 0.018, 4, 0.035]} />
+        <boxGeometry args={[0.24, 0.12, 0.018]} />
         <meshStandardMaterial color="#c9f8fb" metalness={0.25} roughness={0.2} emissive="#70dbe9" emissiveIntensity={0.12} />
       </mesh>
       <mesh position={[0, 0.42, 0.249]}>
@@ -291,7 +268,7 @@ function CharacterRig({ emotion, state, reducedMotion }) {
   );
 }
 
-function Scene({ emotion, state, reducedMotion, lowPower }) {
+function Scene({ emotion, state, reducedMotion }) {
   return (
     <>
       <ambientLight intensity={1.15} />
@@ -359,7 +336,7 @@ export function Max3DCharacter({
         }}
         fallback={<div className="h-full w-full rounded-full bg-gradient-to-br from-cyan-50 via-white to-pink-50" />}
       >
-        <Scene emotion={emotion} state={state} reducedMotion={reducedMotion} lowPower={lowPower} />
+        <Scene emotion={emotion} state={state} reducedMotion={reducedMotion} />
       </Canvas>
     </div>
   );
