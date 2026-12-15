@@ -3907,6 +3907,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
+      setApiKeyInput('');
       showToast(err.message || 'Unable to save provider credential.', 'error');
     } finally {
       setTesting(false);
