@@ -202,6 +202,33 @@ function upsertServerProvider(previous, connection) {
   return [...retained, mapServerProvider(connection, existing)];
 }
 
+const SERVER_MANAGED_PROVIDER_IDS = new Set([
+  'openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'openrouter', 'xai', 'perplexity'
+]);
+
+function normalizeStoredProviders(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map((provider) => {
+    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider?.typeId) || provider.serverConnectionId) return provider;
+    return {
+      ...provider,
+      enabled: false,
+      status: 'needs_reconnect',
+      maskedKey: 'Not connected · add API key',
+      encryptedKey: provider.encryptedKey || null
+    };
+  });
+}
+
+function reconcileServerProviders(previous, connections) {
+  const retained = previous.filter((provider) =>
+    !provider.serverConnectionId && !SERVER_MANAGED_PROVIDER_IDS.has(provider.typeId)
+  );
+  return (Array.isArray(connections) ? connections : []).reduce(
+    (next, connection) => upsertServerProvider(next, connection), retained
+  );
+}
+
 const ProviderAdapter = Object.freeze({
   async testConnection(provider) {
     if (!provider?.serverConnectionId || !provider?.workspaceId) {
@@ -277,9 +304,9 @@ const PROVIDER_TEMPLATES = {
     protocol: 'gemini-generate',
     docsUrl: 'https://ai.google.dev/gemini-api/docs',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    supportsZeroKeyRuntime: true,
+    supportsZeroKeyRuntime: false,
     supportsDiscovery: true,
-    description: 'Multimodal reasoning & fast orchestration models. Supports platform runtime key or BYOK.',
+    description: 'Multimodal reasoning and fast orchestration models. Connect with your own Google AI API key.',
     models: [
       {
         id: 'gemini-3-flash-preview',
@@ -672,23 +699,7 @@ const DEFAULT_PROJECTS = [
   }
 ];
 
-const DEFAULT_PROVIDERS = [
-  {
-    id: 'prov-gemini-default',
-    typeId: 'gemini',
-    name: 'Google Gemini',
-    baseUrl: PROVIDER_TEMPLATES.gemini.defaultBaseUrl,
-    organizationId: null,
-    encryptedKey: null,
-    maskedKey: 'Runtime / BYOK Ready',
-    enabled: true,
-    status: 'connected',
-    lastTestedAt: null,
-    lastLatencyMs: null,
-    lastError: null,
-    models: PROVIDER_TEMPLATES.gemini.models.map((m) => ({ ...m, enabled: true }))
-  }
-];
+const DEFAULT_PROVIDERS = [];
 
 const DEFAULT_AGENTS = [
   {
@@ -3780,9 +3791,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
           const retained = previous.filter((provider) =>
             !provider.serverConnectionId || serverIds.has(provider.serverConnectionId)
           );
-          return data.connections.reduce(
-            (next, connection) => upsertServerProvider(next, connection), retained
-          );
+          return reconcileServerProviders(previous, data.connections);
         });
       })
       .catch((err) => {
@@ -4145,9 +4154,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        setProviders((previous) => data.connections.reduce(
-          (next, connection) => upsertServerProvider(next, connection), previous
-        ));
+        setProviders((previous) => reconcileServerProviders(previous, data.connections));
       })
       .catch((err) => {
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
@@ -4292,7 +4299,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder={
               activeTpl.supportsZeroKeyRuntime
-                ? 'Optional BYOK key (or verify default runtime)'
+                ? 'Optional key for a configured local runtime'
                 : 'Paste API key (sk-... / AIza... / sk-ant-...)'
             }
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-900 font-mono text-xs focus:border-blue-500 focus:outline-none"
@@ -4916,7 +4923,7 @@ function KEYOSApp() {
   const [providers, setProviders] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('key_providers_v1') || 'null');
-      return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROVIDERS;
+      return Array.isArray(saved) && saved.length > 0 ? normalizeStoredProviders(saved) : DEFAULT_PROVIDERS;
     } catch {
       return DEFAULT_PROVIDERS;
     }
@@ -5199,7 +5206,7 @@ function KEYOSApp() {
         const agentData = await readProviderApiResponse(agentResponse);
         const providerData = await readProviderApiResponse(providerResponse);
         const sessionData = await readProviderApiResponse(sessionResponse);
-        setProviders((previous) => (providerData.connections || []).reduce((next, connection) => upsertServerProvider(next, connection), previous));
+        setProviders((previous) => reconcileServerProviders(previous, providerData.connections));
         let serverProjects = Array.isArray(projectData.projects) ? [...projectData.projects] : [];
         const localProjectIdByServerId = new Map();
         const localProjects = projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS;
