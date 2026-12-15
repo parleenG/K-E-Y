@@ -106,3 +106,15 @@ Applied additional responsive styling to My Builds and Help Center, including da
 - Preserved structured server errors, HttpOnly cookies, password requirements, registration age verification and consent handling.
 - Added restrained entrance motion with reduced-motion support. No new dependencies.
 - Production build, lint, automated tests and browser/device QA remain unverified.
+
+
+## Responsive stability pass
+
+- Corrected the application shell to use a horizontal desktop rail/content layout; the mobile drawer remains the navigation surface below the desktop breakpoint.
+- Constrained the root, workspace column, content canvas, dialogs and media to the viewport to prevent accidental page-level horizontal overflow.
+- Kept wide operational tables and code blocks in deliberate touch-scroll regions instead of allowing them to widen the phone layout.
+- Tightened the compact header and project selector for narrow devices; the New Chat action remains available in the mobile navigation drawer on very narrow screens.
+- Added safe-area padding for mobile navigation and sign-in, plus short-landscape handling for the authentication form.
+- Added minimum-size constraints to nested grid/flex content so long labels, identifiers and controls can shrink or wrap.
+- No feature logic, authentication policy, provider handling, billing or entitlement contracts changed.
+- Static source integration was checked. Production build, automated tests and physical-device/browser QA are still required before claiming release readiness.
