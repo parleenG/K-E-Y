@@ -49,3 +49,9 @@ test('MAX 3D renderer is deferred until the companion is opened', () => {
   assert.match(companion, /<Suspense fallback=\{<MaxCharacterFallback \/>\}>/);
   assert.equal((companion.match(/<Max3DCharacter size=/g) || []).length, 2);
 });
+
+
+test('MAX has no paid add-on, upgrade prompt or subscription gate', () => {
+  assert.doesNotMatch(companion, /MAX Pro|planned add-on|checkout|subscription verification/);
+  assert.match(companion, /MAX Free/);
+});
