@@ -6615,12 +6615,9 @@ Return ONLY valid JSON matching this schema:
   ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
   return !authCheckComplete ? (
-    <div className="key-auth-loading" role="status" aria-live="polite">
-      <img src="/key-logo.svg" alt="" />
-      <span>K.E.Y.</span>
-      <div className="key-auth-loading-line" />
-      <small>RESTORING SECURE SESSION</small>
-    </div>
+    <main className="min-h-[100dvh] bg-key-canvas text-key-muted flex items-center justify-center" role="status" aria-live="polite">
+      <span className="text-xs">Checking your session…</span>
+    </main>
   ) : authServiceUnavailable ? (
     <main className="min-h-[100dvh] bg-slate-50 text-slate-900 flex items-center justify-center p-6">
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" role="alert">
