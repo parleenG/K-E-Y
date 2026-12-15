@@ -45,10 +45,10 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     await admin.query("DO $$ BEGIN CREATE ROLE key_provider_ci_runtime LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN ALTER ROLE key_provider_ci_runtime WITH LOGIN PASSWORD 'ci-provider-runtime-password' NOSUPERUSER NOBYPASSRLS; END $$");
     const dbName=new URL(process.env.DATABASE_URL).pathname.slice(1).replaceAll('"','""');
     await admin.query('GRANT CONNECT ON DATABASE "'+dbName+'" TO '+role);
+    // Exercise the same restricted privileges as the production API login role.
+    // Do not grant broad table/sequence access here: doing so would mask missing runtime grants.
     await admin.query('GRANT key_app_runtime TO '+role);
     await admin.query('GRANT USAGE ON SCHEMA public TO '+role);
-    await admin.query('GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO '+role);
-    await admin.query('GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
     await admin.query('INSERT INTO users (id,email,display_name,age_attested_at,age_policy_version) VALUES ($1,$2,$3,now(),$4),($5,$6,$7,now(),$4)',[userId,email,'Provider Test','18-plus-v1',otherUserId,otherEmail,'Other User']);
     await admin.query('INSERT INTO workspaces (id,name,slug,owner_user_id,plan_code) VALUES ($1,$2,$3,$4,$9),($5,$6,$7,$8,$9)',[workspaceId,'Provider Workspace','provider-'+userId,userId,otherWorkspaceId,'Other Workspace','other-'+otherUserId,otherUserId,'ultimate']);
     await admin.query('INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,$3,$4),($5,$6,$3,$4)',[workspaceId,userId,'owner','active',otherWorkspaceId,otherUserId]);
