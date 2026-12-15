@@ -47,6 +47,59 @@
 .key-app .key-orchestrator--active { min-height: 0; }
 .key-app .key-orchestrator--active > .flex-1 { min-height: 0; }
 .key-app .key-orchestrator__composer { flex-shrink: 0; }
+
+/* Preserve the existing theme switch without changing the light default. */
+.key-app[data-theme="dark"] {
+  --key-canvas: #0f172a;
+  --key-surface: #1e293b;
+  --key-sidebar: #111827;
+  --key-ink: #e2e8f0;
+  --key-muted: #94a3b8;
+  --key-border: #334155;
+  --key-primary: #60a5fa;
+  --key-selection: #1e3a8a;
+  --key-orchestration: #60a5fa;
+  --key-neutral-50: 15 23 42;
+  --key-neutral-100: 30 41 59;
+  --key-neutral-200: 51 65 85;
+  --key-neutral-300: 71 85 105;
+  --key-neutral-400: 100 116 139;
+  --key-neutral-500: 148 163 184;
+  --key-neutral-600: 203 213 225;
+  --key-neutral-700: 226 232 240;
+  --key-neutral-800: 241 245 249;
+  --key-neutral-900: 248 250 252;
+  --key-neutral-950: 255 255 255;
+  --key-accent-50: 23 37 84;
+  --key-accent-100: 30 58 138;
+  --key-accent-200: 30 64 175;
+  --key-accent-300: 29 78 216;
+  --key-accent-400: 37 99 235;
+  --key-accent-500: 59 130 246;
+  --key-accent-600: 96 165 250;
+  --key-accent-700: 147 197 253;
+  --key-accent-800: 191 219 254;
+  --key-accent-900: 219 234 254;
+  --key-accent-950: 239 246 255;
+  color-scheme: dark;
+}
+.key-app[data-theme="dark"] .key-app-header,
+.key-app[data-theme="dark"] .key-mobile-nav { background: var(--key-surface); color: var(--key-ink); }
+.key-app[data-theme="dark"] main { background: var(--key-canvas); color: var(--key-ink); }
+.key-app[data-theme="dark"] .key-auth-dialog--page {
+  background: var(--key-surface) !important;
+  color: var(--key-ink) !important;
+  border-color: var(--key-border) !important;
+}
+.key-app[data-theme="dark"] .key-auth-dialog--page h2,
+.key-app[data-theme="dark"] .key-auth-dialog--page .text-slate-900 { color: var(--key-ink) !important; }
+.key-app[data-theme="dark"] .key-auth-dialog--page label { color: #cbd5e1 !important; }
+.key-app[data-theme="dark"] .key-auth-dialog--page p { color: #94a3b8 !important; }
+.key-app[data-theme="dark"] .key-auth-dialog--page input:not([type=checkbox]) {
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+  border-color: #475569 !important;
+}
 .key-app .key-toast { bottom: max(1rem, env(safe-area-inset-bottom)); }
 
 /* Light account surfaces consistent with the original workspace. */
@@ -95,8 +148,8 @@
 @media (max-width: 1023px) {
   .key-app > div.flex-1 { width: 100%; }
   .key-app .key-mobile-nav {
-    width: min(86vw, 19rem) !important;
-    max-width: 19rem !important;
+    width: min(82vw, 16rem) !important;
+    max-width: 16rem !important;
     height: 100dvh !important;
   }
   .key-app main { padding: 14px !important; }
