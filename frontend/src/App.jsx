@@ -4320,7 +4320,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                 Delete Key
               </button>
             ) : (
-              <span className="text-[11px] text-slate-500">Credential encryption on save</span>
+              <span className="text-[11px] text-slate-500">Held in volatile server memory only · not stored in the database</span>
             )}
 
             <button
