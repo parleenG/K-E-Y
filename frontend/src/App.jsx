@@ -112,7 +112,7 @@ class KEYErrorBoundary extends Component {
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3 text-rose-600">
               <AlertCircle className="w-6 h-6 shrink-0" />
-              <h1 className="text-base font-semibold text-slate-900">K.E.Y. Recovery</h1>
+              <h1 className="text-base font-semibold text-slate-900">K.E.Y Recovery</h1>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               A workspace component encountered an unexpected exception. Your server-side provider credentials are not affected.
@@ -4795,7 +4795,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       onClick={fullPage ? undefined : onClose}
     >
       {fullPage && (
-        <aside className="key-auth-story" aria-label="K.E.Y. platform overview">
+        <aside className="key-auth-story" aria-label="K.E.Y platform overview">
           <div className="key-auth-brand"><img src="/key-logo.svg" alt="" /><span>K.E.Y.</span><span className="key-auth-brand-tag">INTELLIGENCE, ORCHESTRATED.</span></div>
           <div className="key-auth-story-copy">
             <span className="key-auth-eyebrow">THE MULTI-AGENT WORKSPACE</span>
@@ -6817,7 +6817,7 @@ Return ONLY valid JSON matching this schema:
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" role="alert">
         <div className="mb-3 flex items-center gap-2 text-amber-700">
           <AlertCircle className="h-5 w-5" />
-          <h1 className="text-base font-semibold">K.E.Y. is temporarily unavailable</h1>
+          <h1 className="text-base font-semibold">K.E.Y is temporarily unavailable</h1>
         </div>
         <p className="text-sm leading-6 text-slate-600">We couldn't verify your secure session because the authentication service could not be reached. Your session has not been deleted. Please check your connection and try again.</p>
         <button type="button" onClick={() => { setAuthServiceUnavailable(false); setAuthCheckComplete(false); setAuthRetryKey((value) => value + 1); }} className="mt-5 min-h-11 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900">Retry connection</button>
