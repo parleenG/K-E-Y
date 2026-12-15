@@ -43,7 +43,7 @@ const globalRateLimiter=rateLimitFactory({scope:'http-api',windowMs:60000,limit:
 app.disable('x-powered-by');app.set('trust proxy',process.env.TRUST_PROXY==='true'?1:false);
 app.use((req,res,next)=>{req.requestId=randomUUID();res.setHeader('X-Request-Id',req.requestId);next();});
 app.use(helmet());
-app.use(cors({origin(origin,cb){if(isAllowedOrigin(origin,allowedOrigins,isProduction))return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;e.code='ORIGIN_NOT_ALLOWED';return cb(e);},credentials:true}));
+app.use(cors({origin(origin,cb){if(!origin||isAllowedOrigin(origin,allowedOrigins,isProduction))return cb(null,true);const e=new Error('Origin is not allowed by CORS policy');e.status=403;e.code='ORIGIN_NOT_ALLOWED';return cb(e);},credentials:true}));
 app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
