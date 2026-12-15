@@ -45,6 +45,10 @@ test('health endpoint reports API status and unconfigured database honestly', as
   assert.equal(body.service, 'key-api');
   assert.equal(body.dependencies.database, 'not_configured');
   assert.ok(response.headers.get('x-request-id'));
+  const localOriginResponse = await fetch(`http://127.0.0.1:${port}/api/health`, {
+    headers: { Origin: 'http://100.66.34.126:5173' }
+  });
+  assert.equal(localOriginResponse.headers.get('access-control-allow-origin'), 'http://100.66.34.126:5173');
 });
 
 test('client-supplied provider credentials are rejected in every environment', async (t) => {
