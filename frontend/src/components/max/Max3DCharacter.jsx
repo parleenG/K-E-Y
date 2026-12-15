@@ -9,7 +9,9 @@ const EMOTION_TINTS = {
   curious: '#c7e8ff',
   focused: '#c5d8f2',
   celebrating: '#f5d6f1',
-  concerned: '#d9dafa'
+  concerned: '#d9dafa',
+  empathetic: '#d9dafa',
+  surprised: '#d4f0ff'
 };
 
 function Joint({ position, scale = 1 }) {
@@ -80,8 +82,11 @@ function Head({ emotion, state, reducedMotion }) {
     if (!head.current || reducedMotion) return;
     const t = clock.getElapsedTime();
     const thinking = state === 'thinking';
-    head.current.rotation.y = thinking ? Math.sin(t * 1.15) * 0.12 : Math.sin(t * 0.55) * 0.035;
-    head.current.rotation.z = thinking ? 0.12 : Math.sin(t * 0.7) * 0.018;
+    const curious = emotion === 'curious' || state === 'curious';
+    const concerned = emotion === 'concerned' || emotion === 'empathetic' || state === 'concerned';
+    head.current.rotation.y = thinking ? Math.sin(t * 1.15) * 0.16 : Math.sin(t * 0.62) * 0.055;
+    head.current.rotation.z = concerned ? 0.09 : curious ? -0.12 : Math.sin(t * 0.8) * 0.025;
+    head.current.rotation.x = state === 'speaking' ? Math.sin(t * 4.2) * 0.025 : Math.sin(t * 0.7) * 0.012;
   });
 
   return (
@@ -144,11 +149,14 @@ function Arm({ side, state, reducedMotion }) {
     if (!upper.current || !forearm.current || reducedMotion) return;
     const t = clock.getElapsedTime();
     const wave = state === 'greeting' && isLeft;
-    const explain = state === 'speaking';
-    upper.current.rotation.z = wave
-      ? 0.72 + Math.sin(t * 5) * 0.18
-      : (isLeft ? 0.12 : -0.12) + (explain ? Math.sin(t * 3.2) * 0.12 : 0);
-    forearm.current.rotation.z = wave ? Math.sin(t * 5) * 0.22 : 0;
+    const explain = (state === 'speaking' || state === 'explaining') && (isLeft || !isLeft);
+    const celebrate = state === 'celebrating';
+    const reassure = state === 'concerned' && isLeft;
+    upper.current.rotation.z = celebrate ? (isLeft ? 0.9 : -0.9) + Math.sin(t * 3) * 0.08
+      : wave ? 0.72 + Math.sin(t * 5) * 0.18
+      : reassure ? 0.34 + Math.sin(t * 1.5) * 0.04
+      : (isLeft ? 0.12 : -0.12) + (explain ? Math.sin(t * 3.2 + (isLeft ? 0 : Math.PI)) * 0.2 : 0);
+    forearm.current.rotation.z = celebrate ? Math.sin(t * 3.8) * 0.18 : wave ? Math.sin(t * 5) * 0.22 : explain ? Math.sin(t * 3.2) * 0.16 : 0;
   });
 
   const x = isLeft ? -1 : 1;
@@ -189,7 +197,9 @@ function Leg({ side, reducedMotion }) {
   useFrame(({ clock }) => {
     if (!leg.current || reducedMotion) return;
     const t = clock.getElapsedTime();
-    leg.current.rotation.x = Math.sin(t * 1.6 + (isLeft ? 0 : Math.PI)) * 0.025;
+    const walking = state === 'wandering' || state === 'greeting' || state === 'celebrating';
+    const stride = walking ? 0.16 : 0.035;
+    leg.current.rotation.x = Math.sin(t * (walking ? 3.2 : 1.6) + (isLeft ? 0 : Math.PI)) * stride;
   });
 
   return (
@@ -215,8 +225,11 @@ function CharacterRig({ emotion, state, reducedMotion }) {
   useFrame(({ clock }) => {
     if (!body.current || reducedMotion) return;
     const t = clock.getElapsedTime();
-    body.current.position.y = Math.sin(t * 1.45) * (state === 'idle' ? 0.035 : 0.018);
-    body.current.rotation.y = Math.sin(t * 0.45) * 0.025;
+    const active = ['speaking', 'explaining', 'listening', 'greeting', 'celebrating', 'wandering'].includes(state);
+    body.current.position.y = Math.sin(t * (active ? 2.2 : 1.45)) * (active ? 0.055 : 0.035);
+    body.current.position.x = Math.sin(t * 0.38) * (state === 'wandering' ? 0.13 : 0.045);
+    body.current.rotation.y = Math.sin(t * (active ? 0.82 : 0.45)) * (active ? 0.085 : 0.035);
+    body.current.rotation.z = Math.sin(t * 0.65) * (state === 'speaking' || state === 'explaining' ? 0.035 : 0.018);
   });
 
   return (
