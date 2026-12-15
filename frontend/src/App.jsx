@@ -2898,7 +2898,7 @@ function LegalAndComplianceWorkspace({ authUser, showToast }) {
         <div className="lg:col-span-4 divide-y divide-slate-200 border-y border-slate-200 max-h-[540px] overflow-y-auto">
           {docs.length === 0 ? (
             <div className="p-4 text-xs text-slate-500">
-              Start the KEY backend server (`npm start`) to load the 15 versioned legal policies.
+              Approved Terms and Privacy documents are not published on this server. Do not open public registration until the required policies are reviewed and published.
             </div>
           ) : (
             docs.map((doc) => (
@@ -3379,7 +3379,7 @@ function SettingsWorkspace({
     <div className="key-settings-workspace space-y-5 min-w-0">
       <SectionHeader
         title="System Settings, Team RBAC & Data Rights"
-        subtitle="Configure DAG concurrency limits, workspace invitations, GDPR data export, and account erasure."
+        subtitle="Configure DAG concurrency and review the account controls currently available in this beta."
       />
 
       <div className="rounded-2xl bg-white border border-slate-200/80 p-5 space-y-4 text-xs">
@@ -3465,23 +3465,25 @@ function SettingsWorkspace({
 
           <div className="rounded-xl bg-white border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
-              <div className="font-semibold text-slate-900">GDPR Data Portability & Account Erasure</div>
-              <div className="text-slate-500">Export a complete JSON archive or permanently erase your account and owned workspaces.</div>
+              <div className="font-semibold text-slate-900">Account Data Requests</div>
+              <div className="text-slate-500">Personal data export and account deletion are not available on this server yet.</div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled
                 onClick={handleExportPersonalData}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-800 font-medium"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 text-slate-400 font-medium disabled:cursor-not-allowed"
               >
-                Export Personal Data (.json)
+                Export unavailable
               </button>
               <button
                 type="button"
+                disabled
                 onClick={handleDeleteAccount}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-medium"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-slate-200 text-slate-500 font-medium disabled:cursor-not-allowed"
               >
-                Delete Account
+                Deletion unavailable
               </button>
             </div>
           </div>
@@ -4867,7 +4869,7 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               ))}
             </div>
 
-            <p role="status" className="text-xs leading-relaxed text-key-muted">Email-code sign-in and password recovery are unavailable on this server.</p>
+            <p role="status" className="text-xs leading-relaxed text-key-muted">Email verification and password recovery are not configured yet; account recovery is unavailable in this beta.</p>
 
             {errorMsg && (
               <div className="p-3 rounded-lg bg-rose-950/70 border border-rose-800/80 text-xs text-rose-200">
