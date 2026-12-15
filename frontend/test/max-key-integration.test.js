@@ -39,3 +39,10 @@ test('the glass character stage has dedicated narrow and short-screen layouts', 
   assert.match(styles, /@media\(max-height:640px\) and \(max-width:760px\)/);
   assert.match(styles, /env\(safe-area-inset-bottom\)/);
 });
+
+
+test('MAX 3D renderer is code-split and loaded through a suspense boundary', () => {
+  assert.match(companion, /lazy\(\(\) => import\('\.\/Max3DCharacter\.jsx'\)/);
+  assert.match(companion, /<Suspense fallback=\{<MaxCharacterFallback \/>\}>/);
+  assert.equal((companion.match(/<Max3DCharacter size=/g) || []).length, 2);
+});
