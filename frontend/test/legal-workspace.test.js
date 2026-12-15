@@ -25,3 +25,7 @@ test('legal center loads persisted consent history from the account API', () => 
   assert.match(legal, /data\.latest\.marketing_communications/);
   assert.match(legal, /data\.latest\.optional_telemetry/);
 });
+
+test('legal center does not claim unpublished policy documents are available', () => {
+  assert.match(legal, /Approved Terms and Privacy documents are not published on this server/);
+});
