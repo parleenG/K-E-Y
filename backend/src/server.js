@@ -16,12 +16,24 @@ import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { createMaxChatRouter } from './routes/max-chat.js';
 import { createMaxInferenceAdapter } from './max/inference.js';
+import { startTaskWorker } from './workers/worker.js';
 import { DatabaseConfigurationError, checkDatabase } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const credentialBroker=getEnvironmentCredentialBroker();
 const maxInferenceAdapter=createMaxInferenceAdapter();
+let embeddedWorkerPromise=null;
+if(process.env.KEY_WORKER_DATABASE_URL) {
+  embeddedWorkerPromise=startTaskWorker({credentialBroker}).then((worker)=>{
+    worker.start();
+    console.log('KEY task worker started in API process.');
+    return worker;
+  }).catch((error)=>{
+    console.error('[key-api] task worker unavailable',{code:error.code||'WORKER_START_FAILED'});
+    return null;
+  });
+}
 const rateLimitFactory=(options)=>createProcessRateLimiter({credentialBroker,...options});
 const globalRateLimiter=rateLimitFactory
   ? rateLimitFactory({scope:'http-api',windowMs:60000,limit:120,keyGenerator:(req)=>req.ip||'unknown'})
@@ -66,6 +78,8 @@ async function shutdown(signal) {
  shuttingDown=true;
  console.log('KEY API shutting down ('+signal+').');
  httpServer.close(()=>{});
+ const embeddedWorker=await embeddedWorkerPromise;
+ await embeddedWorker?.stop().catch(()=>{});
  await closeEnvironmentCredentialBroker().catch(()=>{});
  process.exit(0);
 }
