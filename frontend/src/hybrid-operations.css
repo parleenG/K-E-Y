@@ -1070,30 +1070,30 @@ html, body { overflow-x: clip; }
 }
 html, body { background: #f5f4f0 !important; color: #202723 !important; }
 .key-app { background: #f5f4f0 !important; color: #202723 !important; }
-.key-app > aside.hidden.lg\\:flex,
+.key-app > aside.hidden.lg\:flex,
 .key-app .key-mobile-nav {
   background: #ecebe5 !important;
   color: #202723 !important;
   border-color: #e0dfd8 !important;
   box-shadow: none !important;
 }
-.key-app > aside.hidden.lg\\:flex .border-b,
-.key-app > aside.hidden.lg\\:flex .border-t,
+.key-app > aside.hidden.lg\:flex .border-b,
+.key-app > aside.hidden.lg\:flex .border-t,
 .key-app .key-mobile-nav .border-b,
 .key-app .key-mobile-nav .border-t { border-color: #deded6 !important; }
-.key-app > aside.hidden.lg\\:flex .text-slate-900,
-.key-app > aside.hidden.lg\\:flex .text-slate-700,
-.key-app > aside.hidden.lg\\:flex .text-slate-600,
+.key-app > aside.hidden.lg\:flex .text-slate-900,
+.key-app > aside.hidden.lg\:flex .text-slate-700,
+.key-app > aside.hidden.lg\:flex .text-slate-600,
 .key-app .key-mobile-nav .text-slate-900,
 .key-app .key-mobile-nav .text-slate-700,
 .key-app .key-mobile-nav .text-slate-600 { color: #344039 !important; }
-.key-app > aside.hidden.lg\\:flex .text-slate-500,
+.key-app > aside.hidden.lg\:flex .text-slate-500,
 .key-app .key-mobile-nav .text-slate-500 { color: #737b75 !important; }
-.key-app > aside.hidden.lg\\:flex .hover\\:bg-white\\/70:hover,
-.key-app .key-mobile-nav .hover\\:bg-white\\/70:hover { background: #e4e3dc !important; }
-.key-app > aside.hidden.lg\\:flex .bg-key-selection,
+.key-app > aside.hidden.lg\:flex .hover\:bg-white\/70:hover,
+.key-app .key-mobile-nav .hover\:bg-white\/70:hover { background: #e4e3dc !important; }
+.key-app > aside.hidden.lg\:flex .bg-key-selection,
 .key-app .key-mobile-nav .bg-key-selection { background: #dce5dd !important; color: #344039 !important; }
-.key-app > aside.hidden.lg\\:flex .bg-slate-50,
+.key-app > aside.hidden.lg\:flex .bg-slate-50,
 .key-app .key-mobile-nav .bg-slate-50 { background: #f5f4f0 !important; }
 .key-app-header {
   background: #ffffff !important;
