@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 export const PROVIDER_INTEGRATION_LIMITS = Object.freeze({free:2,plus:4,pro:7,team:15,ultimate:null});
 export function getProviderIntegrationLimit(planCode) {
@@ -43,6 +44,7 @@ export function createProviderRouter({
   rateLimitFactory
 }={}) {
   const router=Router();
+  const allowedOrigins=createAllowedOrigins(webOrigin,production);
   const authenticate=createAuthMiddleware({production,databaseContext});
   // Define route middleware before registering routes that reference it.
   const limiter=(scope,limit)=>rateLimitFactory
@@ -53,7 +55,7 @@ export function createProviderRouter({
   const chatLimiter=limiter('provider-chat',30);
   function checkOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) {
+    if(!isAllowedOrigin(origin,allowedOrigins,production)) {
       const error=new Error('Request origin is not allowed.');
       error.status=403;error.code='ORIGIN_NOT_ALLOWED';throw error;
     }

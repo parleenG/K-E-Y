@@ -60,3 +60,9 @@ export const withWorkspaceTransaction=(...args)=>defaultContext.withWorkspaceTra
 export async function closeDatabase() {
   if(!defaultPool) return; const pool=defaultPool; defaultPool=undefined; await pool.end();
 }
+
+export async function checkDatabase() {
+  const pool=getDefaultPool();
+  await pool.query('SELECT 1');
+  return true;
+}

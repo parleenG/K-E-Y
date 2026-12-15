@@ -61,10 +61,9 @@ Set these additional values in the private .env file:
     API_PORT=4000
     WEB_ORIGIN=http://127.0.0.1:5173
     TRUST_PROXY=false
-    KEY_CREDENTIAL_REDIS_URL=redis://127.0.0.1:6379
     KEY_CREDENTIAL_SESSION_TTL_SECONDS=86400
 
-K.E.Y. no longer uses KEY_VAULT_MASTER_KEY. Provider keys are held in a volatile Redis-compatible broker with a 24-hour sliding expiry; the API and worker share this broker. Redis persistence must be disabled.
+K.E.Y. no longer uses KEY_VAULT_MASTER_KEY or Redis. Provider keys are held only in API-process memory with a 24-hour sliding expiry. Restarting Termux or the API clears all connected provider sessions; reconnect them after restart.
 
 ## 4. Provision restricted Supabase database logins
 
@@ -89,30 +88,20 @@ It should report no pending migrations after the branch containing migration 019
 
 ## 6. Start the integrated application
 
-Open three Termux sessions.
+Open two Termux sessions. Redis is no longer required.
 
-**Session 1 — volatile Redis broker:**
-
-Install Redis once if needed:
-
-    pkg install redis
-
-Start Redis with persistence disabled and keep this session running:
-
-    redis-server --save "" --appendonly no --maxmemory-policy noeviction --slowlog-log-slower-than -1
-
-**Session 2 — API and frontend:**
+**Session 1 — API and in-process worker:**
 
 ```sh
 cd K-E-Y
-npm run dev
+npm run dev:api
 ```
 
-**Session 3 — background worker:**
+**Session 2 — frontend:**
 
 ```sh
 cd K-E-Y
-npm run worker
+npm run dev:web
 ```
 
 Open these on the same phone:
@@ -140,9 +129,9 @@ A passing CI run does not prove your phone's network, Supabase credentials or lo
 - **Password authentication fails after role setup:** rerun the role setup only with the migration/admin URL; rotate only when deliberately resetting both restricted login passwords.
 - **Worker connection fails:** verify `KEY_WORKER_DATABASE_URL` was written and the connection uses Session pooler mode.
 - **CORS error:** keep `WEB_ORIGIN=http://127.0.0.1:5173` and open the same host, not `localhost`.
-- **Credential broker unavailable:** confirm Redis is running in its own Termux session, KEY_CREDENTIAL_REDIS_URL points to 127.0.0.1:6379, and Redis was started with snapshots and AOF disabled, noeviction enabled, and Redis slowlog disabled. The API and worker must connect to the same Redis instance.
+- **Provider session missing:** reconnect the provider in Providers & Models. Provider keys live only in API-process memory and are cleared when Termux or the backend process stops.
 - **Voice services unavailable:** optional Python voice sidecars are separate and not needed for core app preview.
 
 ## Release boundary
 
-This is a local preview against the hosted Supabase database, not a production launch. Production needs a private TLS-enabled volatile Redis-compatible broker with snapshots, AOF and disk persistence disabled; network isolation, authentication, capacity controls, monitoring, tested database backups/restore, abuse controls, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review. Do not use a persistent Redis configuration for provider credentials.
+This is a local preview against the hosted Supabase database, not a production launch. Production still needs a separately reviewed multi-instance credential-sharing design, distributed abuse controls, network isolation, capacity controls, monitoring, tested database backups/restore, billing/email/object-storage decisions, load testing, provider entitlement checks and security/legal release review. Do not reintroduce plaintext credential storage. Do not reintroduce persistent provider credential storage.
