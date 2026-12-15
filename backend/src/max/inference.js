@@ -27,10 +27,30 @@ export function normalizeMaxMessages(messages) {
 }
 async function readLimitedBody(response) {
   const declared = Number(response.headers.get('content-length') || 0);
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) { await response.body?.cancel(); throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_TOO_LARGE', 'MAX inference returned an oversized response.'); }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_RESPONSE_BYTES) throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_TOO_LARGE', 'MAX inference returned an oversized response.');
-  return bytes;
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel();
+    throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_TOO_LARGE', 'MAX inference returned an oversized response.');
+  }
+  if (!response.body?.getReader) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > MAX_RESPONSE_BYTES) throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_TOO_LARGE', 'MAX inference returned an oversized response.');
+    return bytes;
+  }
+  const reader = response.body.getReader(), chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw inferenceError(502, 'MAX_INFERENCE_RESPONSE_TOO_LARGE', 'MAX inference returned an oversized response.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks, total);
 }
 export function createMaxInferenceAdapter({ baseUrl = process.env.KEY_MAX_INFERENCE_BASE_URL, apiKey = process.env.KEY_MAX_INFERENCE_API_KEY, production = process.env.NODE_ENV === 'production', model = process.env.KEY_MAX_INFERENCE_MODEL, fetchImpl = fetch, timeoutMs = 25000, maxOutputTokens = 600 } = {}) {
   const endpoint = configuredEndpoint(baseUrl, !production);
