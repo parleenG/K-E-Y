@@ -59,3 +59,20 @@ Firecrawl captured the four supplied URLs. The Figma Community pages exposed com
 - Preserved existing React state, API calls, provider credential handling, entitlements, task inspection and agent configuration.
 - No new dependencies or external runtime assets were introduced.
 - Build, lint, tests, browser QA and mobile-device QA remain unverified on this branch.
+
+
+## Page reference decisions — pass 2
+
+The next workspace pages follow the previously selected reference library:
+- **Shared Memory:** Notion + Langfuse — readable knowledge records with source/trace context.
+- **Chat History:** ChatGPT + Linear — session index and execution chronology.
+- **Usage & Cost:** Datadog + finance dashboard patterns — compact ledger and cost clarity, not decorative KPI tiles.
+- **Projects:** Linear + Asana — project index with useful status and metadata.
+- **Plans & Billing:** Stripe Billing — clear plan, entitlement and payment hierarchy.
+- **SRE & Telemetry:** Langfuse + Grafana — operational status and trace-oriented information hierarchy.
+- **Legal & Privacy:** Vercel Trust Center — document-first trust and disclosure layout.
+- **Settings:** Linear + Untitled UI — grouped, compact preference panels.
+
+### Implementation pass 2
+
+Added page-specific styling hooks and responsive visual treatments for Shared Memory, Chat History, Usage & Cost, Projects, Plans & Billing, SRE & Telemetry, Legal & Privacy, and Settings. Existing data, controls, permission checks, backend calls and billing entitlement logic are unchanged. Mobile ledger tables scroll within their own containers. No new dependencies were added. Validation remains pending.
