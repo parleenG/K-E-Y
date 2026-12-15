@@ -209,12 +209,14 @@ const SERVER_MANAGED_PROVIDER_IDS = new Set([
 function normalizeStoredProviders(value) {
   if (!Array.isArray(value)) return [];
   return value.map((provider) => {
-    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider?.typeId) || provider.serverConnectionId) return provider;
+    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider?.typeId)) return provider;
     return {
       ...provider,
       enabled: false,
       status: 'needs_reconnect',
-      maskedKey: 'Not connected · add API key',
+      maskedKey: provider.serverConnectionId
+        ? 'Checking server credential session…'
+        : 'Not connected · add API key',
       encryptedKey: provider.encryptedKey || null
     };
   });
