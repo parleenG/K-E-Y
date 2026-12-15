@@ -1046,3 +1046,90 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .key-auth-loading-line::after { animation: none !important; }
 }
+
+
+/* Reference backup restoration — light workspace shell (preserve existing page logic). */
+:root {
+  --key-shell: #ecebe5;
+  --key-shell-raised: #f5f4f0;
+  --key-shell-hover: #e4e3dc;
+  --key-shell-line: #deded6;
+  --key-shell-text: #202723;
+  --key-shell-muted: #737b75;
+  --key-canvas: #f5f4f0;
+  --key-surface: #ffffff;
+  --key-surface-raised: #fafaf8;
+  --key-sidebar: #ecebe5;
+  --key-ink: #202723;
+  --key-muted: #737b75;
+  --key-border: #e4e3dc;
+  --key-primary: #52665b;
+  --key-selection: #dce5dd;
+  --key-orchestration: #647b8b;
+  color-scheme: light;
+}
+html, body { background: #f5f4f0 !important; color: #202723 !important; }
+.key-app { background: #f5f4f0 !important; color: #202723 !important; }
+.key-app > aside.hidden.lg\:flex,
+.key-app .key-mobile-nav {
+  background: #ecebe5 !important;
+  color: #202723 !important;
+  border-color: #e0dfd8 !important;
+  box-shadow: none !important;
+}
+.key-app > aside.hidden.lg\:flex .border-b,
+.key-app > aside.hidden.lg\:flex .border-t,
+.key-app .key-mobile-nav .border-b,
+.key-app .key-mobile-nav .border-t { border-color: #deded6 !important; }
+.key-app > aside.hidden.lg\:flex .text-slate-900,
+.key-app > aside.hidden.lg\:flex .text-slate-700,
+.key-app > aside.hidden.lg\:flex .text-slate-600,
+.key-app .key-mobile-nav .text-slate-900,
+.key-app .key-mobile-nav .text-slate-700,
+.key-app .key-mobile-nav .text-slate-600 { color: #344039 !important; }
+.key-app > aside.hidden.lg\:flex .text-slate-500,
+.key-app .key-mobile-nav .text-slate-500 { color: #737b75 !important; }
+.key-app > aside.hidden.lg\:flex .hover\:bg-white\/70:hover,
+.key-app .key-mobile-nav .hover\:bg-white\/70:hover { background: #e4e3dc !important; }
+.key-app > aside.hidden.lg\:flex .bg-key-selection,
+.key-app .key-mobile-nav .bg-key-selection { background: #dce5dd !important; color: #344039 !important; }
+.key-app > aside.hidden.lg\:flex .bg-slate-50,
+.key-app .key-mobile-nav .bg-slate-50 { background: #f5f4f0 !important; }
+.key-app-header {
+  background: #ffffff !important;
+  color: #202723 !important;
+  border-color: #e4e3dc !important;
+  box-shadow: 0 1px 2px rgba(32,39,35,.035) !important;
+}
+.key-app-header .text-slate-900,
+.key-app-header .text-slate-700 { color: #202723 !important; }
+.key-app-header .text-slate-500,
+.key-app-header .text-slate-400 { color: #737b75 !important; }
+.key-app-header button,
+.key-app-header select { background: #fff !important; color: #344039 !important; border-color: #e4e3dc !important; }
+.key-app-header button:hover,
+.key-app-header select:hover { background: #f5f4f0 !important; border-color: #c9cbc4 !important; }
+.key-app-header .key-shell-status { background: #eef4ef !important; color: #47745b !important; }
+.key-app main { background: #f5f4f0 !important; color: #202723 !important; }
+.key-app .bg-key-primary,
+.key-app main button[class*="bg-blue-600"],
+.key-app main button[class*="bg-blue-700"] { background: #52665b !important; }
+.key-app .text-key-primary,
+.key-app main button[class*="text-blue-600"] { color: #52665b !important; }
+.key-app .bg-key-selection { background: #dce5dd !important; }
+.key-app .border-key-primary { border-color: #829789 !important; }
+.key-app .key-modal-panel { background: #fff !important; color: #202723 !important; border-color: #e4e3dc !important; }
+.key-app .key-orchestrator__suggestions button { background: #fff !important; color: #46564c !important; border-color: #e4e3dc !important; }
+.key-app .key-orchestrator__suggestions button:hover { background: #f0f4f1 !important; border-color: #aebeb3 !important; }
+.key-app .key-primary-action { background: #52665b !important; color: #fff !important; }
+.key-app .key-primary-action:hover { background: #45574b !important; }
+.key-app input, .key-app select, .key-app textarea { background: #fff; color: #202723; border-color: #d8d9d1; }
+.key-app input::placeholder, .key-app textarea::placeholder { color: #929990; }
+.key-app [role="dialog"] { color: #202723; }
+@media (max-width: 1023px) {
+  .key-app .key-mobile-nav { background: #ecebe5 !important; border-right: 1px solid #deded6 !important; }
+}
+@media (max-width: 640px) {
+  .key-app main { padding: 12px !important; }
+  .key-app .key-page-title { font-size: 1.35rem; }
+}
