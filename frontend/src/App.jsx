@@ -4641,7 +4641,7 @@ function CommandPaletteModal({
 // 14. PASSWORD AUTH, 18+ GATE & LEGAL CONSENT MODAL
 // ============================================================================
 
-function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLegal, showToast }) {
+function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLegal, showToast, fullPage = false }) {
   const [mode, setMode] = useState('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -4784,16 +4784,30 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      className={fullPage ? 'key-auth-gate' : 'fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4'}
+      onClick={fullPage ? undefined : onClose}
     >
+      {fullPage && (
+        <aside className="key-auth-story" aria-label="K.E.Y. platform overview">
+          <div className="key-auth-brand"><img src="/key-logo.svg" alt="" /><span>K.E.Y.</span><span className="key-auth-brand-tag">INTELLIGENCE, ORCHESTRATED.</span></div>
+          <div className="key-auth-story-copy">
+            <span className="key-auth-eyebrow">THE MULTI-AGENT WORKSPACE</span>
+            <h1>One objective.<br /><em>Many minds.</em><br />One outcome.</h1>
+            <p>Turn complex work into coordinated execution. Plan, delegate, supervise and ship from one command workspace.</p>
+          </div>
+          <div className="key-auth-flow" aria-label="Orchestration workflow">
+            <span>OBJECTIVE</span><i /><span>PLAN</span><i /><span>EXECUTE</span><i /><span>DELIVER</span>
+          </div>
+          <div className="key-auth-story-foot"><span>BUILT FOR COMPLEX WORK</span><span>01 / 04</span></div>
+        </aside>
+      )}
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="key-auth-dialog key-modal-panel w-full max-w-md rounded-surface bg-slate-900/95 border border-slate-800 p-5 text-slate-900 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Account and age verification"
+        className={`key-auth-dialog key-modal-panel w-full rounded-surface bg-slate-900/95 border border-slate-800 p-5 text-slate-900 shadow-xl space-y-4 max-h-[90dvh] overflow-y-auto ${fullPage ? 'key-auth-dialog--page' : 'max-w-md'}`}
+        role={fullPage ? 'region' : 'dialog'}
+        aria-modal={fullPage ? undefined : 'true'}
+        aria-label={fullPage ? 'Sign in to K.E.Y.' : 'Account and age verification'}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -4802,13 +4816,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
               <Lock className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">KEY Account & 18+ Gate</h2>
-              <p className="text-[11px] text-slate-400">KEY Auth · HttpOnly SameSite=Lax · 18+ Gate</p>
+              <h2 className="text-sm font-semibold text-slate-900">{fullPage ? (mode === 'signin' ? 'Welcome back' : 'Create your account') : 'KEY Account & 18+ Gate'}</h2>
+              <p className="text-[11px] text-slate-400">{fullPage ? 'Sign in to continue to your workspace.' : 'KEY Auth · HttpOnly SameSite=Lax · 18+ Gate'}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900" aria-label="Close account dialog">
-            <X className="w-4 h-4" />
-          </button>
+          {!fullPage && <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900" aria-label="Close account dialog"><X className="w-4 h-4" /></button>}
         </div>
 
         {authUser ? (
@@ -5036,6 +5048,7 @@ function KEYOSApp() {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState(null);
+  const [authCheckComplete, setAuthCheckComplete] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
   const taskDialogRef = useDialogKeyboard(Boolean(inspectedTask), () => setInspectedTask(null));
@@ -5312,6 +5325,9 @@ function KEYOSApp() {
       })
       .catch(() => {
         if (!cancelled) setBackendOnline(false);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthCheckComplete(true);
       });
 
     return () => {
@@ -6746,7 +6762,17 @@ Return ONLY valid JSON matching this schema:
     { label: 'Account', ids: ['billing', 'settings', 'help', 'legal'] }
   ].map((group) => ({ ...group, items: group.ids.map((id) => navItems.find((item) => item.id === id)).filter(Boolean) }));
 
-  return (
+  return (!authCheckComplete || !authUser) ? (
+    <AuthAccountModal
+      isOpen
+      fullPage
+      onClose={() => {}}
+      authUser={null}
+      onAuthSuccess={setAuthUser}
+      onOpenLegal={() => {}}
+      showToast={showToast}
+    />
+  ) : (
     <div data-theme={theme} className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
       {mobileNavOpen && (
         <div
