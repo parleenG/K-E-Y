@@ -226,9 +226,15 @@ function reconcileServerProviders(previous, connections) {
   const retained = previous.filter((provider) =>
     !provider.serverConnectionId && !SERVER_MANAGED_PROVIDER_IDS.has(provider.typeId)
   );
-  return (Array.isArray(connections) ? connections : []).reduce(
-    (next, connection) => upsertServerProvider(next, connection), retained
-  );
+  return (Array.isArray(connections) ? connections : []).reduce((next, connection) => {
+    const existing = previous.find((provider) =>
+      provider.serverConnectionId === connection.id || provider.typeId === connection.provider
+    );
+    const withoutCurrent = next.filter((provider) =>
+      provider.serverConnectionId !== connection.id && provider.typeId !== connection.provider
+    );
+    return [...withoutCurrent, mapServerProvider(connection, existing)];
+  }, retained);
 }
 
 const ProviderAdapter = Object.freeze({
