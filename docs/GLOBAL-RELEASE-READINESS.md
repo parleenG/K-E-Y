@@ -12,18 +12,18 @@ This document is the release source of truth for the first public global release
 - Connected Vercel team is currently on Hobby and has no K.E.Y. Git-linked project or deployment. Vercel Hobby is restricted to personal/non-commercial use; a commercial launch therefore requires an approved eligible plan before production use. See https://vercel.com/docs/plans and https://vercel.com/pricing.
 - Supabase Free does not include automatic daily database backups. Supabase documents daily backups with seven days of retention on Pro; the current production-data plan must include verified off-site backups and a restore rehearsal. See https://supabase.com/docs/guides/platform/backups.
 - Vercel documents Services and Daemons for running app services and background workers. Validate their availability, region, resource limits, and costs for the selected team before relying on them; do not assume a persistent worker can run as a request function. See https://vercel.com/docs/daemons.
-- The live application-owned public.schema_migrations ledger was read without modification. It contains 33 applied migration filenames, including the two historical duplicate numeric prefixes (010_* and 013_*) and the applied MAX/provider migrations through 031_*. The recovered sources are in this PR branch. Migration 032_account_consent_reads_and_telemetry.sql is not applied.
+- The live application-owned public.schema_migrations ledger contains 35 applied migration filenames, including historical duplicate numeric prefixes (010_* and 013_*) and the applied MAX/provider migrations through 031_*. Migrations 032_account_consent_reads_and_telemetry.sql and 033_public_api_privilege_hardening.sql are now applied and recorded. MAX schema remains historical/dormant; MAX runtime source is isolated under max/.
 - Latest GitHub Actions attempts still terminate before any workflow step is reported. Existing issue #81 tracks runner initialization; this is an Actions execution/availability blocker, not evidence of an application test failure.
 - Supabase project health checks completed. Current advisor output includes an informational RLS-enabled/no-policy notice for the private migration ledger and unused-index notices; no critical or warning security findings were returned by that check.
-- No purchases, plan upgrades, domain registrations, production deployments, production migrations, or live schema changes are authorized by these decisions.
+- No application rows were changed. The live database received the account-consent read grant (migration 032) and browser-role privilege revocation/default hardening (migration 033); no deployment, DNS, or paid service was created.
 
 ## Dependency-ordered implementation roadmap
 
-1. **Migration and CI integrity** — review PR #107; verify all 33 applied migration sources against the application ledger; execute the complete migration chain on an isolated disposable PostgreSQL database; test migration 032 there; resolve GitHub Actions runner startup and obtain exact-head CI evidence.
+1. **Migration and CI integrity** — verify all 35 applied migration sources against the application ledger; execute the complete migration chain on an isolated disposable PostgreSQL database; test migrations 032 and 033 there; resolve GitHub Actions runner startup and obtain exact-head CI evidence.
 2. **Identity, legal delivery, and account lifecycle** — implement versioned legal-policy delivery, email verification, password recovery, account export/deletion, and verified transactional email. These depend on approved legal content, a verified sender domain/provider, retention rules, and support/security contact details.
 3. **Security and operational resilience** — complete two-tenant isolation tests, auth/session and origin/CSRF review, secret redaction/non-persistence tests, API process restart/reconnect tests, worker retry/idempotency tests, backup automation, isolated restore rehearsal, monitoring, alerts, and incident/rollback runbooks.
-4. **Free product services** — billing and payment collection are intentionally out of scope. Remove paid entitlements and provider-count quotas. Configure free MAX managed inference using server-owned credentials only; never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
-5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, MAX monitoring/alerts capabilities (without subscription gates), and any other advertised workflow. Every visible feature must have a real tested backend path.
+4. **Free product services** — billing and payment collection are intentionally out of scope. Remove paid entitlements and provider-count quotas. MAX is deferred and isolated under max/; do not configure or include MAX inference credentials in the K.E.Y release.
+5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, and every other advertised K.E.Y workflow. MAX monitoring/alerts are out of the active K.E.Y release scope. Every visible feature must have a real tested backend path.
 6. **Production topology** — configure frontend/API services and an in-process worker topology, Supabase production controls, environment isolation, DNS/domain, and operational monitoring. Do not horizontally scale until a secure credential-sharing design is approved. Verify regions and latency before finalizing topology.
 7. **Global release certification** — run backend/frontend/integration/E2E tests on exact release commit; mobile/desktop/browser/accessibility checks; two-account isolation; free-access and BYOK provider-cost disclosure scenarios; load/resilience/security scans; restore drill; legal/privacy review for target jurisdictions; and a signed release checklist.
 8. **Controlled launch** — only after the user approves the quoted recurring/usage costs, plan upgrades, domain, final production migration plan, and exact deployment commit. Stage, smoke-test, monitor, and retain rollback capability before promoting.
@@ -36,7 +36,6 @@ This document is the release source of truth for the first public global release
 - Domain name and registration approval.
 - Transactional email provider and verified sender/support/security addresses.
 - No billing provider or merchant account is required. Document BYOK provider charges transparently.
-- MAX managed inference provider/model, region, and spend ceiling.
 - Target launch jurisdictions and approved legal policy text.
 
 ## Verified engineering baseline
@@ -48,8 +47,8 @@ This document is the release source of truth for the first public global release
 - Restricted runtime database roles `key_app_login`, `key_app_runtime`, `key_worker_login`, and `key_worker` exist without superuser, role-creation, database-creation, replication, or RLS-bypass privileges.
 - Public tables inspected have RLS enabled. The runtime role is not the owner of `users` or `schema_migrations`; anon/authenticated have no direct table privileges in the inspected public schema.
 - Registration requires explicit Terms/Privacy version acceptance and stores consent transactionally.
-- The live application migration ledger contains migrations 001–031. Historical source files for migrations 023–031 have been recovered from Git history on `fix/reconcile-db-migration-history`; the account-consent migration is sequenced as 032.
-- No live database schema was changed during migration-source recovery. Migration 032 is not yet applied.
+- The live application migration ledger contains 35 entries, including migrations 032 and 033. Historical source files for migrations 023–031 remain in the migration history because later shared RLS hardening references the dormant MAX tables.
+- Migrations 032 and 033 were applied to the live project and recorded in `public.schema_migrations`. Migration 032 grants the restricted runtime role consent-history reads; migration 033 removes browser-role table privileges and hardens `postgres` default table grants.
 - Last known local validation on the integration baseline: backend 98 passed / 8 skipped, frontend 111 passed, lint 0 errors / 29 warnings, production build succeeded. These results predate the migration-recovery branch and must be rerun.
 - Latest GitHub Actions runs fail before any job steps are reported; no step logs are available. They are not evidence of code-test failure or success.
 - The connected Vercel account previously showed no K.E.Y. project, deployment, or registered domain.
@@ -82,13 +81,13 @@ This document is the release source of truth for the first public global release
 
 ### 3. Product capabilities and commercial controls
 
-- [ ] Configure MAX managed inference using server-side endpoint, API key, and model ID. Never expose these secrets in frontend variables or client responses.
+- [x] MAX is isolated outside the K.E.Y runtime. Do not add MAX routes, UI imports, dependencies, or inference secrets to the K.E.Y deployment.
 - [x] No payment collection or checkout path is part of the free-only product.
 - [x] Remove subscription entitlements and quotas; retain security throttles, abuse controls and server-authoritative usage reporting.
 - [ ] Implement workspace invitations and verified email delivery, or remove unavailable invitation affordances from the release UI.
 - [ ] Implement operational metrics and alerting. Never fabricate uptime, spend, worker, or usage telemetry.
 - [ ] Implement private object storage, upload limits, malware/content validation, access controls, retention, and document extraction before advertising document workflows.
-- [ ] Verify free MAX access and monitoring server-side. No MAX Pro or paid companion tier exists.
+- [x] MAX is deferred; MAX access and monitoring are not advertised or part of this K.E.Y release.
 - [ ] Confirm provider terms, supported model/provider catalogue, regional availability, and user-facing cost disclosures.
 
 ### 4. Database and release engineering
@@ -111,7 +110,7 @@ This document is the release source of truth for the first public global release
 3. Confirm each account can access only its own workspaces, projects, agents, runs, memories, provider connections, builds, and usage.
 4. Connect a disposable provider credential and verify it is never returned by APIs or persisted in browser storage or PostgreSQL.
 5. Run an orchestration task end-to-end; inspect task handoffs, bounded shared context, persisted events, cancellation, final deliverable, and verification status.
-6. Confirm MAX uses only server-managed credentials and reports unavailable honestly when its managed inference configuration is absent.
+6. Confirm MAX is absent from the active K.E.Y frontend, backend routes, dependency graph, and production environment.
 7. Verify plan limits, usage metering, concurrency limits, cost reconciliation, and billing webhooks in a test environment.
 8. Restart the volatile broker and worker in staging; verify fail-closed behavior, recovery, and safe reconnection.
 9. Test desktop, tablet, and narrow mobile layouts, keyboard navigation, reduced motion, refresh, and recoverable outage states.
@@ -133,5 +132,5 @@ This document is the release source of truth for the first public global release
 - Verified sender/support email and legal publisher/controller contact details.
 - Reviewed Terms/Privacy text and confirmed launch jurisdictions.
 - Restricted database connection details and an approved secure credential architecture.
-- Server-side managed inference provider, endpoint, model, and secret configuration for MAX.
+- MAX remains isolated in the top-level `max/` workspace; no MAX secret configuration is required for K.E.Y.
 - No payment provider, merchant account, currency, tax, invoice or refund setup is needed for K.E.Y. itself.
