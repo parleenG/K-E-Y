@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Max3DCharacter } from './Max3DCharacter.jsx';
-import { getPresenceLabel, inferEmotion, proFeatureDescriptions as plans, starterPrompts, voiceStyle } from './max-companion-utils.js';
+import { getPresenceLabel, inferEmotion, isBuildObjective, proFeatureDescriptions as plans, resolveNavigationIntent, starterPrompts, voiceStyle } from './max-companion-utils.js';
 import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
 
 const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. companion. I can explain the workspace, help troubleshoot, and guide you through features. What would you like to work on?" };
 
-export default function MaxCompanion() {
+export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchestrate = false }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([starter]);
   const [draft, setDraft] = useState('');
@@ -147,12 +147,69 @@ export default function MaxCompanion() {
     event?.preventDefault();
     const content = draft.trim();
     if (!content || busy) return;
-    const next = [...messages, { role: 'user', content }].slice(-12);
+
+    const nextMessages = [...messages, { role: 'user', content }].slice(-12);
     const userMood = inferEmotion(content);
     setHasStartedConversation(true);
     recognitionRef.current?.stop?.();
     recognitionRef.current = null;
-    setMessages(next); setDraft(''); setBusy(true); setError('');
+    setDraft('');
+    setError('');
+
+    const navigation = resolveNavigationIntent(content);
+    if (navigation) {
+      setMessages([...nextMessages, { role: 'assistant', content: 'Opening ' + navigation.label + ' in K.E.Y.' }].slice(-13));
+      setEmotion('curious');
+      setCharacterState('explaining');
+      onNavigate?.(navigation.id);
+      window.clearTimeout(stateTimerRef.current);
+      stateTimerRef.current = window.setTimeout(() => setCharacterState('idle'), 1400);
+      return;
+    }
+
+    if (isBuildObjective(content)) {
+      setMessages(nextMessages);
+      setBusy(true);
+      setCharacterState('thinking');
+      setEmotion('focused');
+      if (!canOrchestrate || typeof onSubmitObjective !== 'function') {
+        setMessages((current) => [...current, {
+          role: 'assistant',
+          content: 'I can hand build requests to the K.E.Y. Orchestrator, but the authenticated workspace is not ready. Please check your connection and try again.'
+        }].slice(-13));
+        setBusy(false);
+        setCharacterState('idle');
+        return;
+      }
+
+      onNavigate?.('orchestrator');
+      try {
+        const submitted = await onSubmitObjective({ objective: content, attachments: [], buildId: null });
+        if (submitted !== true) throw new Error('The Orchestrator could not confirm that the request completed. Check its run status before retrying.');
+        setMessages((current) => [...current, {
+          role: 'assistant',
+          content: 'The K.E.Y. Orchestrator has completed the request. Open Orchestrator to review the run, result and any saved build.'
+        }].slice(-13));
+        setEmotion('celebrating');
+        setCharacterState('celebrating');
+      } catch (err) {
+        const message = err?.message || 'I could not hand that request to the K.E.Y. Orchestrator.';
+        setError(message);
+        setMessages((current) => [...current, { role: 'assistant', content: message }].slice(-13));
+        setEmotion('empathetic');
+        setCharacterState('concerned');
+      } finally {
+        setBusy(false);
+        window.clearTimeout(stateTimerRef.current);
+        stateTimerRef.current = window.setTimeout(() => {
+          setCharacterState((current) => ['celebrating', 'concerned'].includes(current) ? 'idle' : current);
+        }, 1800);
+      }
+      return;
+    }
+
+    setMessages(nextMessages);
+    setBusy(true);
     setCharacterState(userMood === 'empathetic' ? 'concerned' : 'thinking');
     setEmotion(userMood === 'empathetic' ? 'empathetic' : userMood);
     try {
@@ -161,7 +218,7 @@ export default function MaxCompanion() {
       const response = await fetch('/api/v1/max/chat', {
         method: 'POST', credentials: 'include', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.map(({ role, content: text }) => ({ role, content: text })) })
+        body: JSON.stringify({ messages: nextMessages.map(({ role, content: text }) => ({ role, content: text })) })
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload?.error?.message || 'MAX is temporarily unavailable.');
@@ -174,8 +231,11 @@ export default function MaxCompanion() {
       speak(reply, replyMood);
     } catch (err) {
       if (err.name !== 'AbortError') {
-        setError(err.message || 'MAX could not respond. Please try again.');
-        setCharacterState('concerned'); setEmotion('empathetic');
+        const message = err.message || 'MAX could not respond. Please try again.';
+        setError(message);
+        setMessages((current) => [...current, { role: 'assistant', content: message }].slice(-13));
+        setCharacterState('concerned');
+        setEmotion('empathetic');
       }
     } finally {
       requestRef.current = null;
@@ -224,7 +284,7 @@ export default function MaxCompanion() {
           <section className="max-panel" role="dialog" aria-modal="true" aria-label={`${name} assistant`}>
             <header className="max-panel__header">
               <div className="max-panel__identity">
-                <div className="max-panel__avatar"><Max3DCharacter size={86} emotion={emotion} state={characterState} quality="low" /></div>
+                
                 <div><div className="max-panel__eyebrow">YOUR K.E.Y. COMPANION</div><h2>{name}</h2><p className={`max-presence max-presence--${characterState}`}><span /> {getPresenceLabel(characterState, busy)}</p></div>
               </div>
               <div className="max-panel__actions">
@@ -232,6 +292,19 @@ export default function MaxCompanion() {
                 <button type="button" onClick={closeCompanion} aria-label="Close MAX"><X size={19} /></button>
               </div>
             </header>
+            <section className="max-panel__hero" aria-label="MAX character">
+              <div className="max-panel__hero-visual">
+                <span className="max-panel__hero-orbit max-panel__hero-orbit--one" />
+                <span className="max-panel__hero-orbit max-panel__hero-orbit--two" />
+                <Max3DCharacter size={150} emotion={emotion} state={characterState} quality="auto" className="max-panel__hero-character" />
+              </div>
+              <div className="max-panel__hero-copy">
+                <span className="max-panel__hero-kicker">YOUR K.E.Y. COMPANION</span>
+                <strong>{busy ? 'Working through it.' : characterState === 'listening' ? 'I’m listening.' : characterState === 'speaking' ? 'Here’s what I found.' : 'At your service.'}</strong>
+                <p>Ask me anything about K.E.Y., or ask me to open a workspace area.</p>
+                <small><span />{getPresenceLabel(characterState, busy)}</small>
+              </div>
+            </section>
             {showSettings && <div className="max-settings">
               <label>Companion name<input value={name} maxLength={24} onChange={(event) => updateName(event.target.value)} /></label>
               <label className="max-toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => toggleVoice(event.target.checked)} disabled={!canSpeak} /> Read replies aloud {canSpeak ? '' : '(not supported)'}</label>
@@ -257,12 +330,12 @@ export default function MaxCompanion() {
               </form>
               <div className="max-privacy-note">MAX is separate from Orchestrator. It cannot execute builds or change workspace settings.</div>
               <button type="button" className="max-pro-card" onClick={() => setShowPro((value) => !value)} aria-expanded={showPro}>
-                <span className="max-pro-card__icon"><Sparkles size={17} /></span><span><strong>MAX Pro</strong><small>Deeper workspace intelligence · $1.99/month</small></span><ChevronDown size={16} />
+                <span className="max-pro-card__icon"><Sparkles size={17} /></span><span><strong>MAX Pro</strong><small>Workspace intelligence · planned add-on</small></span><ChevronDown size={16} />
               </button>
               {showPro && <div className="max-pro-details">
-                <div className="max-pro-price">$1.99 <small>/ month · fair-use allowance</small></div>
+                <div className="max-pro-price">Coming soon <small>· optional workspace add-on</small></div>
                 {plans.map((item) => <p key={item}><Lock size={13} />{item}</p>)}
-                <div className="max-pro-locked">Subscription checkout and entitlement verification are not connected yet. Pro stays locked until billing is verified.</div>
+                <div className="max-pro-locked">MAX Pro remains locked until subscription verification, workspace entitlements and checkout are connected.</div>
               </div>}
             </div>
             <footer className="max-panel__footer"><span><Volume2 size={13} /> {voiceStatus === 'listening' ? 'Listening' : voiceStatus === 'speaking' ? 'Speaking' : canSpeak && canListen ? 'Voice ready' : 'Voice browser dependent'}</span><span>MAX Free</span></footer>
