@@ -4239,16 +4239,17 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     <section className="key-integrations space-y-5 min-w-0">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / integrations</div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are held in renewable 24-hour sessions and are not stored in PostgreSQL.</p>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Add your own API key to activate a provider; keys are held in renewable 24-hour sessions.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Provider sessions</button></div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-2 border-y border-slate-200 py-3 text-xs" aria-label="Integration status">
-        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{connectedCount}</strong> connected of {catalogList.length} integrations</span>
-        <span className="text-slate-600"><strong className="mr-1.5 font-semibold text-slate-900 tabular-nums">{modelCount}</strong> enabled models</span>
-        <span className="inline-flex items-center gap-1.5 text-slate-600"><ShieldCheck className="h-3.5 w-3.5 text-emerald-700" /> Ephemeral provider sessions</span>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Integration status">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Connected integrations</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{connectedCount}</span><span className="text-xs text-slate-500">of {catalogList.length} available</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available models</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{modelCount}</span><span className="text-xs text-slate-500">enabled across connections</span></div></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Temporary provider sessions</div><p className="mt-1 text-xs text-slate-500">API keys are never returned to the browser or written to PostgreSQL.</p></div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -6837,7 +6838,7 @@ Return ONLY valid JSON matching this schema:
     <div data-theme={theme} className={`key-app key-app--${activeTab === 'orchestrator' ? 'orchestration' : 'workspace'} h-[100dvh] w-screen max-w-full overflow-hidden flex flex-col bg-key-canvas text-key-ink`}>
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/35 lg:hidden"
+          className="fixed inset-0 z-50 flex items-stretch bg-slate-900/35 lg:hidden"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
@@ -6845,7 +6846,7 @@ Return ONLY valid JSON matching this schema:
             role="dialog"
             aria-modal="true"
             aria-label="Main navigation"
-            className="key-mobile-nav w-full max-w-full h-full bg-key-sidebar border-t border-key-border p-4 flex flex-col justify-between overflow-y-auto space-y-2"
+            className="key-mobile-nav w-[min(86vw,19rem)] max-w-[19rem] h-full bg-key-sidebar border-r border-key-border p-4 flex flex-col justify-between overflow-y-auto space-y-2 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-2 py-1.5 border-b border-key-border">
