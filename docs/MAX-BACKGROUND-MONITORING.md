@@ -30,3 +30,10 @@ The worker's global queue policy exposes only scheduling metadata in `max_monito
 ## Not included
 
 This milestone does not send email, mobile push, or external notifications. Findings are stored and shown when the user opens MAX. It does not call a managed LLM or user's BYOK provider; it is a deterministic evidence monitor. A separate managed MAX inference service still requires an approved provider/model, platform-owned credentials and cost controls.
+
+
+## In-app alert preferences and acknowledgement
+
+MAX Pro users can mute or enable in-app alert visibility independently of scheduled monitoring. Muting does not stop the worker or delete findings. The latest monitoring report is considered new when its persisted SHA-256 hash differs from the hash the member acknowledged. Acknowledgement requests must include the exact hash displayed to the member; if a newer report was written in the meantime, the API returns a conflict and requires the latest report to be reviewed. This prevents a race from silently acknowledging unseen findings.
+
+No email, mobile push, browser push, or external notification provider is configured by this feature. The preference controls the in-app report indicator only.
