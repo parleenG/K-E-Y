@@ -48,7 +48,9 @@ app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
 app.get('/api/v1/health',async(_req,res)=>{
  let database='ok';
  try { await checkDatabase(); } catch { database='unavailable'; }
- const healthy=database==='ok';
+ const workerRequired=isProduction;
+ const workerReady=taskWorkerStatus==='ok';
+ const healthy=database==='ok'&&(!workerRequired||workerReady);
  return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory',taskWorker:taskWorkerStatus},requirements:{taskWorkerRequired:workerRequired},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
 });
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction,rateLimitFactory}));
@@ -83,10 +85,14 @@ async function shutdown(signal) {
  if(shuttingDown) return;
  shuttingDown=true;
  console.log('KEY API shutting down ('+signal+').');
- httpServer.close(()=>{});
+ const forceCloseTimer=setTimeout(()=>httpServer.closeAllConnections?.(),10000);
+ forceCloseTimer.unref();
+ await new Promise((resolve)=>httpServer.close(resolve));
  const embeddedWorker=await embeddedWorkerPromise;
  await embeddedWorker?.stop().catch(()=>{});
  await closeEnvironmentCredentialBroker().catch(()=>{});
+ await closeDatabasePool().catch(()=>{});
+ clearTimeout(forceCloseTimer);
  process.exit(0);
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
