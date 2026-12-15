@@ -6,7 +6,7 @@ This audit extends the provider/Gemini/theme recovery work with a broader fronte
 
 The audit found and corrected a serious database privilege issue and a cross-account browser-cache isolation risk. It also removes dormant MAX code and dependencies from the active K.E.Y workspace and hardens production API health and shutdown behavior.
 
-**The repository changes are committed on `fix/key-production-hardening-audit`.** The live Supabase privilege revocation was applied and verified. The application test suite, lint, production build, Android browser behavior, and a live provider-key round trip have not yet been run on this branch because no working project test runner or CI result is available in the current environment. This report distinguishes completed fixes from the remaining launch gates.
+**The repository changes are committed on `fix/key-production-hardening-audit`.** The live Supabase account-consent read grant and privilege hardening were applied and verified. The application test suite, lint, production build, Android browser behavior, and a live provider-key round trip have not yet been run on this branch because no working project test runner or CI result is available in the current environment. This report distinguishes completed fixes from the remaining launch gates.
 
 ## Confirmed findings and fixes
 
@@ -23,6 +23,7 @@ Direct database privilege inspection showed that `anon` and `authenticated` had 
 - Verified that both browser-facing roles now have no table privileges across the inspected public tables.
 - Verified that `key_app_runtime` retains the SELECT/INSERT/UPDATE/DELETE grants it needs for application operations.
 - Added migration `033_public_api_privilege_hardening.sql` and a schema regression test.
+- Applied the previously unapplied `032_account_consent_reads_and_telemetry.sql`, restoring the restricted runtime role's required SELECT grant for consent-history reads. Both migrations are now recorded in `public.schema_migrations` (35 applied migration filenames total).
 
 No application rows were deleted or changed.
 
@@ -96,6 +97,7 @@ This branch includes the prior fixes from the dependent stability branch:
 
 - RLS is enabled and forced on the application tables inspected, except the internal `users` and `schema_migrations` tables; browser roles have no direct table privileges on either.
 - The `key_auth_lookup_user` security-definer function is not executable by browser roles; its restricted application grant is retained.
+- The account-consent history endpoint now has the required SELECT permission for `key_app_runtime`; `anon` and `authenticated` remain denied.
 - Provider keys remain in volatile backend credential sessions, not PostgreSQL or browser storage.
 - The provider workspace row-lock privilege failure remains fixed without broadening the restricted runtime role.
 - Workspace routes use authenticated membership-scoped transactions and parameterized SQL.
@@ -135,6 +137,7 @@ Never commit populated environment files or provider credentials.
 | Area | Result |
 |---|---|
 | Live Supabase browser-role table privileges | **Revoked and verified** |
+| Account-consent runtime SELECT grant (migration 032) | **Applied and verified** |
 | Restricted backend runtime grants | **Verified retained** |
 | Cross-account snapshot guard | **Implemented; tests added, not executed here** |
 | Provider snapshot allowlist | **Implemented; tests added, not executed here** |
@@ -150,6 +153,6 @@ Never commit populated environment files or provider credentials.
 ## Change boundaries
 
 - No production application rows were deleted or modified.
-- The only live database change was revoking unnecessary privileges from browser-facing roles and hardening the `postgres` role's future table defaults.
+- The live database changes were applying the missing account-consent read grant (032), revoking unnecessary privileges from browser-facing roles, and hardening the `postgres` role's future table defaults.
 - No provider secrets, email credentials, hosting secrets, DNS records, or paid services were created.
 - MAX data/schema was not dropped.
