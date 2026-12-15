@@ -47,6 +47,14 @@ test('registration, login, session lookup and logout work with restricted Postgr
   assert.equal(acceptedTerms.rows[0].lawful_basis,'contract');
   const marketing=await fetch(base.replace('/auth','/account')+'/consents',{method:'POST',headers:{...origin,cookie},body:JSON.stringify({documentType:'marketing_communications',granted:false,lawfulBasis:'consent'})});
   assert.equal(marketing.status,201);
+  const telemetry=await fetch(base.replace('/auth','/account')+'/consents',{method:'POST',headers:{...origin,cookie},body:JSON.stringify({documentType:'optional_telemetry',granted:false,lawfulBasis:'consent'})});
+  assert.equal(telemetry.status,201);
+  const consentSnapshot=await fetch(base.replace('/auth','/account')+'/consents',{headers:{cookie}});
+  assert.equal(consentSnapshot.status,200);
+  const latestConsents=(await consentSnapshot.json()).latest;
+  assert.equal(latestConsents.terms_and_privacy_bundle.document_version,'2026.1.0');
+  assert.equal(latestConsents.marketing_communications.granted,false);
+  assert.equal(latestConsents.optional_telemetry.granted,false);
   const me=await fetch(base+'/me',{headers:{cookie}});assert.equal(me.status,200);assert.equal((await me.json()).user.id,created.user.id);
   const underage=await fetch(base+'/register',{method:'POST',headers:origin,body:JSON.stringify({email:'minor-'+randomUUID()+'@key-ci.invalid',displayName:'Test Minor',password:'correct-horse-battery-123',dateOfBirth:'2010-01-01'})});
   assert.equal(underage.status,403);
