@@ -73,3 +73,23 @@ test('account data export and deletion controls stay disabled until server endpo
   assert.match(app, /disabled[\s\S]*?onClick=\{handleExportPersonalData\}[\s\S]*?Export unavailable/);
   assert.match(app, /disabled[\s\S]*?onClick=\{handleDeleteAccount\}[\s\S]*?Deletion unavailable/);
 });
+
+test('workspace synchronization cancels stale requests before mutating active workspace state',()=>{
+  assert.ok(app.includes('let cancelled = false;'));
+  assert.ok(app.includes('const syncWorkspaceResources = async () => {'));
+  assert.ok(app.includes('if (cancelled) return;'));
+  assert.ok(app.includes('if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;'));
+  assert.ok(app.includes('cancelled = true;'));
+});
+
+test('build hydration cannot overwrite state after a workspace switch',()=>{
+  const start = app.indexOf('const loadBuilds = async () => {');
+  const update = app.indexOf('setBuilds((previous) => [', start);
+  assert.ok(start >= 0 && update > start);
+  assert.ok(app.indexOf('if (cancelled) return;', start) < update);
+  assert.ok(app.includes('return () => { cancelled = true; };'));
+});
+
+test('provider list effects ignore responses after their workspace or modal is no longer active',()=>{
+  assert.ok((app.match(/if \(cancelled\) return;\s*setProviders\(\(previous\) => reconcileServerProviders/g)||[]).length >= 2);
+});

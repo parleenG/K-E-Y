@@ -68,3 +68,332 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Dark theme semantic utility bridge. Components may keep Tailwind classes, but
+   their neutral surfaces resolve to the same product palette in dark mode. */
+html[data-key-theme="dark"] .key-app {
+  color: var(--key-ink);
+  background: var(--key-canvas);
+  color-scheme: dark;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-white"],
+html[data-key-theme="dark"] .key-app [class~="bg-white/85"],
+html[data-key-theme="dark"] .key-app [class~="bg-white/90"] {
+  background-color: var(--key-surface) !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-slate-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-slate-100"] {
+  background-color: var(--key-canvas) !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-slate-200"],
+html[data-key-theme="dark"] .key-app [class~="bg-slate-300"] {
+  background-color: #24344a !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-slate-950"],
+html[data-key-theme="dark"] .key-app [class~="bg-slate-900"],
+html[data-key-theme="dark"] .key-app [class~="bg-slate-900/95"] {
+  background-color: #0e1726 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-slate-800"],
+html[data-key-theme="dark"] .key-app [class~="bg-slate-700"] {
+  background-color: #1a293d !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-slate-900"],
+html[data-key-theme="dark"] .key-app [class~="text-slate-800"],
+html[data-key-theme="dark"] .key-app [class~="text-slate-700"],
+html[data-key-theme="dark"] .key-app [class~="text-slate-600"] {
+  color: var(--key-ink) !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-slate-500"],
+html[data-key-theme="dark"] .key-app [class~="text-slate-400"] {
+  color: var(--key-muted) !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-slate-300"] {
+  color: #bac8d9 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-slate-200"],
+html[data-key-theme="dark"] .key-app [class~="text-slate-100"],
+html[data-key-theme="dark"] .key-app [class~="text-white"] {
+  color: #edf3fb !important;
+}
+html[data-key-theme="dark"] .key-app [class~="border-slate-100"],
+html[data-key-theme="dark"] .key-app [class~="border-slate-200"],
+html[data-key-theme="dark"] .key-app [class~="border-slate-200/80"],
+html[data-key-theme="dark"] .key-app [class~="border-slate-300"],
+html[data-key-theme="dark"] .key-app [class~="border-slate-700"],
+html[data-key-theme="dark"] .key-app [class~="border-slate-800"] {
+  border-color: var(--key-border) !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-blue-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-blue-100"] {
+  background-color: #142945 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-emerald-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-green-50"] {
+  background-color: #12342e !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-amber-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-yellow-50"] {
+  background-color: #352b19 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-rose-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-red-50"] {
+  background-color: #351f29 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="bg-violet-50"],
+html[data-key-theme="dark"] .key-app [class~="bg-purple-50"] {
+  background-color: #29223d !important;
+}
+html[data-key-theme="dark"] .key-app input,
+html[data-key-theme="dark"] .key-app textarea,
+html[data-key-theme="dark"] .key-app select {
+  color: var(--key-ink);
+  border-color: var(--key-border);
+}
+html[data-key-theme="dark"] .key-app input::placeholder,
+html[data-key-theme="dark"] .key-app textarea::placeholder {
+  color: #8192a8;
+}
+html[data-key-theme="dark"] .key-app .key-modal-panel {
+  background: var(--key-surface) !important;
+  border-color: var(--key-border) !important;
+  color: var(--key-ink) !important;
+}
+html[data-key-theme="dark"] .key-app .key-modal-panel [class~="bg-slate-950"],
+html[data-key-theme="dark"] .key-app .key-modal-panel [class~="bg-slate-900"],
+html[data-key-theme="dark"] .key-app .key-modal-panel [class~="bg-slate-900/95"] {
+  background: #0b1422 !important;
+}
+html[data-key-theme="dark"] .key-app .key-integrations,
+html[data-key-theme="dark"] .key-app .key-agents {
+  color: var(--key-ink) !important;
+}
+html[data-key-theme="dark"] .key-app .key-integrations input,
+html[data-key-theme="dark"] .key-app .key-integrations select,
+html[data-key-theme="dark"] .key-app .key-agents input,
+html[data-key-theme="dark"] .key-app .key-agents select,
+html[data-key-theme="dark"] .key-app .key-agents textarea {
+  background: var(--key-surface) !important;
+  color: var(--key-ink) !important;
+  border-color: var(--key-border) !important;
+}
+
+/* MAX uses a bespoke light surface, so explicitly bind its surfaces to the
+   active K.E.Y theme as well. */
+html[data-key-theme="dark"] .key-app .max-panel {
+  background: #101b2b !important;
+  color: #e6edf7 !important;
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-app .max-panel__header,
+html[data-key-theme="dark"] .key-app .max-settings {
+  background: #142136 !important;
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-app .max-panel__hero {
+  background: radial-gradient(ellipse at 25% 45%, rgba(72,151,190,.16), transparent 50%),
+              linear-gradient(135deg, #142238, #172033) !important;
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-app .max-panel__hero-copy strong,
+html[data-key-theme="dark"] .key-app .max-message p,
+html[data-key-theme="dark"] .key-app .max-composer textarea {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .max-panel__hero-copy p,
+html[data-key-theme="dark"] .key-app .max-panel__hero-kicker,
+html[data-key-theme="dark"] .key-app .max-panel__identity p,
+html[data-key-theme="dark"] .key-app .max-settings label,
+html[data-key-theme="dark"] .key-app .max-panel__footer {
+  color: #98a7ba !important;
+}
+html[data-key-theme="dark"] .key-app .max-message,
+html[data-key-theme="dark"] .key-app .max-composer,
+html[data-key-theme="dark"] .key-app .max-settings input:not([type=checkbox]),
+html[data-key-theme="dark"] .key-app .max-panel__actions button {
+  background: #1a293d !important;
+  color: #e6edf7 !important;
+  border-color: #33445b !important;
+}
+html[data-key-theme="dark"] .key-app .max-message--user {
+  background: #1b3553 !important;
+  border-color: #315477 !important;
+}
+html[data-key-theme="dark"] .key-app .max-suggestions {
+  background: #142136 !important;
+  border-color: #33445b !important;
+}
+html[data-key-theme="dark"] .key-app .max-suggestions button {
+  background: #1a293d !important;
+  color: #dce7f5 !important;
+  border-color: #33445b !important;
+}
+html[data-key-theme="dark"] .key-app .max-error {
+  background: #351f29 !important;
+  color: #fecaca !important;
+  border-color: #7f3949 !important;
+}
+
+/* Theme-aware surfaces for sections with hand-authored light CSS. */
+html[data-key-theme="dark"] .key-app .key-orchestrator {
+  --key-ink: #e6edf7;
+  --key-muted: #98a7ba;
+}
+html[data-key-theme="dark"] .key-app .key-orchestrator--empty,
+html[data-key-theme="dark"] .key-app .key-orchestrator--active {
+  background: #0b1220 !important;
+}
+html[data-key-theme="dark"] .key-app .key-orchestrator__composer {
+  background: #111c2d !important;
+  border-color: #33445b !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-orchestrator__composer textarea {
+  background: transparent !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-orchestrator__suggestions button {
+  background: #142136 !important;
+  border-color: #33445b !important;
+  color: #cbd8e8 !important;
+}
+html[data-key-theme="dark"] .key-app .key-orchestrator__suggestions button:hover {
+  background: #1b3553 !important;
+  border-color: #45658a !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-builds {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-builds__metric:first-child,
+html[data-key-theme="dark"] .key-app .key-builds__preview-stage,
+html[data-key-theme="dark"] .key-app .key-builds__empty {
+  background: #142136 !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-builds__list {
+  scrollbar-color: #35445a transparent;
+}
+html[data-key-theme="dark"] .key-app .workspace-management {
+  color: #e6edf7;
+}
+html[data-key-theme="dark"] .key-app .workspace-management__card,
+html[data-key-theme="dark"] .key-app .workspace-management__editor {
+  color: #e6edf7;
+}
+
+/* Help Center has detailed illustrated cards with explicit light colors. */
+html[data-key-theme="dark"] .key-app .key-help {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-header,
+html[data-key-theme="dark"] .key-app .key-help .hc-section,
+html[data-key-theme="dark"] .key-app .key-help .hc-faq-item {
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-search,
+html[data-key-theme="dark"] .key-app .key-help .hc-sidebar-help,
+html[data-key-theme="dark"] .key-app .key-help .hc-step,
+html[data-key-theme="dark"] .key-app .key-help .hc-flow,
+html[data-key-theme="dark"] .key-app .key-help .hc-window,
+html[data-key-theme="dark"] .key-app .key-help .hc-security-grid > div,
+html[data-key-theme="dark"] .key-app .key-help .hc-trouble-list,
+html[data-key-theme="dark"] .key-app .key-help .hc-footer {
+  background: #111c2d !important;
+  border-color: #29374a !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-illustration,
+html[data-key-theme="dark"] .key-app .key-help .hc-window-bar,
+html[data-key-theme="dark"] .key-app .key-help .hc-provider,
+html[data-key-theme="dark"] .key-app .key-help .hc-input-line,
+html[data-key-theme="dark"] .key-app .key-help .hc-faq,
+html[data-key-theme="dark"] .key-app .key-help .hc-key-scene {
+  background: #0b1422 !important;
+  border-color: #29374a !important;
+  color: #cbd8e8 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-status-note,
+html[data-key-theme="dark"] .key-app .key-help .hc-callout {
+  background: #352b19 !important;
+  border-color: #6f5528 !important;
+  color: #f4d69b !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-status-note strong,
+html[data-key-theme="dark"] .key-app .key-help .hc-status-note p,
+html[data-key-theme="dark"] .key-app .key-help .hc-callout strong,
+html[data-key-theme="dark"] .key-app .key-help .hc-callout p {
+  color: #f4d69b !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-header-icon,
+html[data-key-theme="dark"] .key-app .key-help .hc-tip,
+html[data-key-theme="dark"] .key-app .key-help .hc-step-number,
+html[data-key-theme="dark"] .key-app .key-help .hc-provider.active,
+html[data-key-theme="dark"] .key-app .key-help .hc-action,
+html[data-key-theme="dark"] .key-app .key-help .hc-primary-action,
+html[data-key-theme="dark"] .key-app .key-help .hc-future-note,
+html[data-key-theme="dark"] .key-app .key-help .hc-sidebar nav > button.active {
+  background: #172b47 !important;
+  border-color: #315477 !important;
+  color: #9cc2ff !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-search input,
+html[data-key-theme="dark"] .key-app .key-help .hc-window-body,
+html[data-key-theme="dark"] .key-app .key-help .hc-provider-detail strong,
+html[data-key-theme="dark"] .key-app .key-help .hc-verified strong,
+html[data-key-theme="dark"] .key-app .key-help .hc-trouble-list b {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-eyebrow,
+html[data-key-theme="dark"] .key-app .key-help .hc-section-kicker,
+html[data-key-theme="dark"] .key-app .key-help .hc-header p,
+html[data-key-theme="dark"] .key-app .key-help .hc-lead,
+html[data-key-theme="dark"] .key-app .key-help .hc-small-note,
+html[data-key-theme="dark"] .key-app .key-help .hc-sidebar nav > button,
+html[data-key-theme="dark"] .key-app .key-help .hc-sidebar-help p,
+html[data-key-theme="dark"] .key-app .key-help .hc-faq-item p {
+  color: #98a7ba !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-window-bar {
+  background: #142136 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-doc-links a {
+  background: #142136 !important;
+  border-color: #33445b !important;
+  color: #cbd8e8 !important;
+}
+
+/* Keep semantic status colors legible on dark surfaces. */
+html[data-key-theme="dark"] .key-app [class~="text-blue-700"],
+html[data-key-theme="dark"] .key-app [class~="text-blue-800"],
+html[data-key-theme="dark"] .key-app [class~="text-blue-900"] {
+  color: #9cc2ff !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-emerald-700"],
+html[data-key-theme="dark"] .key-app [class~="text-green-700"] {
+  color: #6ee7b7 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-amber-700"],
+html[data-key-theme="dark"] .key-app [class~="text-yellow-700"] {
+  color: #f4d69b !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-rose-700"],
+html[data-key-theme="dark"] .key-app [class~="text-red-700"] {
+  color: #fda4af !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-violet-700"],
+html[data-key-theme="dark"] .key-app [class~="text-purple-700"] {
+  color: #c4b5fd !important;
+}
+html[data-key-theme="dark"] .key-app [class~="border-blue-100"],
+html[data-key-theme="dark"] .key-app [class~="border-blue-200"],
+html[data-key-theme="dark"] .key-app [class~="border-emerald-200"],
+html[data-key-theme="dark"] .key-app [class~="border-amber-200"],
+html[data-key-theme="dark"] .key-app [class~="border-rose-200"] {
+  border-color: #334b68 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-status-pill {
+  background: #12342e !important;
+  color: #6ee7b7 !important;
+}
+

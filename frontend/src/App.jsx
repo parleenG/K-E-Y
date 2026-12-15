@@ -202,6 +202,45 @@ function upsertServerProvider(previous, connection) {
   return [...retained, mapServerProvider(connection, existing)];
 }
 
+const SERVER_MANAGED_PROVIDER_IDS = new Set([
+  'openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'openrouter', 'xai', 'perplexity'
+]);
+
+function normalizeStoredProviders(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((provider) => provider && typeof provider === 'object' && !Array.isArray(provider))
+    .map((provider) => {
+    if (!SERVER_MANAGED_PROVIDER_IDS.has(provider.typeId)) return provider;
+    return {
+      ...provider,
+      enabled: false,
+      status: 'needs_reconnect',
+      credentialExpiresAt: null,
+      lastTestedAt: null,
+      maskedKey: provider.serverConnectionId
+        ? 'Checking server credential session…'
+        : 'Not connected · add API key',
+      encryptedKey: provider.encryptedKey || null
+    };
+  });
+}
+
+function reconcileServerProviders(previous, connections) {
+  const retained = previous.filter((provider) =>
+    !provider.serverConnectionId && !SERVER_MANAGED_PROVIDER_IDS.has(provider.typeId)
+  );
+  return (Array.isArray(connections) ? connections : []).reduce((next, connection) => {
+    const existing = previous.find((provider) =>
+      provider.serverConnectionId === connection.id || provider.typeId === connection.provider
+    );
+    const withoutCurrent = next.filter((provider) =>
+      provider.serverConnectionId !== connection.id && provider.typeId !== connection.provider
+    );
+    return [...withoutCurrent, mapServerProvider(connection, existing)];
+  }, retained);
+}
+
 const ProviderAdapter = Object.freeze({
   async testConnection(provider) {
     if (!provider?.serverConnectionId || !provider?.workspaceId) {
@@ -277,9 +316,9 @@ const PROVIDER_TEMPLATES = {
     protocol: 'gemini-generate',
     docsUrl: 'https://ai.google.dev/gemini-api/docs',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    supportsZeroKeyRuntime: true,
+    supportsZeroKeyRuntime: false,
     supportsDiscovery: true,
-    description: 'Multimodal reasoning & fast orchestration models. Supports platform runtime key or BYOK.',
+    description: 'Multimodal reasoning and fast orchestration models. Connect with your own Google AI API key.',
     models: [
       {
         id: 'gemini-3-flash-preview',
@@ -672,23 +711,7 @@ const DEFAULT_PROJECTS = [
   }
 ];
 
-const DEFAULT_PROVIDERS = [
-  {
-    id: 'prov-gemini-default',
-    typeId: 'gemini',
-    name: 'Google Gemini',
-    baseUrl: PROVIDER_TEMPLATES.gemini.defaultBaseUrl,
-    organizationId: null,
-    encryptedKey: null,
-    maskedKey: 'Runtime / BYOK Ready',
-    enabled: true,
-    status: 'connected',
-    lastTestedAt: null,
-    lastLatencyMs: null,
-    lastError: null,
-    models: PROVIDER_TEMPLATES.gemini.models.map((m) => ({ ...m, enabled: true }))
-  }
-];
+const DEFAULT_PROVIDERS = [];
 
 const DEFAULT_AGENTS = [
   {
@@ -3775,15 +3798,8 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        setProviders((previous) => {
-          const serverIds = new Set(data.connections.map((connection) => connection.id));
-          const retained = previous.filter((provider) =>
-            !provider.serverConnectionId || serverIds.has(provider.serverConnectionId)
-          );
-          return data.connections.reduce(
-            (next, connection) => upsertServerProvider(next, connection), retained
-          );
-        });
+        if (cancelled) return;
+        setProviders((previous) => reconcileServerProviders(previous, data.connections));
       })
       .catch((err) => {
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
@@ -3891,6 +3907,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
+      setApiKeyInput('');
       showToast(err.message || 'Unable to save provider credential.', 'error');
     } finally {
       setTesting(false);
@@ -4118,6 +4135,10 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const dialogRef = useDialogKeyboard(isOpen, onClose);
 
   useEffect(() => {
+    if (!isOpen) setKeyInput('');
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
     if (!hasLegacy) return;
@@ -4145,9 +4166,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     fetch(`/api/v1/providers?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' })
       .then(readProviderApiResponse)
       .then((data) => {
-        setProviders((previous) => data.connections.reduce(
-          (next, connection) => upsertServerProvider(next, connection), previous
-        ));
+        if (cancelled) return;
+        setProviders((previous) => reconcileServerProviders(previous, data.connections));
       })
       .catch((err) => {
         if (!cancelled) showToast(err.message || 'Unable to load workspace provider connections.', 'error');
@@ -4206,6 +4226,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
+      setKeyInput('');
       showToast(err.message || 'Unable to store provider credential.', 'error');
     } finally {
       setProbing(false);
@@ -4292,7 +4313,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder={
               activeTpl.supportsZeroKeyRuntime
-                ? 'Optional BYOK key (or verify default runtime)'
+                ? 'Optional key for a configured local runtime'
                 : 'Paste API key (sk-... / AIza... / sk-ant-...)'
             }
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-900 font-mono text-xs focus:border-blue-500 focus:outline-none"
@@ -4320,7 +4341,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                 Delete Key
               </button>
             ) : (
-              <span className="text-[11px] text-slate-500">Credential encryption on save</span>
+              <span className="text-[11px] text-slate-500">Held in volatile server memory only · not stored in the database</span>
             )}
 
             <button
@@ -4916,7 +4937,7 @@ function KEYOSApp() {
   const [providers, setProviders] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('key_providers_v1') || 'null');
-      return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PROVIDERS;
+      return Array.isArray(saved) && saved.length > 0 ? normalizeStoredProviders(saved) : DEFAULT_PROVIDERS;
     } catch {
       return DEFAULT_PROVIDERS;
     }
@@ -5105,7 +5126,6 @@ function KEYOSApp() {
 
   useEffect(() => {
     let cancelled = false;
-    let es = null;
     const healthController = new AbortController();
     const sessionController = new AbortController();
 
@@ -5149,20 +5169,6 @@ function KEYOSApp() {
         setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
         if (serverWsId && serverWsId !== workspaceId) setWorkspaceId(serverWsId);
 
-        if (typeof EventSource !== 'undefined' && serverWsId) {
-          es = new EventSource(
-            `/api/v1/events/stream?workspaceId=${encodeURIComponent(serverWsId)}&projectId=${encodeURIComponent(activeProjectId)}`,
-            { withCredentials: true }
-          );
-          es.onmessage = (msg) => {
-            try {
-              const parsed = JSON.parse(msg.data);
-              setEvents((prev) => (prev.some((e) => e.id === parsed.id) ? prev : [parsed, ...prev].slice(0, 120)));
-            } catch {
-              // Ignore malformed event payloads.
-            }
-          };
-        }
       })
       .catch(() => {
         if (!cancelled) setAuthServiceUnavailable(true);
@@ -5178,15 +5184,15 @@ function KEYOSApp() {
       clearTimeout(sessionTimeout);
       healthController.abort();
       sessionController.abort();
-      es?.close();
     };
-  }, [activeProjectId, authUser?.id, authRetryKey]);
+  }, [authUser?.id, authRetryKey]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     const syncKey = authUser.id + ':' + workspaceId;
     if (workspaceSyncRef.current === syncKey) return undefined;
     workspaceSyncRef.current = syncKey;
+    let cancelled = false;
     const syncWorkspaceResources = async () => {
       try {
         const [projectResponse, agentResponse, providerResponse, sessionResponse] = await Promise.all([
@@ -5199,22 +5205,26 @@ function KEYOSApp() {
         const agentData = await readProviderApiResponse(agentResponse);
         const providerData = await readProviderApiResponse(providerResponse);
         const sessionData = await readProviderApiResponse(sessionResponse);
-        setProviders((previous) => (providerData.connections || []).reduce((next, connection) => upsertServerProvider(next, connection), previous));
+        if (cancelled) return;
+        setProviders((previous) => reconcileServerProviders(previous, providerData.connections));
         let serverProjects = Array.isArray(projectData.projects) ? [...projectData.projects] : [];
         const localProjectIdByServerId = new Map();
         const localProjects = projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS;
         for (const localProject of localProjects) {
+          if (cancelled) return;
           const localName = String(localProject.name || 'My Project').trim().toLowerCase();
           const existingProject = serverProjects.find((project) => String(project.name || '').trim().toLowerCase() === localName);
           if (existingProject) {
             localProjectIdByServerId.set(existingProject.id, localProject.id);
             continue;
           }
+          if (cancelled) return;
           const response = await fetch('/api/v1/workspace/projects', {
             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
           });
           const data = await readProviderApiResponse(response);
+          if (cancelled) return;
           if (data.project) {
             serverProjects.push(data.project);
             localProjectIdByServerId.set(data.project.id, localProject.id);
@@ -5222,8 +5232,10 @@ function KEYOSApp() {
         }
         const synchronizedMemories = [];
         for (const project of serverProjects) {
+          if (cancelled) return;
           const memoryResponse = await fetch(`/api/v1/workspace/memory?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(project.id)}`, { credentials: 'include' });
           const memoryData = await readProviderApiResponse(memoryResponse);
+          if (cancelled) return;
           let projectMemories = Array.isArray(memoryData.memories) ? memoryData.memories : [];
           const legacyProjectId = localProjectIdByServerId.get(project.id) ||
             projectsRef.current.find((item) => String(item.name || '').trim().toLowerCase() === String(project.name || '').trim().toLowerCase())?.id;
@@ -5234,6 +5246,7 @@ function KEYOSApp() {
             String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim()
           ));
           for (const memory of legacyMemories) {
+            if (cancelled) return;
             const memoryKey = String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim();
             if (existingMemoryKeys.has(memoryKey)) continue;
             const response = await fetch('/api/v1/workspace/memory', {
@@ -5247,6 +5260,7 @@ function KEYOSApp() {
               })
             });
             const created = await readProviderApiResponse(response);
+            if (cancelled) return;
             if (created.memory) {
               projectMemories.push(created.memory);
               existingMemoryKeys.add(memoryKey);
@@ -5254,6 +5268,7 @@ function KEYOSApp() {
           }
           synchronizedMemories.push(...projectMemories);
         }
+        if (cancelled) return;
         setMemories(synchronizedMemories.map((memory) => ({
           id: memory.id, projectId: memory.projectId, category: memory.category,
           title: memory.title, summary: memory.summary, source: memory.source,
@@ -5265,6 +5280,7 @@ function KEYOSApp() {
         }
         let serverAgents = Array.isArray(agentData.agents) ? [...agentData.agents] : [];
         for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+          if (cancelled) return;
           const agentName = String(agent.name || 'Specialist').trim().toLowerCase();
           const agentRole = String(agent.role || 'worker').trim().toLowerCase();
           if (serverAgents.some((existing) =>
@@ -5288,8 +5304,10 @@ function KEYOSApp() {
             })
           });
           const data = await readProviderApiResponse(response);
+          if (cancelled) return;
           if (data.agent) serverAgents.push(data.agent);
         }
+        if (cancelled) return;
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
           runtimeType: agent.configuration?.runtimeType || 'native',
@@ -5304,6 +5322,7 @@ function KEYOSApp() {
         const remoteSessions = Array.isArray(sessionData.sessions) ? [...sessionData.sessions] : [];
         const remoteSessionIds = new Set(remoteSessions.map((session) => session.id));
         for (const legacy of chatSessions.slice(0, 100)) {
+          if (cancelled) return;
           if (!legacy?.id || remoteSessionIds.has(legacy.id)) continue;
           const mappedProject = [...localProjectIdByServerId.entries()].find(([, localId]) => localId === legacy.projectId)?.[0];
           const projectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '')
@@ -5316,11 +5335,13 @@ function KEYOSApp() {
               createdAt: legacy.createdAt, updatedAt: legacy.updatedAt
             })
           }).then(readProviderApiResponse);
+          if (cancelled) return;
           if (imported.session) {
             remoteSessions.push(imported.session);
             remoteSessionIds.add(imported.session.id);
           }
         }
+        if (cancelled) return;
         setChatSessions(remoteSessions);
         try {
           ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
@@ -5328,12 +5349,16 @@ function KEYOSApp() {
           // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
         }
       } catch (error) {
-        workspaceSyncRef.current = null;
+        if (cancelled) return;
+        if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;
         showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
       }
     };
     void syncWorkspaceResources();
-    return undefined;
+    return () => {
+      cancelled = true;
+      if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;
+    };
   }, [backendOnline, authUser?.id, workspaceId]);
 
   useEffect(() => {
@@ -5342,6 +5367,7 @@ function KEYOSApp() {
     const loadBuilds = async () => {
       try {
         const list = await fetch(`/api/v1/builds?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+        if (cancelled) return;
         const hydrated = await Promise.all((list.builds || []).map(async (build) => {
           const detail = await fetch(`/api/v1/builds/${encodeURIComponent(build.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
           const versions = detail.versions || [];
@@ -5361,13 +5387,16 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
+        if (cancelled) return;
         const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
         const migratedLegacyIds = new Set();
         for (const legacy of legacyBuilds) {
+          if (cancelled) return;
           if (!legacy.id || migratingBuildIdsRef.current.has(legacy.id)) continue;
           if (typeof legacy.htmlDoc !== 'string' || !legacy.htmlDoc.trim()) continue;
           migratingBuildIdsRef.current.add(legacy.id);
           try {
+            if (cancelled) return;
             const saved = await fetch('/api/v1/builds', {
               method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -5380,6 +5409,7 @@ function KEYOSApp() {
                 sourceFiles: Array.isArray(legacy.sourceFiles) ? legacy.sourceFiles : []
               })
             }).then(readProviderApiResponse);
+            if (cancelled) return;
             hydrated.push({
               id: saved.build.id, workspaceId, projectId: saved.build.projectId || activeProjectId,
               title: saved.build.title, objective: saved.build.objective,
@@ -5389,11 +5419,12 @@ function KEYOSApp() {
             });
             migratedLegacyIds.add(legacy.id);
           } catch (error) {
-            showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
+            if (!cancelled) showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
           } finally {
             migratingBuildIdsRef.current.delete(legacy.id);
           }
         }
+        if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,

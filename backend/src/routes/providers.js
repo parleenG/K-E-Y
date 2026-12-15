@@ -120,8 +120,9 @@ export function createProviderRouter({
     }
     const connectionId=randomUUID();
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      // Lock and verify the workspace row to serialize provider-connection creation without imposing subscription quotas.
-      const workspace=await db.query('SELECT id FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
+      // Verify workspace access through withWorkspaceTransaction; provider creation has no quota to serialize.
+      // Avoid SELECT FOR UPDATE because the restricted runtime role intentionally has no UPDATE grant on workspaces.
+      const workspace=await db.query('SELECT id FROM workspaces WHERE id=$1',[workspaceId]);
       if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
       const result=await db.query(
         'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
