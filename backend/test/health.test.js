@@ -8,6 +8,7 @@ function startServer(port, nodeEnv = 'test') {
     env: {
       ...process.env,
       DATABASE_URL: '',
+      KEY_WORKER_DATABASE_URL: '',
       NODE_ENV: nodeEnv,
       API_HOST: '127.0.0.1',
       API_PORT: String(port)
