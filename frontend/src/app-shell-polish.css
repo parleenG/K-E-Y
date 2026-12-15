@@ -341,3 +341,35 @@ html[data-key-theme="dark"] .key-app .key-help .hc-status-pill {
   color: #6ee7b7 !important;
 }
 
+/* The full-page auth gate renders outside .key-app, so theme its surfaces
+   from the document-level theme attribute rather than the workspace shell. */
+html[data-key-theme="dark"] .key-auth-gate {
+  background: #0b1220 !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-auth-gate > .key-auth-dialog,
+html[data-key-theme="dark"] .key-auth-dialog--page {
+  background: #111c2d !important;
+  color: #e6edf7 !important;
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page h2,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-900 {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page label {
+  color: #cbd8e8 !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page p,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-400,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-500 {
+  color: #98a7ba !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page input:not([type=checkbox]) {
+  background: #1a293d !important;
+  color: #e6edf7 !important;
+  border-color: #33445b !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page input::placeholder {
+  color: #98a7ba !important;
+}
