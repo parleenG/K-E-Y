@@ -38,6 +38,8 @@ export default function MaxCompanion() {
   const [showPro, setShowPro] = useState(false);
   const endRef = useRef(null);
   const recognitionRef = useRef(null);
+  const requestRef = useRef(null);
+  const wanderRef = useRef(null);
   const busyRef = useRef(false);
   const characterStateRef = useRef('idle');
   busyRef.current = busy;
@@ -53,11 +55,37 @@ export default function MaxCompanion() {
     const wanderTimer = window.setInterval(() => {
       if (!busyRef.current && !['listening', 'speaking', 'thinking', 'greeting'].includes(characterStateRef.current)) {
         setCharacterState('wandering');
-        window.setTimeout(() => setCharacterState((current) => current === 'wandering' ? 'idle' : current), 1800);
+        window.clearTimeout(wanderRef.current);
+        wanderRef.current = window.setTimeout(() => setCharacterState((current) => current === 'wandering' ? 'idle' : current), 1800);
       }
     }, 8500);
-    return () => { window.clearTimeout(greetingTimer); window.clearInterval(wanderTimer); };
+    return () => {
+      window.clearTimeout(greetingTimer);
+      window.clearInterval(wanderTimer);
+      window.clearTimeout(wanderRef.current);
+    };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        recognitionRef.current?.stop?.();
+        window.speechSynthesis?.cancel?.();
+        requestRef.current?.abort?.();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
+  useEffect(() => () => {
+    recognitionRef.current?.stop?.();
+    window.speechSynthesis?.cancel?.();
+    requestRef.current?.abort?.();
+    window.clearTimeout(wanderRef.current);
+  }, []);
 
   const speak = (text, emotionOverride) => {
     if (!canSpeak || !voiceEnabled) return;
@@ -80,8 +108,14 @@ export default function MaxCompanion() {
   const listen = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { setError('Voice input is not supported by this browser.'); return; }
-    const recognition = new SpeechRecognition();
-    recognitionRef.current = recognition;
+    let recognition;
+    try {
+      recognition = new SpeechRecognition();
+      recognitionRef.current = recognition;
+    } catch {
+      setError('Voice input could not be initialized in this browser.');
+      return;
+    }
     recognition.lang = navigator.language || 'en-US';
     recognition.interimResults = false;
     recognition.onstart = () => { setCharacterState('listening'); setEmotion('curious'); };
@@ -93,7 +127,8 @@ export default function MaxCompanion() {
     };
     recognition.onerror = () => setError('Voice input could not start. Check microphone permission.');
     recognition.onend = () => { recognitionRef.current = null; setCharacterState('idle'); setEmotion('idle'); };
-    recognition.start();
+    try { recognition.start(); }
+    catch { setError('Microphone access is unavailable. Check browser permission and try again.'); }
   };
 
   const send = async (event) => {
@@ -106,8 +141,11 @@ export default function MaxCompanion() {
     setCharacterState(userMood === 'empathetic' ? 'concerned' : 'thinking');
     setEmotion(userMood === 'empathetic' ? 'empathetic' : userMood);
     try {
+      const controller = new AbortController();
+      requestRef.current = controller;
       const response = await fetch('/api/v1/max/chat', {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', credentials: 'include', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: next.map(({ role, content: text }) => ({ role, content: text })) })
       });
       const payload = await response.json().catch(() => ({}));
@@ -120,9 +158,15 @@ export default function MaxCompanion() {
       setCharacterState(replyMood === 'celebrating' ? 'celebrating' : replyMood === 'empathetic' ? 'concerned' : 'speaking');
       speak(reply, replyMood);
     } catch (err) {
-      setError(err.message || 'MAX could not respond. Please try again.');
-      setCharacterState('concerned'); setEmotion('empathetic');
-    } finally { setBusy(false); if (!voiceEnabled) window.setTimeout(() => setCharacterState((current) => ['speaking', 'celebrating', 'concerned'].includes(current) ? 'idle' : current), 1600); }
+      if (err.name !== 'AbortError') {
+        setError(err.message || 'MAX could not respond. Please try again.');
+        setCharacterState('concerned'); setEmotion('empathetic');
+      }
+    } finally {
+      requestRef.current = null;
+      setBusy(false);
+      if (!voiceEnabled) window.setTimeout(() => setCharacterState((current) => ['speaking', 'celebrating', 'concerned'].includes(current) ? 'idle' : current), 1600);
+    }
   };
 
   const updateName = (value) => {
@@ -132,12 +176,12 @@ export default function MaxCompanion() {
 
   return (
     <>
-      <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
+      {!open && <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
         <span className="max-launcher__aura" />
         <Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" />
         <span className="max-launcher__label">{name}</span>
         <span className="max-launcher__online" aria-label="MAX companion available" />
-      </button>
+      </button>}
       {open && (
         <div className="max-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
           <section className="max-panel" role="dialog" aria-modal="true" aria-label={`${name} assistant`}>
@@ -148,7 +192,7 @@ export default function MaxCompanion() {
               </div>
               <div className="max-panel__actions">
                 <button type="button" onClick={() => setShowSettings((value) => !value)} aria-label="MAX settings"><Settings2 size={17} /></button>
-                <button type="button" onClick={() => { recognitionRef.current?.stop?.(); window.speechSynthesis?.cancel?.(); setOpen(false); }} aria-label="Close MAX"><X size={19} /></button>
+                <button type="button" onClick={() => { recognitionRef.current?.stop?.(); window.speechSynthesis?.cancel?.(); requestRef.current?.abort?.(); setOpen(false); }} aria-label="Close MAX"><X size={19} /></button>
               </div>
             </header>
             {showSettings && <div className="max-settings">
