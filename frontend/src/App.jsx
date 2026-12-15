@@ -5359,6 +5359,7 @@ function KEYOSApp() {
     const loadBuilds = async () => {
       try {
         const list = await fetch(`/api/v1/builds?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+        if (cancelled) return;
         const hydrated = await Promise.all((list.builds || []).map(async (build) => {
           const detail = await fetch(`/api/v1/builds/${encodeURIComponent(build.id)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
           const versions = detail.versions || [];
@@ -5378,13 +5379,16 @@ function KEYOSApp() {
             updatedAt: build.updatedAt
           };
         }));
+        if (cancelled) return;
         const legacyBuilds = buildsRef.current.filter((build) => build.localOnly).slice(0, 40);
         const migratedLegacyIds = new Set();
         for (const legacy of legacyBuilds) {
+          if (cancelled) return;
           if (!legacy.id || migratingBuildIdsRef.current.has(legacy.id)) continue;
           if (typeof legacy.htmlDoc !== 'string' || !legacy.htmlDoc.trim()) continue;
           migratingBuildIdsRef.current.add(legacy.id);
           try {
+            if (cancelled) return;
             const saved = await fetch('/api/v1/builds', {
               method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -5397,6 +5401,7 @@ function KEYOSApp() {
                 sourceFiles: Array.isArray(legacy.sourceFiles) ? legacy.sourceFiles : []
               })
             }).then(readProviderApiResponse);
+            if (cancelled) return;
             hydrated.push({
               id: saved.build.id, workspaceId, projectId: saved.build.projectId || activeProjectId,
               title: saved.build.title, objective: saved.build.objective,
@@ -5406,11 +5411,12 @@ function KEYOSApp() {
             });
             migratedLegacyIds.add(legacy.id);
           } catch (error) {
-            showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
+            if (!cancelled) showToast(error.message || 'A local build could not be imported into Supabase yet.', 'warning');
           } finally {
             migratingBuildIdsRef.current.delete(legacy.id);
           }
         }
+        if (cancelled) return;
         const serverIds = new Set(hydrated.map((build) => build.id));
         setBuilds((previous) => [
           ...hydrated,
