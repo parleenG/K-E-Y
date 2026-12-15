@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCredentialBroker, assertVolatileCredentialStore } from '../src/security/credential-broker.js';
+import { createCredentialBroker } from '../src/security/credential-broker.js';
 
-function fakeRedis({now=()=>Date.now(),save='',appendonly='no',evictionPolicy='noeviction',slowlogThreshold='-1'}={}) {
+function ({now=()=>Date.now(),save='',appendonly='no',evictionPolicy='noeviction',slowlogThreshold='-1'}={}) {
   const values=new Map();
   return {
     values,
@@ -28,7 +28,7 @@ const scope={workspaceId:'123e4567-e89b-42d3-a456-426614174000',connectionId:'12
 
 test('credential sessions are stored only in volatile broker memory and expire after the configured TTL',async()=>{
   let now=1_000_000;
-  const client=fakeRedis({now:()=>now});
+  const client=({now:()=>now});
   const broker=createCredentialBroker({client,ttl:86400,now:()=>now});
   const created=await broker.put(scope,'provider-secret');
   assert.equal(created.ttlSeconds,86400);
@@ -40,7 +40,7 @@ test('credential sessions are stored only in volatile broker memory and expire a
 
 test('credential access renews the sliding 24-hour expiry',async()=>{
   let now=10_000;
-  const client=fakeRedis({now:()=>now});
+  const client=({now:()=>now});
   const broker=createCredentialBroker({client,ttl:86400,now:()=>now});
   await broker.put(scope,'provider-secret');
   now+=12*60*60*1000;
@@ -52,7 +52,7 @@ test('credential access renews the sliding 24-hour expiry',async()=>{
 
 test('session inspection does not renew, and disconnect deletes immediately',async()=>{
   let now=1000;
-  const client=fakeRedis({now:()=>now});
+  const client=({now:()=>now});
   const broker=createCredentialBroker({client,ttl:86400,now:()=>now});
   await broker.put(scope,'provider-secret');
   now+=1000;
@@ -63,22 +63,22 @@ test('session inspection does not renew, and disconnect deletes immediately',asy
 });
 
 test('credential broker rejects invalid scope and invalid credential values',async()=>{
-  const broker=createCredentialBroker({client:fakeRedis()});
+  const broker=createCredentialBroker({client:()});
   await assert.rejects(()=>broker.put({workspaceId:'not-a-workspace',connectionId:scope.connectionId},'secret'),{code:'INVALID_CREDENTIAL_SCOPE'});
   await assert.rejects(()=>broker.put(scope,''),{code:'INVALID_CREDENTIAL'});
 });
 
 test('volatile store verification rejects Redis snapshots and append-only persistence',async()=>{
-  await assertVolatileCredentialStore(fakeRedis({save:'900 1'})).then(()=>assert.fail('snapshot persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
-  await assertVolatileCredentialStore(fakeRedis({appendonly:'yes'})).then(()=>assert.fail('AOF persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
-  await assertVolatileCredentialStore(fakeRedis({evictionPolicy:'allkeys-lru'})).then(()=>assert.fail('eviction must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
-  await assertVolatileCredentialStore(fakeRedis({slowlogThreshold:'10000'})).then(()=>assert.fail('slowlog must be disabled'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
-  await assert.doesNotReject(()=>assertVolatileCredentialStore(fakeRedis()));
+  await assertVolatileCredentialStore(({save:'900 1'})).then(()=>assert.fail('snapshot persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
+  await assertVolatileCredentialStore(({appendonly:'yes'})).then(()=>assert.fail('AOF persistence must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
+  await assertVolatileCredentialStore(({evictionPolicy:'allkeys-lru'})).then(()=>assert.fail('eviction must be rejected'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
+  await assertVolatileCredentialStore(({slowlogThreshold:'10000'})).then(()=>assert.fail('slowlog must be disabled'),error=>assert.equal(error.code,'CREDENTIAL_BROKER_UNAVAILABLE'));
+  await assert.doesNotReject(()=>assertVolatileCredentialStore(()));
 });
 
 test('shared rate limits use atomic Redis counters with isolated scopes and fixed windows',async()=>{
   let now=5_000;
-  const broker=createCredentialBroker({client:fakeRedis({now:()=>now}),ttl:86400,now:()=>now});
+  const broker=createCredentialBroker({client:({now:()=>now}),ttl:86400,now:()=>now});
   const request={scope:'provider-chat',identifier:'user-a',limit:2,windowMs:60000};
   assert.deepEqual(await broker.consumeRateLimit(request),{allowed:true,limit:2,remaining:1,resetAfterMs:60000});
   assert.deepEqual(await broker.consumeRateLimit(request),{allowed:true,limit:2,remaining:0,resetAfterMs:60000});
@@ -90,7 +90,7 @@ test('shared rate limits use atomic Redis counters with isolated scopes and fixe
 });
 
 test('shared rate-limit counters reject invalid parameters',async()=>{
-  const broker=createCredentialBroker({client:fakeRedis()});
+  const broker=createCredentialBroker({client:()});
   await assert.rejects(()=>broker.consumeRateLimit({scope:'bad scope',identifier:'ip',limit:1,windowMs:1000}),TypeError);
   await assert.rejects(()=>broker.consumeRateLimit({scope:'auth',identifier:'ip',limit:0,windowMs:1000}),TypeError);
 });
