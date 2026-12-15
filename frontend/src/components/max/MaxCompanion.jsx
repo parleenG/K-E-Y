@@ -3,6 +3,19 @@ import { Max3DCharacter } from './Max3DCharacter.jsx';
 import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
 
 const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. companion. I can explain the workspace, help troubleshoot, and guide you through features. What would you like to work on?" };
+function inferEmotion(text = '') {
+  const value = text.toLowerCase();
+  if (/(thanks|amazing|awesome|great|perfect|wonderful|congratulations|success)/.test(value)) return 'happy';
+  if (/(sorry|sad|upset|frustrat|angry|stressed|worried|anxious|confus|overwhelm|problem|error|failed|stuck|help me)/.test(value)) return 'empathetic';
+  if (/(why|how|what if|wonder|curious|explain|tell me more)/.test(value)) return 'curious';
+  if (/(done|completed|shipped|published|achieved|solved)/.test(value)) return 'celebrating';
+  return 'focused';
+}
+function voiceStyle(emotion) {
+  const styles = { happy: [1.08, 1.16], celebrating: [1.12, 1.2], curious: [1.02, 1.12], empathetic: [0.91, 0.96], concerned: [0.92, 0.94], focused: [0.98, 1.02], idle: [1, 1.04] };
+  return styles[emotion] || styles.idle;
+}
+
 const plans = [
   'Workspace-wide read-only investigations',
   'Daily, weekly and monthly token reports',
@@ -24,19 +37,39 @@ export default function MaxCompanion() {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [showPro, setShowPro] = useState(false);
   const endRef = useRef(null);
+  const recognitionRef = useRef(null);
   const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const canListen = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [messages, busy]);
-  useEffect(() => { if (!open) { setCharacterState('idle'); setEmotion('idle'); } }, [open]);
+  useEffect(() => {
+    if (!open) { setCharacterState('idle'); setEmotion('idle'); return undefined; }
+    setCharacterState('greeting'); setEmotion('happy');
+    const greetingTimer = window.setTimeout(() => setCharacterState('idle'), 1700);
+    const wanderTimer = window.setInterval(() => {
+      if (!busy && !['listening', 'speaking', 'thinking', 'greeting'].includes(characterState)) {
+        setCharacterState('wandering');
+        window.setTimeout(() => setCharacterState((current) => current === 'wandering' ? 'idle' : current), 1800);
+      }
+    }, 8500);
+    return () => { window.clearTimeout(greetingTimer); window.clearInterval(wanderTimer); };
+  }, [open]);
 
   const speak = (text) => {
     if (!canSpeak || !voiceEnabled) return;
     window.speechSynthesis.cancel();
+    const mood = inferEmotion(text);
+    const style = voiceStyle(mood);
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 1.02; utterance.pitch = 1.06;
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice = voices.find((voice) => /en[-_](US|GB|AU)/i.test(voice.lang) && !/compact/i.test(voice.name));
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.rate = style[0]; utterance.pitch = style[1]; utterance.volume = 1;
+    setEmotion(mood);
+    setCharacterState(mood === 'celebrating' ? 'celebrating' : mood === 'empathetic' ? 'concerned' : 'speaking');
     utterance.onstart = () => setCharacterState('speaking');
-    utterance.onend = () => setCharacterState('idle');
+    utterance.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
+    utterance.onerror = () => { setCharacterState('idle'); setEmotion('idle'); };
     window.speechSynthesis.speak(utterance);
   };
 
@@ -44,12 +77,18 @@ export default function MaxCompanion() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { setError('Voice input is not supported by this browser.'); return; }
     const recognition = new SpeechRecognition();
+    recognitionRef.current = recognition;
     recognition.lang = navigator.language || 'en-US';
     recognition.interimResults = false;
     recognition.onstart = () => { setCharacterState('listening'); setEmotion('curious'); };
-    recognition.onresult = (event) => setDraft((value) => [value, event.results?.[0]?.[0]?.transcript || ''].filter(Boolean).join(' ').slice(0, 4000));
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      setDraft((value) => [value, transcript].filter(Boolean).join(' ').slice(0, 4000));
+      const mood = inferEmotion(transcript);
+      setEmotion(mood); setCharacterState(mood === 'empathetic' ? 'concerned' : 'listening');
+    };
     recognition.onerror = () => setError('Voice input could not start. Check microphone permission.');
-    recognition.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
+    recognition.onend = () => { recognitionRef.current = null; setCharacterState('idle'); setEmotion('idle'); };
     recognition.start();
   };
 
@@ -58,8 +97,10 @@ export default function MaxCompanion() {
     const content = draft.trim();
     if (!content || busy) return;
     const next = [...messages, { role: 'user', content }].slice(-12);
+    const userMood = inferEmotion(content);
     setMessages(next); setDraft(''); setBusy(true); setError('');
-    setCharacterState('thinking'); setEmotion('focused');
+    setCharacterState(userMood === 'empathetic' ? 'concerned' : 'thinking');
+    setEmotion(userMood === 'empathetic' ? 'empathetic' : userMood);
     try {
       const response = await fetch('/api/v1/max/chat', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -70,11 +111,14 @@ export default function MaxCompanion() {
       const reply = String(payload.reply || '').trim();
       if (!reply) throw new Error('MAX returned an empty response.');
       setMessages((current) => [...current, { role: 'assistant', content: reply }].slice(-13));
-      setEmotion('happy'); speak(reply);
+      const replyMood = inferEmotion(reply);
+      setEmotion(replyMood);
+      setCharacterState(replyMood === 'celebrating' ? 'celebrating' : replyMood === 'empathetic' ? 'concerned' : 'speaking');
+      speak(reply);
     } catch (err) {
       setError(err.message || 'MAX could not respond. Please try again.');
-      setCharacterState('idle'); setEmotion('concerned');
-    } finally { setBusy(false); if (!voiceEnabled) setCharacterState('idle'); }
+      setCharacterState('concerned'); setEmotion('empathetic');
+    } finally { setBusy(false); if (!voiceEnabled) window.setTimeout(() => setCharacterState((current) => ['speaking', 'celebrating', 'concerned'].includes(current) ? 'idle' : current), 1600); }
   };
 
   const updateName = (value) => {
@@ -84,7 +128,7 @@ export default function MaxCompanion() {
 
   return (
     <>
-      <button type="button" className="max-launcher" onClick={() => setOpen(true)} aria-label={`Open ${name} companion`} aria-expanded={open}>
+      <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
         <span className="max-launcher__aura" />
         <Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" />
         <span className="max-launcher__label">{name}</span>
@@ -100,7 +144,7 @@ export default function MaxCompanion() {
               </div>
               <div className="max-panel__actions">
                 <button type="button" onClick={() => setShowSettings((value) => !value)} aria-label="MAX settings"><Settings2 size={17} /></button>
-                <button type="button" onClick={() => setOpen(false)} aria-label="Close MAX"><X size={19} /></button>
+                <button type="button" onClick={() => { recognitionRef.current?.stop?.(); window.speechSynthesis?.cancel?.(); setOpen(false); }} aria-label="Close MAX"><X size={19} /></button>
               </div>
             </header>
             {showSettings && <div className="max-settings">
