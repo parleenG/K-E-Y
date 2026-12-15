@@ -1,22 +1,70 @@
-/* Global shell polish: K.E.Y. identity, navigation and status affordances. */
+/* Original light app-shell polish with retained accessibility and interaction safeguards. */
+.key-app {
+  --key-accent: var(--key-primary);
+  --key-accent-soft: var(--key-selection);
+  scrollbar-color: #cbd5e1 transparent;
+}
+.key-app-header { padding-top: env(safe-area-inset-top); }
+.key-app button,
+.key-app a,
+.key-app input,
+.key-app select,
+.key-app textarea {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 140ms;
+  transition-timing-function: ease;
+}
+.key-app button:disabled { cursor: not-allowed; opacity: .55; }
 .key-mobile-nav {
   overscroll-behavior: contain;
+  padding-top: max(.75rem, env(safe-area-inset-top));
+  padding-bottom: max(.75rem, env(safe-area-inset-bottom));
 }
 .key-mobile-nav :focus-visible,
-.key-shell-status:focus-visible {
-  outline: 2px solid #64748b;
-  outline-offset: 2px;
+.key-shell-status:focus-visible { outline: 2px solid var(--key-primary); outline-offset: 2px; }
+.key-shell-status { white-space: nowrap; }
+.key-toast { bottom: max(1rem, env(safe-area-inset-bottom)) !important; }
+.key-toast--with-notice { bottom: calc(9rem + env(safe-area-inset-bottom)) !important; }
+
+.key-app button[aria-label] { min-width: 2.75rem; min-height: 2.75rem; }
+
+.key-modal-panel {
+  background: var(--key-surface) !important;
+  border-color: var(--key-border) !important;
+  color: var(--key-ink) !important;
 }
-.key-shell-status {
-  white-space: nowrap;
+.key-modal-panel [class~="text-white"] { color: var(--key-ink) !important; }
+.key-modal-panel [class~="text-slate-100"],
+.key-modal-panel [class~="text-slate-200"],
+.key-modal-panel [class~="text-slate-300"] { color: var(--key-ink) !important; }
+.key-modal-panel [class~="text-slate-400"],
+.key-modal-panel [class~="text-slate-500"] { color: var(--key-muted) !important; }
+.key-modal-panel [class~="bg-slate-950"],
+.key-modal-panel [class~="bg-slate-900"],
+.key-modal-panel [class~="bg-slate-900/95"] { background: var(--key-canvas) !important; }
+.key-modal-panel [class~="border-slate-800"] { border-color: var(--key-border) !important; }
+.key-modal-panel [class~="text-blue-400"],
+.key-modal-panel [class~="text-blue-300"] { color: var(--key-primary) !important; }
+.key-modal-panel input {
+  background: var(--key-surface) !important;
+  color: var(--key-ink) !important;
+  border-color: var(--key-border) !important;
+}
+
+@media (max-width: 640px) {
+  .key-app { font-size: 13px; }
+  .key-app main { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .key-mobile-nav,
   .key-mobile-nav *,
-  .key-shell-status {
+  .key-shell-status,
+  .key-app *,
+  .key-app *::before,
+  .key-app *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
   }
 }
