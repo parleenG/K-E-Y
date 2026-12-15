@@ -46,7 +46,7 @@ function ProviderConnectionStatus({ status }) {
 }
 
 // ============================================================
-// ProviderTierBadge - Subscription tier indicator
+// Provider access badge for the universal free tier
 // ============================================================
 
 function ProviderTierBadge({ tier }) {
@@ -114,7 +114,7 @@ function ProviderCard({ provider, onConnect, onDisconnect, onModelSelect }) {
   };
   const logoKey = providerLogos[typeId] || typeId;
   const category = typeId === 'ollama' || typeId === 'lmstudio' ? 'local_model' : typeId === 'perplexity' ? 'research_service' : typeId === 'crewai' ? 'coding_agent' : 'model_provider';
-  const tierLimit = SUBSCRIPTION_LIMITS['ultimate'] ? 'Unlimited' : 'N/A'; // Will be calculated per-user
+  const tierLimit = 'Unlimited';
   const connectionStatus = status === 'connected' ? 'Connected' : status === 'connecting' ? 'Connecting' : 'Disconnected';
 
   return (
@@ -137,7 +137,7 @@ function ProviderCard({ provider, onConnect, onDisconnect, onModelSelect }) {
       </div>
       {status === 'connected' && (
         <div className="mt-3 pt-3 border-t border-slate-700">
-          <p className="text-[10px] text-slate-500">Integration limit: <span className="font-medium">{tierLimit} models</span></p>
+          <p className="text-[10px] text-slate-500">Provider integrations: <span className="font-medium">{tierLimit}</span></p>
           {lastTestedAt && (
             <p className="text-[10px] text-slate-500 mt-1">
               Last validated: {new Date(lastTestedAt).toLocaleDateString()}
@@ -208,7 +208,7 @@ function ProviderSearchFilters({
           </select>
         </div>
 
-        {/* Subscription tier filter */}
+        {/* Universal free access indicator */}
         <div className="flex items-center gap-2 sm:gap-3">
           <select
             value={selectedTier}
