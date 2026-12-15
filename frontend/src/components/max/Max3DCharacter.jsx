@@ -33,7 +33,7 @@ function Eye({ position, emotion, state, reducedMotion }) {
   const eye = useRef();
   const pupil = useRef();
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     if (!eye.current || !pupil.current) return;
     const time = clock.getElapsedTime();
     const phase = time % 4.9;
@@ -41,12 +41,12 @@ function Eye({ position, emotion, state, reducedMotion }) {
     const doublePhase = (time + 0.32) % 13.7;
     const doubleBlink = Math.max(0, 1 - Math.abs(doublePhase - 0.13) / 0.13);
     const blink = reducedMotion ? 0 : Math.max(primaryBlink, doubleBlink * 0.85);
-    eye.current.scale.y = THREE.MathUtils.damp(eye.current.scale.y, 1 - blink * 0.9, 22, 1 / 60);
+    eye.current.scale.y = THREE.MathUtils.damp(eye.current.scale.y, 1 - blink * 0.9, 22, delta);
     const curious = emotion === 'curious' || state === 'listening';
     const targetX = curious ? 0.025 : state === 'thinking' ? Math.sin(time * 0.8) * 0.018 : Math.sin(time * 0.32) * 0.008;
     const targetY = state === 'thinking' ? 0.012 : 0;
-    pupil.current.position.x = THREE.MathUtils.damp(pupil.current.position.x, targetX, 5, 1 / 60);
-    pupil.current.position.y = THREE.MathUtils.damp(pupil.current.position.y, targetY, 5, 1 / 60);
+    pupil.current.position.x = THREE.MathUtils.damp(pupil.current.position.x, targetX, 5, delta);
+    pupil.current.position.y = THREE.MathUtils.damp(pupil.current.position.y, targetY, 5, delta);
   });
 
   return (
@@ -82,6 +82,8 @@ function Face({ emotion, state, reducedMotion }) {
     );
   }, [emotion]);
 
+  useEffect(() => () => mouth.dispose(), [mouth]);
+
   return (
     <group>
       <Eye position={[-0.17, 0.055, 0.34]} emotion={emotion} state={state} reducedMotion={reducedMotion} />
@@ -101,7 +103,7 @@ function Face({ emotion, state, reducedMotion }) {
   );
 }
 
-function Head({ emotion, state, reducedMotion, lowPower }) {
+function Head({ emotion, state, reducedMotion }) {
   const head = useRef();
   const tint = EMOTION_TINTS[emotion] || EMOTION_TINTS.idle;
 
@@ -114,10 +116,9 @@ function Head({ emotion, state, reducedMotion, lowPower }) {
     const targetY = thinking ? Math.sin(t * 1.15) * 0.16 : Math.sin(t * 0.62) * 0.055;
     const targetZ = concerned ? 0.09 : curious ? -0.12 : Math.sin(t * 0.8) * 0.025;
     const targetX = state === 'speaking' ? Math.sin(t * 4.2) * 0.025 : Math.sin(t * 0.7) * 0.012;
-    const damping = reducedMotion ? 0 : 7;
-    head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, reducedMotion ? 0 : targetY, damping, delta);
-    head.current.rotation.z = THREE.MathUtils.damp(head.current.rotation.z, reducedMotion ? 0 : targetZ, damping, delta);
-    head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, reducedMotion ? 0 : targetX, damping, delta);
+    head.current.rotation.y = THREE.MathUtils.damp(head.current.rotation.y, reducedMotion ? 0 : targetY, 7, delta);
+    head.current.rotation.z = THREE.MathUtils.damp(head.current.rotation.z, reducedMotion ? 0 : targetZ, 7, delta);
+    head.current.rotation.x = THREE.MathUtils.damp(head.current.rotation.x, reducedMotion ? 0 : targetX, 7, delta);
   });
 
   return (
@@ -125,19 +126,23 @@ function Head({ emotion, state, reducedMotion, lowPower }) {
       {/* Clear outer helmet */}
       <mesh scale={[0.69, 0.61, 0.54]}>
         <sphereGeometry args={[1, 48, 36]} />
-        <MeshTransmissionMaterial
-          backside
-          samples={3}
-          resolution={256}
-          thickness={0.28}
-          roughness={0.1}
-          transmission={0.98}
-          ior={1.28}
-          chromaticAberration={0.045}
-          color={tint}
-          attenuationColor="#e7fbff"
-          attenuationDistance={2}
-        />
+        {lowPower ? (
+          <meshPhysicalMaterial color={tint} roughness={0.2} metalness={0.08} transparent opacity={0.78} />
+        ) : (
+          <MeshTransmissionMaterial
+            backside
+            samples={3}
+            resolution={256}
+            thickness={0.28}
+            roughness={0.1}
+            transmission={0.98}
+            ior={1.28}
+            chromaticAberration={0.045}
+            color={tint}
+            attenuationColor="#e7fbff"
+            attenuationDistance={2}
+          />
+        )}
       </mesh>
       {/* Soft face plate keeps the expression readable through the glass */}
       <mesh position={[0, -0.015, 0.105]} scale={[0.565, 0.43, 0.25]}>
@@ -176,22 +181,28 @@ function Arm({ side, state, reducedMotion }) {
   const forearm = useRef();
   const isLeft = side === 'left';
 
-  useFrame(({ clock }) => {
-    if (!upper.current || !forearm.current || reducedMotion) return;
+  useFrame(({ clock }, delta) => {
+    if (!upper.current || !forearm.current) return;
     const t = clock.getElapsedTime();
     const wave = state === 'greeting' && isLeft;
     const explain = state === 'speaking' || state === 'explaining';
     const celebrate = state === 'celebrating';
-    const reassure = state === 'concerned' && isLeft;
+    const reassure = (state === 'concerned' || state === 'speaking') && isLeft;
     const listening = state === 'listening' && !isLeft;
     const curious = (state === 'curious' || state === 'listening') && isLeft;
-    upper.current.rotation.z = celebrate ? (isLeft ? 0.9 : -0.9) + Math.sin(t * 3) * 0.08
+    const targetUpper = reducedMotion ? (isLeft ? 0.12 : -0.12)
+      : celebrate ? (isLeft ? 0.9 : -0.9) + Math.sin(t * 3) * 0.08
       : wave ? 0.72 + Math.sin(t * 5) * 0.18
       : reassure ? 0.34 + Math.sin(t * 1.5) * 0.04
       : listening ? -0.28 + Math.sin(t * 2.2) * 0.035
       : curious ? 0.42 + Math.sin(t * 2.4) * 0.045
       : (isLeft ? 0.12 : -0.12) + (explain ? Math.sin(t * 3.2 + (isLeft ? 0 : Math.PI)) * 0.2 : 0);
-    forearm.current.rotation.z = celebrate ? Math.sin(t * 3.8) * 0.18 : wave ? Math.sin(t * 5) * 0.22 : explain ? Math.sin(t * 3.2) * 0.16 : 0;
+    const targetForearm = reducedMotion ? 0
+      : celebrate ? Math.sin(t * 3.8) * 0.18
+      : wave ? Math.sin(t * 5) * 0.22
+      : explain ? Math.sin(t * 3.2) * 0.16 : 0;
+    upper.current.rotation.z = THREE.MathUtils.damp(upper.current.rotation.z, targetUpper, 7, delta);
+    forearm.current.rotation.z = THREE.MathUtils.damp(forearm.current.rotation.z, targetForearm, 8, delta);
   });
 
   const x = isLeft ? -1 : 1;
@@ -275,7 +286,7 @@ function CharacterRig({ emotion, state, reducedMotion, lowPower }) {
 
   return (
     <group ref={body}>
-      <Head emotion={emotion} state={state} reducedMotion={reducedMotion} lowPower={lowPower} />
+      <Head emotion={emotion} state={state} reducedMotion={reducedMotion} />
       {/* Neck and collar */}
       <mesh position={[0, 0.81, 0]}>
         <cylinderGeometry args={[0.12, 0.15, 0.16, 24]} />
@@ -288,19 +299,23 @@ function CharacterRig({ emotion, state, reducedMotion, lowPower }) {
       {/* Compact transparent chest */}
       <mesh position={[0, 0.39, 0]} scale={[0.37, 0.36, 0.25]}>
         <sphereGeometry args={[1, 36, 28]} />
-        <MeshTransmissionMaterial
-          backside
-          samples={2}
-          resolution={192}
-          thickness={0.2}
-          roughness={0.16}
-          transmission={0.9}
-          ior={1.3}
-          chromaticAberration={0.025}
-          color={tint}
-          attenuationColor="#dffaff"
-          attenuationDistance={1.6}
-        />
+        {lowPower ? (
+          <meshPhysicalMaterial color={tint} roughness={0.24} metalness={0.06} transparent opacity={0.76} />
+        ) : (
+          <MeshTransmissionMaterial
+            backside
+            samples={2}
+            resolution={192}
+            thickness={0.2}
+            roughness={0.16}
+            transmission={0.9}
+            ior={1.3}
+            chromaticAberration={0.025}
+            color={tint}
+            attenuationColor="#dffaff"
+            attenuationDistance={1.6}
+          />
+        )}
       </mesh>
       <mesh position={[0, 0.42, 0.235]}>
         <boxGeometry args={[0.24, 0.12, 0.018]} />
@@ -331,7 +346,7 @@ function Scene({ emotion, state, reducedMotion, lowPower }) {
       <pointLight position={[-3, 1, 2]} intensity={1.1} color="#8beaff" />
       <pointLight position={[3, 0, -2]} intensity={0.85} color="#ffd7e8" />
       <Suspense fallback={null}>
-        <Float speed={reducedMotion ? 0 : 1.15} rotationIntensity={reducedMotion ? 0 : 0.035} floatIntensity={reducedMotion ? 0 : 0.12}>
+        <Float speed={reducedMotion ? 0 : lowPower ? 0.7 : 1.15} rotationIntensity={reducedMotion ? 0 : 0.035} floatIntensity={reducedMotion ? 0 : lowPower ? 0.07 : 0.12}>
           <CharacterRig emotion={emotion} state={state} reducedMotion={reducedMotion} lowPower={lowPower} />
         </Float>
       </Suspense>
