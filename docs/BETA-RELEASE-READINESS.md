@@ -12,6 +12,7 @@ This checklist is the release source of truth for the private/open beta. Do not 
 - Public tables currently have RLS enabled. `users` and `schema_migrations` are not FORCE RLS, but the runtime role is not the table owner; anon/authenticated have no direct table privileges in the inspected public schema.
 - Public security-definer functions inspected have fixed search paths and are not executable by anon/authenticated.
 - The app has a separate PostgreSQL worker and requires a shared volatile Redis-compatible credential/rate-limit broker.
+- Registration now requires explicit Terms/Privacy version acceptance and stores that consent in the account-creation transaction. Consent history reads and optional telemetry preferences have been added with migration `023_account_consent_reads_and_telemetry.sql`; these changes still need a passing database-backed test run.
 - The latest GitHub Actions runs fail before any job steps are reported; logs are unavailable. These are not usable test results.
 - The connected Vercel account currently has no K.E.Y. project, deployment, or registered domain visible.
 - The repository has no checked-in production hosting manifest.
@@ -48,7 +49,7 @@ This checklist is the release source of truth for the private/open beta. Do not 
 
 ### 4. Database and release engineering
 
-- [ ] Reconcile migration history: the live database's `public.schema_migrations` contains migration files 023–031 that are not present in the repository's `backend/src/db/migrations` directory. Determine whether these are still required, recover their source, and make fresh-database setup reproducible. Do not drop live tables or rewrite migration history during this audit.
+- [ ] Reconcile migration history: the live database's `public.schema_migrations` contains `023_max_workspace_index.sql` through `031_foreign_key_lookup_indexes.sql`, which are not present in the repository's `backend/src/db/migrations` directory. The new `023_account_consent_reads_and_telemetry.sql` is separate and does not recover those missing sources. Determine whether these are still required, recover their source, and make fresh-database setup reproducible. Do not drop live tables or rewrite migration history during this audit.
 - [ ] Run every database integration test against a disposable PostgreSQL database with no skipped tests.
 - [ ] Run lint, production build, backend tests, frontend tests, and database role smoke tests.
 - [ ] Restore a usable CI run. Current GitHub Actions failures happen before job steps and provide no logs.
