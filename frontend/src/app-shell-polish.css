@@ -363,3 +363,37 @@ html[data-key-theme="dark"] .key-app .key-help .hc-doc-links a {
   color: #cbd8e8 !important;
 }
 
+/* Keep semantic status colors legible on dark surfaces. */
+html[data-key-theme="dark"] .key-app [class~="text-blue-700"],
+html[data-key-theme="dark"] .key-app [class~="text-blue-800"],
+html[data-key-theme="dark"] .key-app [class~="text-blue-900"] {
+  color: #9cc2ff !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-emerald-700"],
+html[data-key-theme="dark"] .key-app [class~="text-green-700"] {
+  color: #6ee7b7 !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-amber-700"],
+html[data-key-theme="dark"] .key-app [class~="text-yellow-700"] {
+  color: #f4d69b !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-rose-700"],
+html[data-key-theme="dark"] .key-app [class~="text-red-700"] {
+  color: #fda4af !important;
+}
+html[data-key-theme="dark"] .key-app [class~="text-violet-700"],
+html[data-key-theme="dark"] .key-app [class~="text-purple-700"] {
+  color: #c4b5fd !important;
+}
+html[data-key-theme="dark"] .key-app [class~="border-blue-100"],
+html[data-key-theme="dark"] .key-app [class~="border-blue-200"],
+html[data-key-theme="dark"] .key-app [class~="border-emerald-200"],
+html[data-key-theme="dark"] .key-app [class~="border-amber-200"],
+html[data-key-theme="dark"] .key-app [class~="border-rose-200"] {
+  border-color: #334b68 !important;
+}
+html[data-key-theme="dark"] .key-app .key-help .hc-status-pill {
+  background: #12342e !important;
+  color: #6ee7b7 !important;
+}
+
