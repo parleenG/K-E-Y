@@ -67,3 +67,9 @@ test('workspace management styling includes focus, mobile and reduced-motion saf
   assert.match(styles, /max-width: 639px/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
 });
+
+test('account data export and deletion controls stay disabled until server endpoints exist', () => {
+  assert.match(app, /Personal data export and account deletion are not available on this server yet/);
+  assert.match(app, /disabled[\s\S]*?onClick=\{handleExportPersonalData\}[\s\S]*?Export unavailable/);
+  assert.match(app, /disabled[\s\S]*?onClick=\{handleDeleteAccount\}[\s\S]*?Deletion unavailable/);
+});
