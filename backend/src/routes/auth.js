@@ -131,13 +131,13 @@ export function createAuthRouter({
     const displayName=typeof req.body?.displayName==='string'?req.body.displayName.trim().slice(0,80):'';
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254) throw new AuthInputError('Enter a valid email address.');
     if(!displayName) throw new AuthInputError('Display name is required.');
-    if(req.body?.termsAccepted!==true||req.body?.termsVersion!==TERMS_DOCUMENT_VERSION) {
-      throw new AuthInputError('Accept the current Terms & Privacy Policy before creating an account.',400,'TERMS_REQUIRED');
-    }
     // The shipped product currently declares an 18+ gate. The server enforces
     // it independently of the browser and stores evidence, not the DOB itself.
     if(!validAdultDateOfBirth(req.body?.dateOfBirth)) {
       throw new AuthInputError('Registration is unavailable because the 18+ age requirement was not met.',403,'AGE_GATE');
+    }
+    if(req.body?.termsAccepted!==true||req.body?.termsVersion!==TERMS_DOCUMENT_VERSION) {
+      throw new AuthInputError('Accept the current Terms & Privacy Policy before creating an account.',400,'TERMS_REQUIRED');
     }
     const passwordHash=await hashPassword(req.body?.password);
     const userId=randomUUID(),workspaceId=randomUUID();
