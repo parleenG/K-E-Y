@@ -62,7 +62,7 @@ The restored UI direction is a light, compact, mobile-first workspace with a sla
 
 ## Frontend tests and validation
 
-Tests live in `frontend/test/` and use Node's built-in test runner. They cover shell behavior, auth/legal flows, orchestration, provider UI/session behavior, builds, citations, usage, workspace management and responsive/accessibility contracts. MAX tests are isolated under `max/frontend/`.
+Tests live in `frontend/test/` and use Node's built-in test runner. They cover shell behavior, auth/legal flows, orchestration, provider UI/session behavior, builds, citations, usage, workspace management and responsive/accessibility contracts. MAX component behavior tests are isolated under `max/frontend/`; `frontend/test/max-isolation.test.js` guards the boundary so MAX cannot be accidentally re-integrated into K.E.Y.
 
 ```sh
 npm run test --workspace=frontend
