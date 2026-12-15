@@ -70,7 +70,15 @@ app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:databaseUnavailable?503:error.code==='23505'?409:500;
  const code=databaseUnavailable?'DATABASE_UNAVAILABLE':error.code==='23505'?'ACCOUNT_ALREADY_EXISTS':error.code||(status===403?'ORIGIN_NOT_ALLOWED':status===413?'PAYLOAD_TOO_LARGE':status===400?'INVALID_REQUEST':status===503?'SERVICE_UNAVAILABLE':'INTERNAL_ERROR');
  const message=status>=500?'The service is temporarily unavailable.':error.code==='23505'?'An account with this email may already exist.':error.message||'The request could not be processed.';
- if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
+ if(status>=500) {
+  const dependencyCode=typeof error.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:undefined;
+  const sqlState=typeof error.code==='string'&&/^\\d{5}$/.test(error.code)?error.code:undefined;
+  console.error('[key-api] request failed',{
+   requestId:req.requestId,method:req.method,path:req.path,status,code,
+   errorName:typeof error.name==='string'?error.name.slice(0,80):'Error',
+   dependencyCode,sqlState
+  });
+ }
  res.status(status).json({error:{code,message},requestId:req.requestId});
 });
 const httpServer=app.listen(port,host,()=>console.log('KEY API listening on http://'+host+':'+port));
