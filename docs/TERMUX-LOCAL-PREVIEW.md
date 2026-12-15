@@ -90,11 +90,18 @@ It should report no pending migrations after the branch containing migration 019
 
 Open two Termux sessions. Redis is no longer required.
 
-**Session 1 — API and frontend:**
+**Session 1 — API and in-process worker:**
 
 ```sh
 cd K-E-Y
-npm run dev
+npm run dev:api
+```
+
+**Session 2 — frontend:**
+
+```sh
+cd K-E-Y
+npm run dev:web
 ```
 
 Open these on the same phone:
