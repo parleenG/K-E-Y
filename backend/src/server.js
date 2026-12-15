@@ -4,7 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
-import { createRedisRateLimiter } from './security/redis-rate-limiter.js';
+import { createProcessRateLimiter } from './security/process-rate-limiter.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createChatSessionRouter } from './routes/chat-sessions.js';
 import { createAccountRouter } from './routes/account.js';
@@ -16,15 +16,13 @@ import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { createMaxChatRouter } from './routes/max-chat.js';
 import { createMaxInferenceAdapter } from './max/inference.js';
-import { DatabaseConfigurationError } from './db/pool.js';
+import { DatabaseConfigurationError, checkDatabase } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
 const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const credentialBroker=getEnvironmentCredentialBroker();
 const maxInferenceAdapter=createMaxInferenceAdapter();
-const rateLimitFactory=(process.env.KEY_CREDENTIAL_REDIS_URL||isProduction)
-  ? (options)=>createRedisRateLimiter({credentialBroker,...options})
-  : undefined;
+const rateLimitFactory=(options)=>createProcessRateLimiter({credentialBroker,...options});
 const globalRateLimiter=rateLimitFactory
   ? rateLimitFactory({scope:'http-api',windowMs:60000,limit:120,keyGenerator:(req)=>req.ip||'unknown'})
   : rateLimit({windowMs:60000,limit:120,standardHeaders:'draft-7',legacyHeaders:false});
@@ -37,10 +35,10 @@ app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
 app.get('/api/v1/health',async(_req,res)=>{
- let broker='ok';
- try { await credentialBroker.health(); } catch { broker='unavailable'; }
- const healthy=broker==='ok';
- return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',credentialBroker:broker},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialBroker:process.env.KEY_CREDENTIAL_REDIS_URL?'configured':'not_configured'}});
+ let database='ok';
+ try { await checkDatabase(); } catch { database='unavailable'; }
+ const healthy=database==='ok';
+ return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory'},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
 });
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
@@ -54,7 +52,8 @@ app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
 app.use('/api/v1/max/chat',createMaxChatRouter({production:isProduction,webOrigin:allowedOrigin,inferenceAdapter:maxInferenceAdapter,rateLimitFactory}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
- const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;
+ const databaseUnavailable=error instanceof DatabaseConfigurationError||['ECONNREFUSED','ETIMEDOUT','ENOTFOUND','ECONNRESET','57P01','57P03','53300'].includes(error.code);
+ const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:databaseUnavailable?503:error.code==='23505'?409:500;
  const code=error.code==='23505'?'ACCOUNT_ALREADY_EXISTS':error.code||(status===403?'ORIGIN_NOT_ALLOWED':status===413?'PAYLOAD_TOO_LARGE':status===400?'INVALID_REQUEST':status===503?'DATABASE_UNAVAILABLE':'INTERNAL_ERROR');
  const message=status>=500?'The service is temporarily unavailable.':error.code==='23505'?'An account with this email may already exist.':error.message||'The request could not be processed.';
  if(status>=500)console.error('[key-api] request failed',{requestId:req.requestId,status,code});
