@@ -35,3 +35,6 @@ The theme switch is in the application command bar. It switches the workspace su
 ## Validation status
 
 The styles and application wiring have been committed to the feature branch. A successful production build, browser/device QA, and a passing CI run have not yet been confirmed.
+## Known product integration boundary
+
+The current API server exposes orchestration runs and chat-session metadata, but does not mount a dedicated MAX message/conversation runtime endpoint. The frontend must not simulate a connected MAX assistant or claim message persistence until that backend contract exists. The MAX workspace should be designed as a separate surface and connected when its API is available.
