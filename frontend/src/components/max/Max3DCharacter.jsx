@@ -103,7 +103,7 @@ function Face({ emotion, state, reducedMotion }) {
   );
 }
 
-function Head({ emotion, state, reducedMotion }) {
+function Head({ emotion, state, reducedMotion, lowPower }) {
   const head = useRef();
   const tint = EMOTION_TINTS[emotion] || EMOTION_TINTS.idle;
 
@@ -286,7 +286,7 @@ function CharacterRig({ emotion, state, reducedMotion, lowPower }) {
 
   return (
     <group ref={body}>
-      <Head emotion={emotion} state={state} reducedMotion={reducedMotion} />
+      <Head emotion={emotion} state={state} reducedMotion={reducedMotion} lowPower={lowPower} />
       {/* Neck and collar */}
       <mesh position={[0, 0.81, 0]}>
         <cylinderGeometry args={[0.12, 0.15, 0.16, 24]} />
