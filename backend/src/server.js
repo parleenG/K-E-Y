@@ -72,7 +72,7 @@ app.use((error,req,res,_next)=>{
  const message=status>=500?'The service is temporarily unavailable.':error.code==='23505'?'An account with this email may already exist.':error.message||'The request could not be processed.';
  if(status>=500) {
   const dependencyCode=typeof error.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:undefined;
-  const sqlState=typeof error.code==='string'&&/^\\d{5}$/.test(error.code)?error.code:undefined;
+  const sqlState=typeof error.code==='string'&&/^\d{5}$/.test(error.code)?error.code:undefined;
   console.error('[key-api] request failed',{
    requestId:req.requestId,method:req.method,path:req.path,status,code,
    errorName:typeof error.name==='string'?error.name.slice(0,80):'Error',
