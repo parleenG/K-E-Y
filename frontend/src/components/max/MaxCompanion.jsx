@@ -1,5 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Max3DCharacter } from './Max3DCharacter.jsx';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+
+const Max3DCharacter = lazy(() => import('./Max3DCharacter.jsx').then((module) => ({ default: module.Max3DCharacter })));
+
+function MaxCharacterFallback() {
+  return <span className="max-character-fallback" aria-hidden="true">M</span>;
+}
 import { getPresenceLabel, inferEmotion, isBuildObjective, proFeatureDescriptions as plans, resolveNavigationIntent, starterPrompts, voiceStyle } from './max-companion-utils.js';
 import { X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
 
@@ -281,7 +286,7 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
     <>
       {!open && <button type="button" className="max-launcher" onClick={() => { setOpen(true); setCharacterState('greeting'); setEmotion('happy'); }} aria-label={`Open ${name} companion`} aria-expanded={open}>
         <span className="max-launcher__aura" />
-        <Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" />
+        <Suspense fallback={<MaxCharacterFallback />}><Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" /></Suspense>
         <span className="max-launcher__label">{name}</span>
         <span className="max-launcher__online" aria-label="MAX companion available" />
       </button>}
@@ -302,7 +307,7 @@ export default function MaxCompanion({ onNavigate, onSubmitObjective, canOrchest
               <div className="max-panel__hero-visual">
                 <span className="max-panel__hero-orbit max-panel__hero-orbit--one" />
                 <span className="max-panel__hero-orbit max-panel__hero-orbit--two" />
-                <Max3DCharacter size={150} emotion={emotion} state={characterState} quality="auto" className="max-panel__hero-character" />
+                <Suspense fallback={<MaxCharacterFallback />}><Max3DCharacter size={150} emotion={emotion} state={characterState} quality="auto" className="max-panel__hero-character" /></Suspense>
               </div>
               <div className="max-panel__hero-copy">
                 <span className="max-panel__hero-kicker">YOUR K.E.Y. COMPANION</span>
