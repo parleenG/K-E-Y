@@ -22,8 +22,8 @@ This document is the release source of truth for the first public global release
 1. **Migration and CI integrity** — review PR #107; verify all 33 applied migration sources against the application ledger; execute the complete migration chain on an isolated disposable PostgreSQL database; test migration 032 there; resolve GitHub Actions runner startup and obtain exact-head CI evidence.
 2. **Identity, legal delivery, and account lifecycle** — implement versioned legal-policy delivery, email verification, password recovery, account export/deletion, and verified transactional email. These depend on approved legal content, a verified sender domain/provider, retention rules, and support/security contact details.
 3. **Security and operational resilience** — complete two-tenant isolation tests, auth/session and origin/CSRF review, secret redaction/non-persistence tests, API process restart/reconnect tests, worker retry/idempotency tests, backup automation, isolated restore rehearsal, monitoring, alerts, and incident/rollback runbooks.
-4. **Paid product services** — finish billing provider integration, signed webhook handling, subscription lifecycle, invoices/refunds/tax configuration, authoritative plan/usage enforcement, and MAX managed inference. All supported provider connections are available without subscription quotas. Never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
-5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, MAX monitoring/alerts/subscription capabilities, and any other advertised workflow. Every visible feature must have a real tested backend path.
+4. **Free product services** — billing and payment collection are intentionally out of scope. Remove paid entitlements and provider-count quotas. Configure free MAX managed inference using server-owned credentials only; never expose platform inference credentials to the client or fall back to customer BYOK for MAX.
+5. **Remaining advertised capabilities** — complete and verify workspace invitations/email delivery, private file storage and document processing, MAX monitoring/alerts capabilities (without subscription gates), and any other advertised workflow. Every visible feature must have a real tested backend path.
 6. **Production topology** — configure frontend/API services and an in-process worker topology, Supabase production controls, environment isolation, DNS/domain, and operational monitoring. Do not horizontally scale until a secure credential-sharing design is approved. Verify regions and latency before finalizing topology.
 7. **Global release certification** — run backend/frontend/integration/E2E tests on exact release commit; mobile/desktop/browser/accessibility checks; two-account isolation; free-access and BYOK provider-cost disclosure scenarios; load/resilience/security scans; restore drill; legal/privacy review for target jurisdictions; and a signed release checklist.
 8. **Controlled launch** — only after the user approves the quoted recurring/usage costs, plan upgrades, domain, final production migration plan, and exact deployment commit. Stage, smoke-test, monitor, and retain rollback capability before promoting.
@@ -35,7 +35,7 @@ This document is the release source of truth for the first public global release
 - Secure multi-instance credential-sharing design and abuse-control architecture, if horizontal scaling is required.
 - Domain name and registration approval.
 - Transactional email provider and verified sender/support/security addresses.
-- Billing provider, merchant eligibility, currencies, tax/invoice and refund policies.
+- No billing provider or merchant account is required. Document BYOK provider charges transparently.
 - MAX managed inference provider/model, region, and spend ceiling.
 - Target launch jurisdictions and approved legal policy text.
 
@@ -83,12 +83,12 @@ This document is the release source of truth for the first public global release
 ### 3. Product capabilities and commercial controls
 
 - [ ] Configure MAX managed inference using server-side endpoint, API key, and model ID. Never expose these secrets in frontend variables or client responses.
-- [ ] Implement and verify any payment collection or checkout path before enabling paid plans.
-- [ ] Enforce subscription entitlements and quotas; retain security throttles, abuse controls and server-authoritative usage reporting.
+- [x] No payment collection or checkout path is part of the free-only product.
+- [x] Remove subscription entitlements and quotas; retain security throttles, abuse controls and server-authoritative usage reporting.
 - [ ] Implement workspace invitations and verified email delivery, or remove unavailable invitation affordances from the release UI.
 - [ ] Implement operational metrics and alerting. Never fabricate uptime, spend, worker, or usage telemetry.
 - [ ] Implement private object storage, upload limits, malware/content validation, access controls, retention, and document extraction before advertising document workflows.
-- [ ] Verify free MAX access and monitoring server-side. Do not advertise or charge for MAX Pro capabilities that are not fully implemented.
+- [ ] Verify free MAX access and monitoring server-side. No MAX Pro or paid companion tier exists.
 - [ ] Confirm provider terms, supported model/provider catalogue, regional availability, and user-facing cost disclosures.
 
 ### 4. Database and release engineering
@@ -134,4 +134,4 @@ This document is the release source of truth for the first public global release
 - Reviewed Terms/Privacy text and confirmed launch jurisdictions.
 - Restricted database connection details and an approved secure credential architecture.
 - Server-side managed inference provider, endpoint, model, and secret configuration for MAX.
-- Billing provider, merchant account, supported currencies, tax/invoice approach, and refund policy.
+- No payment provider, merchant account, currency, tax, invoice or refund setup is needed for K.E.Y. itself.
