@@ -15,9 +15,9 @@ import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { startTaskWorker } from './workers/worker.js';
-import { DatabaseConfigurationError, checkDatabase } from './db/pool.js';
+import { DatabaseConfigurationError, checkDatabase, closeDatabasePool } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
-const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
+const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||(process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1');
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
@@ -49,7 +49,7 @@ app.get('/api/v1/health',async(_req,res)=>{
  let database='ok';
  try { await checkDatabase(); } catch { database='unavailable'; }
  const healthy=database==='ok';
- return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory',taskWorker:taskWorkerStatus},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
+ return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory',taskWorker:taskWorkerStatus},requirements:{taskWorkerRequired:workerRequired},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
 });
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
