@@ -7,6 +7,7 @@ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../src/app-shell-polish.css', import.meta.url), 'utf8');
 const integrationStyles = await readFile(new URL('../src/integrations-workspace.css', import.meta.url), 'utf8');
 const themeTokens = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
+const hybridStyles = await readFile(new URL('../src/hybrid-operations.css', import.meta.url), 'utf8');
 
 test('K.E.Y. app shell uses its own product identity', () => {
   assert.match(app, /K\.E\.Y\./);
@@ -101,6 +102,10 @@ test('dark mode uses a coherent product palette across shared components',()=>{
   ]) assert.ok(themeTokens.includes(token),'missing dark theme token: '+token);
   assert.match(themeTokens,/html\[data-key-theme="dark"\]/);
   assert.ok(styles.includes('html[data-key-theme="dark"] .key-app'));
+  assert.match(hybridStyles,/\.key-app\[data-theme="dark"\]/);
+  assert.ok(hybridStyles.includes('--key-canvas: #0b1220'));
+  assert.ok(themeTokens.includes('--key-attention-strong: #f4d69b'));
+  for(const section of ['.key-orchestrator','.key-builds','.key-help']) assert.ok(styles.includes(section));
   assert.match(styles,/\.max-panel__hero/);
   assert.match(styles,/\.max-message--user/);
   assert.match(styles,/\.max-composer/);
