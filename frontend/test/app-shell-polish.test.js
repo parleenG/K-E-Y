@@ -16,6 +16,11 @@ test('K.E.Y. app shell uses its own product identity', () => {
   assert.match(html, /K\.E\.Y\. — AI multi-agent orchestration workspace/);
 });
 
+test('Help Center is split into an on-demand frontend chunk', () => {
+  assert.match(app, /lazy\(\(\) => import\('\.\/HelpCenter\.jsx'\)\)/);
+  assert.match(app, /<Suspense fallback=/);
+});
+
 test('mobile navigation is a keyboard-accessible modal drawer', () => {
   for (const fragment of [
     'role="dialog"',
