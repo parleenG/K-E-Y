@@ -5,7 +5,7 @@
 .key-landing__brand { display:flex; align-items:center; gap:10px; color:#f2f6f8; font-size:15px; font-weight:750; letter-spacing:.08em; text-decoration:none; }
 .key-landing__mark { width:30px; height:30px; display:grid; place-items:center; border:1px solid #597b95; border-radius:8px; color:#b9d1e2; font:700 14px ui-monospace,monospace; }
 .key-landing__nav-actions,.key-landing__actions { display:flex; align-items:center; gap:10px; }
-.key-landing__nav button,.key-landing__actions button { min-height:40px; border-radius:7px; padding:0 14px; font:600 12px inherit; cursor:pointer; transition:background .16s ease,border-color .16s ease,transform .16s ease; }
+.key-landing__nav button,.key-landing__actions button { min-height:40px; border-radius:7px; padding:0 14px; font:600 12px var(--key-font-interface, Inter, system-ui, sans-serif); cursor:pointer; transition:background .16s ease,border-color .16s ease,transform .16s ease; }
 .key-landing__text-button { color:#bdc9d2; background:transparent; border:1px solid transparent; }
 .key-landing__text-button:hover { background:#1d2a35; }
 .key-landing__nav-cta,.key-landing__primary { color:#f5f8fa; background:#527894; border:1px solid #648ba8; }
