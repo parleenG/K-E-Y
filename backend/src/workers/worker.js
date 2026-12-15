@@ -23,6 +23,13 @@ export async function startTaskWorker({credentialBroker=getEnvironmentCredential
       catch(error){client.release();throw error;}
     }
   };
+  try {
+    const startupClient=await workerPool.connect();
+    try { await startupClient.query('SELECT 1'); } finally { startupClient.release(); }
+  } catch(error) {
+    await rawPool.end().catch(()=>{});
+    throw error;
+  }
   const databaseContext=createDatabaseContext(workerPool);
   const usageLedger=createProviderUsageLedger({databaseContext});
 
