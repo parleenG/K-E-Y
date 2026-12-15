@@ -5196,6 +5196,7 @@ function KEYOSApp() {
     const syncKey = authUser.id + ':' + workspaceId;
     if (workspaceSyncRef.current === syncKey) return undefined;
     workspaceSyncRef.current = syncKey;
+    let cancelled = false;
     const syncWorkspaceResources = async () => {
       try {
         const [projectResponse, agentResponse, providerResponse, sessionResponse] = await Promise.all([
@@ -5208,22 +5209,26 @@ function KEYOSApp() {
         const agentData = await readProviderApiResponse(agentResponse);
         const providerData = await readProviderApiResponse(providerResponse);
         const sessionData = await readProviderApiResponse(sessionResponse);
+        if (cancelled) return;
         setProviders((previous) => reconcileServerProviders(previous, providerData.connections));
         let serverProjects = Array.isArray(projectData.projects) ? [...projectData.projects] : [];
         const localProjectIdByServerId = new Map();
         const localProjects = projectsRef.current.length ? projectsRef.current : DEFAULT_PROJECTS;
         for (const localProject of localProjects) {
+          if (cancelled) return;
           const localName = String(localProject.name || 'My Project').trim().toLowerCase();
           const existingProject = serverProjects.find((project) => String(project.name || '').trim().toLowerCase() === localName);
           if (existingProject) {
             localProjectIdByServerId.set(existingProject.id, localProject.id);
             continue;
           }
+          if (cancelled) return;
           const response = await fetch('/api/v1/workspace/projects', {
             method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workspaceId, name: String(localProject.name || 'My Project').slice(0, 120), description: String(localProject.description || '').slice(0, 2000) })
           });
           const data = await readProviderApiResponse(response);
+          if (cancelled) return;
           if (data.project) {
             serverProjects.push(data.project);
             localProjectIdByServerId.set(data.project.id, localProject.id);
@@ -5231,8 +5236,10 @@ function KEYOSApp() {
         }
         const synchronizedMemories = [];
         for (const project of serverProjects) {
+          if (cancelled) return;
           const memoryResponse = await fetch(`/api/v1/workspace/memory?workspaceId=${encodeURIComponent(workspaceId)}&projectId=${encodeURIComponent(project.id)}`, { credentials: 'include' });
           const memoryData = await readProviderApiResponse(memoryResponse);
+          if (cancelled) return;
           let projectMemories = Array.isArray(memoryData.memories) ? memoryData.memories : [];
           const legacyProjectId = localProjectIdByServerId.get(project.id) ||
             projectsRef.current.find((item) => String(item.name || '').trim().toLowerCase() === String(project.name || '').trim().toLowerCase())?.id;
@@ -5243,6 +5250,7 @@ function KEYOSApp() {
             String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim()
           ));
           for (const memory of legacyMemories) {
+            if (cancelled) return;
             const memoryKey = String(memory.title || '').trim().toLowerCase() + '|' + String(memory.summary || '').trim();
             if (existingMemoryKeys.has(memoryKey)) continue;
             const response = await fetch('/api/v1/workspace/memory', {
@@ -5256,6 +5264,7 @@ function KEYOSApp() {
               })
             });
             const created = await readProviderApiResponse(response);
+            if (cancelled) return;
             if (created.memory) {
               projectMemories.push(created.memory);
               existingMemoryKeys.add(memoryKey);
@@ -5263,6 +5272,7 @@ function KEYOSApp() {
           }
           synchronizedMemories.push(...projectMemories);
         }
+        if (cancelled) return;
         setMemories(synchronizedMemories.map((memory) => ({
           id: memory.id, projectId: memory.projectId, category: memory.category,
           title: memory.title, summary: memory.summary, source: memory.source,
@@ -5274,6 +5284,7 @@ function KEYOSApp() {
         }
         let serverAgents = Array.isArray(agentData.agents) ? [...agentData.agents] : [];
         for (const agent of (agentsRef.current.length ? agentsRef.current : DEFAULT_AGENTS)) {
+          if (cancelled) return;
           const agentName = String(agent.name || 'Specialist').trim().toLowerCase();
           const agentRole = String(agent.role || 'worker').trim().toLowerCase();
           if (serverAgents.some((existing) =>
@@ -5297,8 +5308,10 @@ function KEYOSApp() {
             })
           });
           const data = await readProviderApiResponse(response);
+          if (cancelled) return;
           if (data.agent) serverAgents.push(data.agent);
         }
+        if (cancelled) return;
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
           runtimeType: agent.configuration?.runtimeType || 'native',
@@ -5313,6 +5326,7 @@ function KEYOSApp() {
         const remoteSessions = Array.isArray(sessionData.sessions) ? [...sessionData.sessions] : [];
         const remoteSessionIds = new Set(remoteSessions.map((session) => session.id));
         for (const legacy of chatSessions.slice(0, 100)) {
+          if (cancelled) return;
           if (!legacy?.id || remoteSessionIds.has(legacy.id)) continue;
           const mappedProject = [...localProjectIdByServerId.entries()].find(([, localId]) => localId === legacy.projectId)?.[0];
           const projectId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacy.projectId || '')
@@ -5325,11 +5339,13 @@ function KEYOSApp() {
               createdAt: legacy.createdAt, updatedAt: legacy.updatedAt
             })
           }).then(readProviderApiResponse);
+          if (cancelled) return;
           if (imported.session) {
             remoteSessions.push(imported.session);
             remoteSessionIds.add(imported.session.id);
           }
         }
+        if (cancelled) return;
         setChatSessions(remoteSessions);
         try {
           ['key_workspace_id','key_projects_v1','key_providers_v1','key_agents_v1','key_runs_v1','key_sessions_v1','key_memories_v1','key_builds_v1'].forEach((key) => localStorage.removeItem(key));
@@ -5337,12 +5353,16 @@ function KEYOSApp() {
           // Server-backed workspace data is authoritative; browser cache cleanup is best-effort.
         }
       } catch (error) {
-        workspaceSyncRef.current = null;
+        if (cancelled) return;
+        if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;
         showToast(error.message || 'Could not synchronize projects and agents.', 'warning');
       }
     };
     void syncWorkspaceResources();
-    return undefined;
+    return () => {
+      cancelled = true;
+      if (workspaceSyncRef.current === syncKey) workspaceSyncRef.current = null;
+    };
   }, [backendOnline, authUser?.id, workspaceId]);
 
   useEffect(() => {
