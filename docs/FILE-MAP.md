@@ -71,7 +71,7 @@ This is a practical navigation index, not a generated exhaustive listing. Use th
 | CORS/origin behavior | `backend/test/origin-policy.test.js` |
 | Process rate limiting | `backend/test/process-rate-limiter.test.js` |
 | Orchestrator and persisted runs | Frontend orchestration/run tests and backend run/worker tests under `backend/test/` |
-| MAX | `max/frontend/src/components/max/*.test.js`, `max/backend/test/` |
+| MAX | `max/frontend/src/components/max/*.test.js`, `max/backend/test/`; K.E.Y boundary guard: `frontend/test/max-isolation.test.js` |
 | Builds and ZIP export | Frontend build-artifact and ZIP tests under `frontend/test/` |
 | Account/legal consent | Frontend account/legal tests and backend auth/account tests under `backend/test/` |
 
