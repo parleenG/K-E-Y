@@ -51,6 +51,7 @@ test('cloud provider badges never claim a connection without a server credential
   assert.match(source,/Checking server credential session/);
   assert.match(source,/const SERVER_MANAGED_PROVIDER_IDS = new Set/);
   assert.match(source,/function reconcileServerProviders/);
+  assert.match(source,/mapServerProvider\(connection, existing\)/);
   assert.match(source,/!SERVER_MANAGED_PROVIDER_IDS\.has\(provider\.typeId\)/);
   assert.doesNotMatch(source,/Runtime \/ BYOK Ready/);
 });
