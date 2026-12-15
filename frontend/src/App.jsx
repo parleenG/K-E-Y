@@ -5051,6 +5051,8 @@ function KEYOSApp() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [authCheckComplete, setAuthCheckComplete] = useState(false);
+  const [authServiceUnavailable, setAuthServiceUnavailable] = useState(false);
+  const [authRetryKey, setAuthRetryKey] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
   const taskDialogRef = useDialogKeyboard(Boolean(inspectedTask), () => setInspectedTask(null));
@@ -5317,10 +5319,21 @@ function KEYOSApp() {
       signal: sessionController.signal
     })
       .then(async (meRes) => {
-        if (!meRes.ok) return;
+        if (meRes.status === 401) {
+          if (!cancelled) setAuthServiceUnavailable(false);
+          return;
+        }
+        if (!meRes.ok) {
+          if (!cancelled) setAuthServiceUnavailable(true);
+          return;
+        }
         const md = await meRes.json().catch(() => null);
-        if (cancelled || !md?.user) return;
-
+        if (cancelled) return;
+        if (!md?.user) {
+          setAuthServiceUnavailable(true);
+          return;
+        }
+        setAuthServiceUnavailable(false);
         setAuthUser(md.user);
         const serverWsId = md.workspaces?.[0]?.id || workspaceId;
         setRuns((previous) => previous.filter((run) => run.workspaceId === serverWsId));
@@ -5342,8 +5355,7 @@ function KEYOSApp() {
         }
       })
       .catch(() => {
-        // Keep the sign-in surface available when the API is unreachable.
-        // Login and registration will report their own actionable errors.
+        if (!cancelled) setAuthServiceUnavailable(true);
       })
       .finally(() => {
         clearTimeout(sessionTimeout);
@@ -5358,7 +5370,7 @@ function KEYOSApp() {
       sessionController.abort();
       es?.close();
     };
-  }, [activeProjectId, authUser?.id]);
+  }, [activeProjectId, authUser?.id, authRetryKey]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
@@ -6795,6 +6807,17 @@ Return ONLY valid JSON matching this schema:
       <div className="key-auth-loading-line" />
       <small>RESTORING SECURE SESSION</small>
     </div>
+  ) : authServiceUnavailable ? (
+    <main className="min-h-[100dvh] bg-slate-50 text-slate-900 flex items-center justify-center p-6">
+      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" role="alert">
+        <div className="mb-3 flex items-center gap-2 text-amber-700">
+          <AlertCircle className="h-5 w-5" />
+          <h1 className="text-base font-semibold">K.E.Y. is temporarily unavailable</h1>
+        </div>
+        <p className="text-sm leading-6 text-slate-600">We couldn't verify your secure session because the authentication service could not be reached. Your session has not been deleted. Please check your connection and try again.</p>
+        <button type="button" onClick={() => { setAuthServiceUnavailable(false); setAuthCheckComplete(false); setAuthRetryKey((value) => value + 1); }} className="mt-5 min-h-11 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900">Retry connection</button>
+      </section>
+    </main>
   ) : !authUser ? (
     <AuthAccountModal
       isOpen
