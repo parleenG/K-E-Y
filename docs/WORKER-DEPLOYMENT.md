@@ -23,27 +23,16 @@ GRANT INSERT ON run_queue TO your_api_runtime_role;
 
 Migrations that create the role require a database migration identity with CREATEROLE permission. Keep that identity separate from both runtime processes.
 
-## Worker process
+## In-process worker
 
-Run the API as usual, and deploy a second process from the same backend image:
+Configure KEY_WORKER_DATABASE_URL with a dedicated login that is a member of key_worker, then start the API. The task worker starts inside the API process and shares its credential Map. Do not run a separate worker process: a separate Node.js process cannot access the API's in-memory BYOK credentials. Restarting the API clears provider sessions, so users must reconnect.
 
-```sh
-npm run worker
-```
+Optional worker settings:
+- KEY_WORKER_POOL_MAX (default 5)
+- KEY_WORKER_POLL_MS (default 1000)
+- KEY_WORKER_CONCURRENCY (default 2; capped at 8)
 
-Required environment:
-- `KEY_WORKER_DATABASE_URL`: dedicated login that is a member of `key_worker`.
-- `KEY_CREDENTIAL_REDIS_URL`: same private volatile Redis-compatible broker used by the API. Production must use rediss:// with TLS and authentication.
-- `DATABASE_SSL=true` in production.
-
-Redis must be configured with RDB snapshots disabled (save empty), AOF disabled, and maxmemory-policy noeviction. The application checks these settings before credential access. The broker stores credentials only in volatile memory; a broker restart clears sessions and users reconnect. Never configure snapshots, AOF or persistent backups for this Redis instance.
-
-Optional:
-- `KEY_WORKER_POOL_MAX` (default 5)
-- `KEY_WORKER_POLL_MS` (default 1000)
-- `KEY_WORKER_CONCURRENCY` (default 2; global worker-process concurrency, capped at 8)
-
-Scale by running multiple worker instances. Each run stores its requested concurrency (1–8), while each worker process has its own global concurrency cap. Independent DAG tasks can run concurrently up to both limits. Queue leases prevent duplicate task claims. Task leases allow recovery after a worker exits unexpectedly. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
+The worker retains bounded parallel DAG execution, per-run concurrency limits, retry scheduling and task lease recovery. Queue leases prevent duplicate task claims. Provider calls have a bounded timeout; expired tasks are made eligible for another attempt. Retries are limited to normalized transient provider/network errors and use persisted exponential backoff.
 
 ## Workspace run and task quotas
 
