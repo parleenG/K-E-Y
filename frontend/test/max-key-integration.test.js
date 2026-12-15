@@ -41,8 +41,11 @@ test('the glass character stage has dedicated narrow and short-screen layouts', 
 });
 
 
-test('MAX 3D renderer is code-split and loaded through a suspense boundary', () => {
+test('MAX 3D renderer is deferred until the companion is opened', () => {
   assert.match(companion, /lazy\(\(\) => import\('\.\/Max3DCharacter\.jsx'\)/);
+  assert.match(companion, /const \[characterRequested, setCharacterRequested\] = useState\(false\)/);
+  assert.match(companion, /setCharacterRequested\(true\); setOpen\(true\)/);
+  assert.match(companion, /\{characterRequested \? <Suspense fallback=\{<MaxCharacterFallback \/>\}>/);
   assert.match(companion, /<Suspense fallback=\{<MaxCharacterFallback \/>\}>/);
   assert.equal((companion.match(/<Max3DCharacter size=/g) || []).length, 2);
 });
