@@ -1,0 +1,137 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Max3DCharacter } from './Max3DCharacter.jsx';
+import { MessageCircle, X, Send, Mic, Volume2, Sparkles, Lock, Settings2, ChevronDown } from 'lucide-react';
+
+const starter = { role: 'assistant', content: "Hello. I'm MAX, your K.E.Y. companion. I can explain the workspace, help troubleshoot, and guide you through features. What would you like to work on?" };
+const plans = [
+  'Workspace-wide read-only investigations',
+  'Daily, weekly and monthly token reports',
+  'Efficiency recommendations and usage insights',
+  'Provider and model limit monitoring',
+  'Proactive alerts and guided navigation'
+];
+
+export default function MaxCompanion({ userName = '' }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([starter]);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [emotion, setEmotion] = useState('idle');
+  const [characterState, setCharacterState] = useState('idle');
+  const [name, setName] = useState(() => { try { return localStorage.getItem('key_max_display_name') || 'MAX'; } catch { return 'MAX'; } });
+  const [showSettings, setShowSettings] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [showPro, setShowPro] = useState(false);
+  const endRef = useRef(null);
+  const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const canListen = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [messages, busy]);
+  useEffect(() => { if (!open) { setCharacterState('idle'); setEmotion('idle'); } }, [open]);
+
+  const speak = (text) => {
+    if (!canSpeak || !voiceEnabled) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.02; utterance.pitch = 1.06;
+    utterance.onstart = () => setCharacterState('speaking');
+    utterance.onend = () => setCharacterState('idle');
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const listen = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { setError('Voice input is not supported by this browser.'); return; }
+    const recognition = new SpeechRecognition();
+    recognition.lang = navigator.language || 'en-US';
+    recognition.interimResults = false;
+    recognition.onstart = () => { setCharacterState('listening'); setEmotion('curious'); };
+    recognition.onresult = (event) => setDraft((value) => [value, event.results?.[0]?.[0]?.transcript || ''].filter(Boolean).join(' ').slice(0, 4000));
+    recognition.onerror = () => setError('Voice input could not start. Check microphone permission.');
+    recognition.onend = () => { setCharacterState('idle'); setEmotion('idle'); };
+    recognition.start();
+  };
+
+  const send = async (event) => {
+    event?.preventDefault();
+    const content = draft.trim();
+    if (!content || busy) return;
+    const next = [...messages, { role: 'user', content }].slice(-12);
+    setMessages(next); setDraft(''); setBusy(true); setError('');
+    setCharacterState('thinking'); setEmotion('focused');
+    try {
+      const response = await fetch('/api/v1/max/chat', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: next.map(({ role, content: text }) => ({ role, content: text })) })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error?.message || 'MAX is temporarily unavailable.');
+      const reply = String(payload.reply || '').trim();
+      if (!reply) throw new Error('MAX returned an empty response.');
+      setMessages((current) => [...current, { role: 'assistant', content: reply }].slice(-13));
+      setEmotion('happy'); speak(reply);
+    } catch (err) {
+      setError(err.message || 'MAX could not respond. Please try again.');
+      setCharacterState('idle'); setEmotion('concerned');
+    } finally { setBusy(false); if (!voiceEnabled) setCharacterState('idle'); }
+  };
+
+  const updateName = (value) => {
+    const next = value.trim().slice(0, 24) || 'MAX';
+    setName(next); try { localStorage.setItem('key_max_display_name', next); } catch {}
+  };
+
+  return (
+    <>
+      <button type="button" className="max-launcher" onClick={() => setOpen(true)} aria-label={`Open ${name} companion`} aria-expanded={open}>
+        <span className="max-launcher__aura" />
+        <Max3DCharacter size={112} emotion={emotion} state={characterState} quality="low" className="max-launcher__character" />
+        <span className="max-launcher__label">{name}</span>
+        <span className="max-launcher__online" aria-label="MAX companion available" />
+      </button>
+      {open && (
+        <div className="max-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+          <section className="max-panel" role="dialog" aria-modal="true" aria-label={`${name} assistant`}>
+            <header className="max-panel__header">
+              <div className="max-panel__identity">
+                <div className="max-panel__avatar"><Max3DCharacter size={86} emotion={emotion} state={characterState} quality="low" /></div>
+                <div><div className="max-panel__eyebrow">YOUR K.E.Y. COMPANION</div><h2>{name}</h2><p><span /> Ready to help</p></div>
+              </div>
+              <div className="max-panel__actions">
+                <button type="button" onClick={() => setShowSettings((value) => !value)} aria-label="MAX settings"><Settings2 size={17} /></button>
+                <button type="button" onClick={() => setOpen(false)} aria-label="Close MAX"><X size={19} /></button>
+              </div>
+            </header>
+            {showSettings && <div className="max-settings">
+              <label>Companion name<input value={name} maxLength={24} onChange={(event) => updateName(event.target.value)} /></label>
+              <label className="max-toggle"><input type="checkbox" checked={voiceEnabled} onChange={(event) => setVoiceEnabled(event.target.checked)} /> Read replies aloud {canSpeak ? '' : '(not supported)'}</label>
+            </div>}
+            <div className="max-panel__body">
+              <div className="max-chat">
+                {messages.map((message, index) => <div key={index} className={`max-message max-message--${message.role}`}><span>{message.role === 'assistant' ? name : 'You'}</span><p>{message.content}</p></div>)}
+                {busy && <div className="max-thinking"><span /><span /><span /> MAX is thinking</div>}
+                <div ref={endRef} />
+              </div>
+              {error && <div className="max-error" role="alert">{error}</div>}
+              <form className="max-composer" onSubmit={send}>
+                <textarea value={draft} onChange={(event) => setDraft(event.target.value.slice(0, 4000))} placeholder={`Message ${name}…`} rows={2} maxLength={4000} />
+                <div><button type="button" onClick={listen} disabled={!canListen} aria-label="Use voice input" title={canListen ? 'Voice input' : 'Voice input not supported'}><Mic size={17} /></button><button type="submit" disabled={busy || !draft.trim()} aria-label="Send message"><Send size={16} /></button></div>
+              </form>
+              <div className="max-privacy-note">MAX is separate from Orchestrator. It cannot execute builds or change workspace settings.</div>
+              <button type="button" className="max-pro-card" onClick={() => setShowPro((value) => !value)} aria-expanded={showPro}>
+                <span className="max-pro-card__icon"><Sparkles size={17} /></span><span><strong>MAX Pro</strong><small>Deeper workspace intelligence · $1.99/month</small></span><ChevronDown size={16} />
+              </button>
+              {showPro && <div className="max-pro-details">
+                <div className="max-pro-price">$1.99 <small>/ month · fair-use allowance</small></div>
+                {plans.map((item) => <p key={item}><Lock size={13} />{item}</p>)}
+                <div className="max-pro-locked">Subscription checkout and entitlement verification are not connected yet. Pro stays locked until billing is verified.</div>
+              </div>}
+            </div>
+            <footer className="max-panel__footer"><span><Volume2 size={13} /> Voice {canSpeak && canListen ? 'available' : 'browser dependent'}</span><span>MAX Free</span></footer>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
