@@ -1,6 +1,6 @@
 # K.E.Y. global launch implementation roadmap
 
-**Target:** Full global launch with paid plans and every advertised feature.  
+**Target:** Full global launch with a permanently free product model and every advertised feature.  
 **Selected stack:** Vercel + Supabase + managed Redis-compatible volatile broker.  
 **Release status:** BLOCKED. This roadmap is not a deployment or spending authorization.
 
@@ -88,20 +88,20 @@
 
 **Exit criteria:** isolation/security tests pass; secrets remain ephemeral; failures recover predictably; a real restore has been demonstrated; alerts reach an accountable owner.
 
-## Phase 4 — Paid plans, usage accounting, and MAX
+## Phase 4 — Free access, usage transparency, and MAX
 
 **Depends on:** Phases 1–3 and provider/merchant approvals.
 
 - [ ] Select a billing provider only after merchant eligibility, supported countries, currencies, taxes, invoices, refunds, and dispute handling are reviewed.
 - [ ] Implement signed webhook verification, idempotent event processing, subscription state transitions, cancellation, refund, invoice and failed-payment handling.
-- [ ] Enforce subscription entitlements server-side. Preserve Free 2 / Plus 4 / Pro 7 / Team 15 / Ultimate unlimited provider limits.
+- [ ] Enforce subscription entitlements server-side. Remove subscription entitlements and provider-count caps; all supported provider connections are free and unlimited.
 - [ ] Implement plan-level usage quotas, concurrency, budget reservation/reconciliation, and spend controls only where provider usage and pricing evidence is complete.
 - [ ] Keep unknown or partial provider usage/pricing unavailable—not zero. Do not charge or enforce hard spend caps on unverified estimates.
 - [ ] Configure MAX inference with a selected server-side provider/model and budget; verify timeout, bounded response, rate limits, abuse controls, and no-BYOK fallback.
-- [ ] Verify MAX Free/Pro subscription and monitoring entitlements; no checkout until complete.
+- [ ] Verify free MAX managed inference and monitoring; no checkout until complete.
 - [ ] Test billing with provider test mode and signed webhook fixtures; never use live customer payment credentials during tests.
 
-**Exit criteria:** every paid plan has authoritative server-side access checks; payment state reconciles correctly; usage and invoices are accurate; MAX is genuinely available and secure.
+**Exit criteria:** all users receive the same free access; no checkout or payment collection exists; MAX is available when platform-owned inference is configured.
 
 ## Phase 5 — Remaining advertised product capabilities
 
@@ -143,7 +143,7 @@
 - [ ] Load and resilience tests with documented safe limits; no production load test without explicit authorization.
 - [ ] Review security scans, SBOM, provider terms, privacy disclosures, subprocessors, retention, cross-border data transfers, and target-jurisdiction legal sign-off.
 - [ ] Restore backup in isolation and verify data integrity; document RPO/RTO and rollback.
-- [ ] Confirm pricing pages, plan comparison, usage disclosures, cancellation/refund paths, support contacts, and service status communications.
+- [ ] Confirm free-access disclosures and BYOK provider-cost disclosures, support contacts, and service status communications.
 - [ ] Present a release evidence report and exact deployment SHA.
 - [ ] Obtain explicit approval for any final production migrations, plan upgrades, paid resources, domain registration, and production deployment.
 - [ ] Stage, smoke-test, monitor, and promote only the tested release candidate; keep rollback available.
