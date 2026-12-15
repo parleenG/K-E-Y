@@ -5294,31 +5294,30 @@ function KEYOSApp() {
   useEffect(() => {
     let cancelled = false;
     let es = null;
-    let meController = null;
-    let healthTimeout = null;
-    let meTimeout = null;
     const healthController = new AbortController();
+    const sessionController = new AbortController();
 
-    // A stalled dev-server proxy must not hold the entire app behind the
-    // secure-session splash. Fall back to sign-in after a bounded check.
-    healthTimeout = setTimeout(() => healthController.abort(), 6000);
+    // Liveness and authentication are independent: a degraded optional
+    // dependency (for example Redis credential brokering) must not prevent
+    // an existing account session from being restored.
+    const healthTimeout = setTimeout(() => healthController.abort(), 6000);
+    const sessionTimeout = setTimeout(() => sessionController.abort(), 8000);
 
     fetch('/api/v1/health', { signal: healthController.signal })
-      .then(async (res) => {
-        clearTimeout(healthTimeout);
-        healthTimeout = null;
+      .then((res) => {
         if (!cancelled) setBackendOnline(res.ok);
-        if (!res.ok) return;
+      })
+      .catch(() => {
+        if (!cancelled) setBackendOnline(false);
+      })
+      .finally(() => clearTimeout(healthTimeout));
 
-        meController = new AbortController();
-        meTimeout = setTimeout(() => meController?.abort(), 6000);
-        const meRes = await fetch('/api/v1/auth/me', {
-          credentials: 'include',
-          signal: meController.signal
-        }).catch(() => null);
-        clearTimeout(meTimeout);
-        meTimeout = null;
-        if (!meRes || !meRes.ok) return;
+    fetch('/api/v1/auth/me', {
+      credentials: 'include',
+      signal: sessionController.signal
+    })
+      .then(async (meRes) => {
+        if (!meRes.ok) return;
         const md = await meRes.json().catch(() => null);
         if (cancelled || !md?.user) return;
 
@@ -5343,20 +5342,20 @@ function KEYOSApp() {
         }
       })
       .catch(() => {
-        if (!cancelled) setBackendOnline(false);
+        // Keep the sign-in surface available when the API is unreachable.
+        // Login and registration will report their own actionable errors.
       })
       .finally(() => {
-        clearTimeout(healthTimeout);
-        clearTimeout(meTimeout);
+        clearTimeout(sessionTimeout);
         if (!cancelled) setAuthCheckComplete(true);
       });
 
     return () => {
       cancelled = true;
       clearTimeout(healthTimeout);
-      clearTimeout(meTimeout);
+      clearTimeout(sessionTimeout);
       healthController.abort();
-      meController?.abort();
+      sessionController.abort();
       es?.close();
     };
   }, [activeProjectId, authUser?.id]);
