@@ -26,8 +26,5 @@
   },
   "allowScripts": {
     "esbuild": true
-  },
-  "dependencies": {
-    "@rollup/rollup-linux-arm64-gnu": "^4.71.0"
   }
 }
