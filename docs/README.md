@@ -10,6 +10,10 @@ This directory contains the maintained engineering handover for developers joini
 4. [Backend architecture](BACKEND-ARCHITECTURE.md) — Express startup, route groups, database access, orchestration, worker lifecycle, and backend tests.
 5. [Security and operations](SECURITY-AND-OPERATIONS.md) — BYOK lifecycle, process-memory limits, auth/tenant boundaries, deployment constraints, and operational runbooks.
 
+## Product implementation
+
+- [Non-authentication product roadmap](KEY-NON-AUTH-PRODUCT-ROADMAP.md) — audited product gaps and phased implementation priorities, excluding identity/authentication work.
+
 ## Existing reference documents
 
 - [Provider credential sessions](PROVIDER-CREDENTIAL-SESSIONS.md) — BYOK session lifecycle and reconnect behavior.
