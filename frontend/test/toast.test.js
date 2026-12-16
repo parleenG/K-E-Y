@@ -36,9 +36,11 @@ test('mounts one notification provider and routes app feedback through its hook'
   assert.equal(app.includes('<ToastProvider>'), false);
 });
 
-test('toast UI exposes accessible status and dismissal controls', async () => {
+test('toast UI exposes accessible status, dismissal, cleanup, and notice-safe positioning', async () => {
   const source = await readFile(new URL('../src/context/ToastContext.jsx', import.meta.url), 'utf8');
-  assert.match(source, /role=\{toast\.type === 'error' \? 'alert' : 'status'\}/);
+  const styles = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
+  assert.match(source, /role=\\{toast\\.type === 'error' \\? 'alert' : 'status'\\}/);
   assert.match(source, /aria-label="Dismiss notification"/);
   assert.match(source, /clearTimeout/);
+  assert.match(styles, /:has\\(\\.key-cookie-notice\\) \\.key-toast-viewport/);
 });
