@@ -12,7 +12,7 @@ test('worker role can lease a queue row once and access only the verified worksp
   skip:!process.env.DATABASE_URL
 },async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
-  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID();
+  const userId=randomUUID(),otherUserId=randomUUID(),workspaceId=randomUUID(),otherWorkspaceId=randomUUID(),runId=randomUUID(),taskId=randomUUID(),pausedRunId=randomUUID(),pausedTaskId=randomUUID(),fencedRunId=randomUUID(),heartbeatRunId=randomUUID(),expiredRunId=randomUUID(),verificationRunId=randomUUID(),verificationTaskId=randomUUID(),reviewUnavailableRunId=randomUUID(),reviewSynthesisId=randomUUID(),reviewTaskId=randomUUID();
   const email=userId+'@worker-ci.invalid',otherEmail=otherUserId+'@worker-ci.invalid';
   let workerPool;
   try {
@@ -80,6 +80,21 @@ test('worker role can lease a queue row once and access only the verified worksp
       }
     });
     const candidate={userId,workspaceId,runId};
+
+    // A paused run must not lease or execute additional work.
+    await admin.query("INSERT INTO runs (id,workspace_id,created_by,objective,status,input,paused_at) VALUES ($1,$2,$3,$4,'queued',$5,now())",[pausedRunId,workspaceId,userId,'Paused worker run',{concurrency:1}]);
+    await admin.query("INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,status) VALUES ($1,$2,$3,'paused_task','Must remain ready','ready')",[pausedTaskId,workspaceId,pausedRunId]);
+    const pausedWorker=createTaskWorker({
+      databaseContext:database,findCandidates:async()=>[],releaseCandidate:async()=>[],
+      executeTask:async()=>{throw new Error('A paused run must not execute.');}
+    });
+    assert.equal(await pausedWorker.processCandidate({userId,workspaceId,runId:pausedRunId}),false);
+    const pausedTask=await database.withWorkspaceTransaction(userId,workspaceId,async db=>{
+      const result=await db.query('SELECT status FROM run_tasks WHERE workspace_id=$1 AND id=$2',[workspaceId,pausedTaskId]);
+      return result.rows[0]?.status;
+    });
+    assert.equal(pausedTask,'ready');
+
     const processed=await Promise.all([
       taskWorker.processCandidate(candidate),
       taskWorker.processCandidate(candidate)
