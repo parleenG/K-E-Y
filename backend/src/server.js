@@ -17,7 +17,7 @@ import { createVoiceRouter } from './routes/voice.js';
 import { startTaskWorker } from './workers/worker.js';
 import { DatabaseConfigurationError, checkDatabase, closeDatabase } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
-const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||(process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1');
+const app=express(),port=Number(process.env.PORT||process.env.API_PORT||4000),host=process.env.API_HOST||(process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1');
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
