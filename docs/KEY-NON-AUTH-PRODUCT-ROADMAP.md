@@ -16,7 +16,7 @@ Audit basis: current repository state on `fix/key-production-hardening-audit`, c
 
 | Priority | Product area | Current state | Required implementation |
 | --- | --- | --- | --- |
-| P0 | Global feedback and notifications | Toast context exists but was not mounted at the application root; notification accessibility and timer cleanup were incomplete. | Mount one global provider, provide bounded notification lifetimes, accessible announcements, dismiss controls, and tests. |
+| P0 | Global feedback and notifications | Implemented in `feat/non-auth-product-foundation`: the global provider is mounted, notification count/lifetimes are bounded, messages are normalised, dismissal is keyboard accessible, and status/error announcements have semantic roles. | Run frontend tests/lint/build and verify success, warning, error, persistent, and mobile viewport behavior. |
 | P0 | Run lifecycle UX | Persisted runs, task progress, cancellation, retry, and per-run event streams exist. | Verify reconnect/recovery after refresh, show clear queued/running/retrying/cancelled/failed/verification states, and never infer completion from client state. |
 | P0 | Build reliability | Versioned build artifacts, previews, restore, and ZIP export exist. | Add regression coverage for large/invalid artifacts, safe preview boundaries, restore conflicts, and export failures. |
 | P1 | Human-in-the-loop execution | Pause and approval flows are not implemented and are not exposed as controls. | Design persisted approval records, task pause/resume transitions, approval expiry, audit events, and UI confirmation before exposing controls. |
