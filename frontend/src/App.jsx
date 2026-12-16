@@ -5579,6 +5579,7 @@ function KEYOSApp() {
         projectId: summary.projectId || existing?.projectId || null,
         objective: summary.objective,
         status: summary.status,
+        pausedAt: summary.pausedAt || null,
         tasks,
         finalOutput: synthesis?.output || tasks.find((task) => task.id !== 'final_synthesis')?.output || existing?.finalOutput || '',
         inputTokens,
@@ -5744,12 +5745,12 @@ function KEYOSApp() {
         showToast(data?.error?.message || 'K.E.Y. could not update this run. Its server state was left unchanged.', 'warning');
         return;
       }
-      updateRun({ backendRunId, pausedAt: paused ? new Date().toISOString() : null });
+      setRuns((previous) => previous.map((run) => run.backendRunId === backendRunId ? { ...run, pausedAt: paused ? new Date().toISOString() : null } : run));
       showToast(paused ? 'Run paused. In-flight tasks may finish, but no new tasks will start.' : 'Run resumed. Pending tasks may continue.', 'success');
     } catch {
       showToast('The backend could not be reached. The run state was not changed.', 'warning');
     }
-  }, [runs, backendOnline, authUser, workspaceId, showToast, updateRun]);
+  }, [runs, backendOnline, authUser, workspaceId, showToast]);
 
   const handlePauseRun = useCallback((runId) => handleSetRunPaused(runId, true), [handleSetRunPaused]);
   const handleResumeRun = useCallback((runId) => handleSetRunPaused(runId, false), [handleSetRunPaused]);
