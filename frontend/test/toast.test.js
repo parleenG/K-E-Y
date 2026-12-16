@@ -42,5 +42,6 @@ test('toast UI exposes accessible status, dismissal, cleanup, and notice-safe po
   assert.ok(source.includes('aria-label="Dismiss notification"'));
   assert.ok(source.includes('clearTimeout'));
   assert.ok(source.includes('key-toast-viewport'));
+  assert.ok(source.includes('w-auto') && source.includes('sm:w-96'));
   assert.ok(styles.includes(':has(.key-cookie-notice) .key-toast-viewport'));
 });
