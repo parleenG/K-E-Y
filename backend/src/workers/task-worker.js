@@ -31,8 +31,8 @@ export function createTaskWorker({
 
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-      const run=await db.query('SELECT status,input FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
-      if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return null;
+      const run=await db.query('SELECT status,input,paused_at FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      if(!run.rowCount||run.rows[0].paused_at||!['queued','running'].includes(run.rows[0].status)) return null;
       const runConcurrency=Math.max(1,Math.min(8,Number(run.rows[0].input?.concurrency)||2));
       const active=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until>now()",[candidate.workspaceId,candidate.runId]);
       if(active.rows[0].count>=runConcurrency) return null;
