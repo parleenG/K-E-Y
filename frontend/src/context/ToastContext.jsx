@@ -56,7 +56,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ addToast, removeToast }}>
       {children}
       <div
-        className="key-toast-viewport pointer-events-none fixed bottom-4 left-4 right-4 z-50 mx-auto flex w-full max-w-sm flex-col gap-2 sm:left-auto sm:right-4 sm:mx-0"
+        className="key-toast-viewport pointer-events-none fixed bottom-4 left-4 right-4 z-50 mx-auto flex w-auto max-w-sm flex-col gap-2 sm:left-auto sm:right-4 sm:mx-0 sm:w-96"
         aria-label="Notifications"
       >
         {toasts.map((toast) => (
