@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AGENT_STATUSES=new Set(['idle','paused','disabled']);
@@ -67,8 +68,9 @@ function validateAgentInput(body,{partial=false,current=null}={}){
 
 export function createWorkspaceRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction}}={}){
   const router=Router();
+  const allowedOrigins=createAllowedOrigins(webOrigin,production);
   const authenticate=createAuthMiddleware({production,databaseContext});
-  function checkOrigin(req){const origin=req.get('origin');if((production&&!origin)||(origin&&origin!==webOrigin))throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');}
+  function checkOrigin(req){if(!isAllowedOrigin(req.get('origin'),allowedOrigins,production))throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');}
   router.get('/projects',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth)return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);

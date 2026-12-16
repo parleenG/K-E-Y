@@ -26,7 +26,7 @@ This is a practical navigation index, not a generated exhaustive listing. Use th
 | `frontend/src/workspace-management-polish.css` | Project, agent and memory management styling. |
 | `frontend/src/integrations-workspace.css` | Provider/integration and agent workspace responsive styling. |
 | `frontend/src/HelpCenter.jsx` | Help Center UI. |
-| `frontend/src/components/max/` | MAX companion UI, character, animation, voice/status components and styles. |
+| `max/frontend/` | Isolated MAX companion UI, 3D character, animation, voice/status components, styles, and tests. Not imported by K.E.Y. |
 | `frontend/src/components/results/CitationRenderer.jsx` | Citation/source presentation and disclosure behavior. |
 | `frontend/src/context/ToastContext.jsx` | Shared notification/toast provider. |
 | `frontend/src/lib/build-artifacts.js` | Parse/merge project build source artifacts. |
@@ -45,7 +45,7 @@ This is a practical navigation index, not a generated exhaustive listing. Use th
 | --- | --- |
 | `backend/src/server.js` | Express bootstrap, middleware, route mounts, health endpoints and in-process worker lifecycle. |
 | `backend/src/config/env.js` | Load and validate environment configuration. |
-| `backend/src/routes/` | HTTP API route groups for auth, account, providers, runs, workspace, builds, usage, voice, chat sessions and MAX chat. |
+| `backend/src/routes/` | Active K.E.Y HTTP API route groups for auth, account, providers, runs, workspace, builds, usage, voice, and chat sessions. |
 | `backend/src/security/credential-broker.js` | Volatile BYOK session storage, TTL/renewal, capacity and process rate-limit counters. |
 | `backend/src/security/process-rate-limiter.js` | Express adapter for process-local request limits. |
 | `backend/src/security/origin-policy.js` | Development/production browser origin allowlist. |
@@ -58,7 +58,7 @@ This is a practical navigation index, not a generated exhaustive listing. Use th
 | `backend/src/workers/provider-usage-ledger.js` | Persist provider usage observations. |
 | `backend/src/workers/provider-usage-pricing.js` | Provider/model pricing helpers. |
 | `backend/src/workers/verification.js` | Run verification state and evidence. |
-| `backend/src/max/` | MAX inference adapter and managed conversation logic. |
+| `max/backend/` | Isolated MAX API, inference adapter, copied auth/database adapters, and tests. Not part of the K.E.Y API process. |
 | `backend/test/` | Backend unit/integration tests. |
 | `backend/scripts/` | Database role setup and smoke-check scripts. |
 
@@ -71,7 +71,7 @@ This is a practical navigation index, not a generated exhaustive listing. Use th
 | CORS/origin behavior | `backend/test/origin-policy.test.js` |
 | Process rate limiting | `backend/test/process-rate-limiter.test.js` |
 | Orchestrator and persisted runs | Frontend orchestration/run tests and backend run/worker tests under `backend/test/` |
-| MAX | `frontend/test/max-*.test.js`, backend MAX chat/inference tests under `backend/test/` |
+| MAX | `max/frontend/src/components/max/*.test.js`, `max/backend/test/`; K.E.Y boundary guard: `frontend/test/max-isolation.test.js` |
 | Builds and ZIP export | Frontend build-artifact and ZIP tests under `frontend/test/` |
 | Account/legal consent | Frontend account/legal tests and backend auth/account tests under `backend/test/` |
 

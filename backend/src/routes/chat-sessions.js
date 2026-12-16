@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
+import { createAllowedOrigins, isAllowedOrigin } from '../security/origin-policy.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SESSION_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -26,8 +27,8 @@ function validateSessionId(value) {
   }
 }
 function checkOrigin(req, { production, webOrigin }) {
-  const origin = req.get('origin');
-  if ((production && !origin) || (origin && origin !== webOrigin)) {
+  const allowedOrigins = createAllowedOrigins(webOrigin, production);
+  if (!isAllowedOrigin(req.get('origin'), allowedOrigins, production)) {
     throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
   }
 }

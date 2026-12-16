@@ -36,13 +36,15 @@ This is a deliberate constraint: a separate worker or another API instance would
 - Migration execution uses a separate migration identity with the privileges required by the migration set.
 - Do not use a superuser or migration owner as the API or worker login.
 - Review SQL migration order, data loss, RLS, grants, and rollback implications before applying a migration to shared/production data.
+- Migrations 032 and 033 are applied in the live project. Migration 032 grants the restricted runtime role read access to consent history. Migration 033 revokes all current table privileges from `anon` and `authenticated` and removes default table grants for objects created by the `postgres` migration role.
+- Direct ACL verification confirms browser-facing roles have no table privileges on the inspected public application tables; `key_app_runtime` retains its required grants. The connected database role cannot alter default privileges owned by `supabase_admin`; do not create application tables as that role without separately hardening its defaults.
 - Migration 019 is a destructive provider-credential schema cutover. Historical database backups/WAL may still contain encrypted values from before the migration; rotate/revoke any real keys that existed before cutover. Do not claim backup erasure without provider evidence.
 
 ## Origin, CORS and request limits
 
 - `backend/src/security/origin-policy.js` defines the allowed browser-origin policy.
 - Development supports configured localhost/loopback and approved private-network preview origins for local/Termux development.
-- Production must use the exact configured origin allowlist. Do not broaden production CORS to arbitrary origins.
+- Production must use the exact configured origin allowlist. Mutation routes use the same canonical origin-policy helper, including comma-separated configured origins. Do not broaden production CORS to arbitrary origins.
 - `backend/src/security/process-rate-limiter.js` uses counters held in the process-local broker. Counters are bounded and reset with process lifetime; they are not shared across instances.
 - Process-local rate limiting is useful for single-instance development/operation, but is not a complete distributed abuse-control system.
 
@@ -54,7 +56,7 @@ Check API health:
 curl -i http://127.0.0.1:4000/api/v1/health
 ```
 
-Expected healthy indicators include database `ok`, credential store `process_memory`, and worker `ok` when configured. A database outage returns a degraded/unavailable response. A missing worker configuration is reported as `not_configured`; it does not prove orchestration can execute tasks.
+Expected production health is HTTP 200 only when the database and task worker are ready. Production returns HTTP 503 when `KEY_WORKER_DATABASE_URL` is missing or the worker fails to start. Development may run without the worker, but queued orchestration will not execute.
 
 If provider connections suddenly require reconnection:
 1. Check whether the API process restarted or Termux was terminated.
@@ -81,4 +83,4 @@ The current architecture is not, by itself, a production certification. Before a
 - billing, email, invitations, object storage and metrics implementations where advertised;
 - accessibility, browser/device QA, privacy/legal review and jurisdictional requirements.
 
-See [global release readiness](GLOBAL-RELEASE-READINESS.md) for the dependency-ordered launch checklist.
+MAX is isolated under the top-level `max/` workspace and is not part of the active K.E.Y runtime. See [global release readiness](GLOBAL-RELEASE-READINESS.md) for the dependency-ordered launch checklist.

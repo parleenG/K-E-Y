@@ -178,62 +178,6 @@ html[data-key-theme="dark"] .key-app .key-agents textarea {
   border-color: var(--key-border) !important;
 }
 
-/* MAX uses a bespoke light surface, so explicitly bind its surfaces to the
-   active K.E.Y theme as well. */
-html[data-key-theme="dark"] .key-app .max-panel {
-  background: #101b2b !important;
-  color: #e6edf7 !important;
-  border-color: #29374a !important;
-}
-html[data-key-theme="dark"] .key-app .max-panel__header,
-html[data-key-theme="dark"] .key-app .max-settings {
-  background: #142136 !important;
-  border-color: #29374a !important;
-}
-html[data-key-theme="dark"] .key-app .max-panel__hero {
-  background: radial-gradient(ellipse at 25% 45%, rgba(72,151,190,.16), transparent 50%),
-              linear-gradient(135deg, #142238, #172033) !important;
-  border-color: #29374a !important;
-}
-html[data-key-theme="dark"] .key-app .max-panel__hero-copy strong,
-html[data-key-theme="dark"] .key-app .max-message p,
-html[data-key-theme="dark"] .key-app .max-composer textarea {
-  color: #e6edf7 !important;
-}
-html[data-key-theme="dark"] .key-app .max-panel__hero-copy p,
-html[data-key-theme="dark"] .key-app .max-panel__hero-kicker,
-html[data-key-theme="dark"] .key-app .max-panel__identity p,
-html[data-key-theme="dark"] .key-app .max-settings label,
-html[data-key-theme="dark"] .key-app .max-panel__footer {
-  color: #98a7ba !important;
-}
-html[data-key-theme="dark"] .key-app .max-message,
-html[data-key-theme="dark"] .key-app .max-composer,
-html[data-key-theme="dark"] .key-app .max-settings input:not([type=checkbox]),
-html[data-key-theme="dark"] .key-app .max-panel__actions button {
-  background: #1a293d !important;
-  color: #e6edf7 !important;
-  border-color: #33445b !important;
-}
-html[data-key-theme="dark"] .key-app .max-message--user {
-  background: #1b3553 !important;
-  border-color: #315477 !important;
-}
-html[data-key-theme="dark"] .key-app .max-suggestions {
-  background: #142136 !important;
-  border-color: #33445b !important;
-}
-html[data-key-theme="dark"] .key-app .max-suggestions button {
-  background: #1a293d !important;
-  color: #dce7f5 !important;
-  border-color: #33445b !important;
-}
-html[data-key-theme="dark"] .key-app .max-error {
-  background: #351f29 !important;
-  color: #fecaca !important;
-  border-color: #7f3949 !important;
-}
-
 /* Theme-aware surfaces for sections with hand-authored light CSS. */
 html[data-key-theme="dark"] .key-app .key-orchestrator {
   --key-ink: #e6edf7;
@@ -397,3 +341,35 @@ html[data-key-theme="dark"] .key-app .key-help .hc-status-pill {
   color: #6ee7b7 !important;
 }
 
+/* The full-page auth gate renders outside .key-app, so theme its surfaces
+   from the document-level theme attribute rather than the workspace shell. */
+html[data-key-theme="dark"] .key-auth-gate {
+  background: #0b1220 !important;
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-auth-gate > .key-auth-dialog,
+html[data-key-theme="dark"] .key-auth-dialog--page {
+  background: #111c2d !important;
+  color: #e6edf7 !important;
+  border-color: #29374a !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page h2,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-900 {
+  color: #e6edf7 !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page label {
+  color: #cbd8e8 !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page p,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-400,
+html[data-key-theme="dark"] .key-auth-dialog--page .text-slate-500 {
+  color: #98a7ba !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page input:not([type=checkbox]) {
+  background: #1a293d !important;
+  color: #e6edf7 !important;
+  border-color: #33445b !important;
+}
+html[data-key-theme="dark"] .key-auth-dialog--page input::placeholder {
+  color: #98a7ba !important;
+}

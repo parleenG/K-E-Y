@@ -66,3 +66,4 @@ export async function checkDatabase() {
   await pool.query('SELECT 1');
   return true;
 }
+

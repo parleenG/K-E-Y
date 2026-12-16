@@ -16,6 +16,11 @@ test('K.E.Y. app shell uses its own product identity', () => {
   assert.match(html, /K\.E\.Y\. — AI multi-agent orchestration workspace/);
 });
 
+test('Help Center is split into an on-demand frontend chunk', () => {
+  assert.match(app, /lazy\(\(\) => import\('\.\/HelpCenter\.jsx'\)\)/);
+  assert.match(app, /<Suspense fallback=/);
+});
+
 test('mobile navigation is a keyboard-accessible modal drawer', () => {
   for (const fragment of [
     'role="dialog"',
@@ -106,7 +111,7 @@ test('dark mode uses a coherent product palette across shared components',()=>{
   assert.ok(hybridStyles.includes('--key-canvas: #0b1220'));
   assert.ok(themeTokens.includes('--key-attention-strong: #f4d69b'));
   for(const section of ['.key-orchestrator','.key-builds','.key-help']) assert.ok(styles.includes(section));
-  assert.match(styles,/\.max-panel__hero/);
-  assert.match(styles,/\.max-message--user/);
-  assert.match(styles,/\.max-composer/);
+  assert.doesNotMatch(styles,/\.max-panel|\.max-message|\.max-composer/);
+  assert.match(styles,/html\[data-key-theme="dark"\] \.key-auth-gate/);
+  assert.match(styles,/html\[data-key-theme="dark"\] \.key-auth-dialog--page/);
 });

@@ -22,7 +22,7 @@ The application currently uses a state-selected workspace shell in `App.jsx`; it
 | Projects, agents and project memory | `frontend/src/App.jsx`, `frontend/src/workspace-management-polish.css` | Workspace CRUD and project-scoped memory/agent management. |
 | Providers and integrations | `frontend/src/App.jsx`, `frontend/src/integrations-workspace.css` | Provider connection, credential validation, model discovery, renewal, disconnect and integration/agent layouts. |
 | Help Center | `frontend/src/HelpCenter.jsx`, related help-center styles | Product help and architecture guidance. |
-| MAX companion | `frontend/src/components/max/MaxCompanion.jsx`, `frontend/src/components/max/max-companion.css` | Companion panel, status/voice/character presentation; 3D renderer is deferred until the companion is opened. |
+| MAX | `max/frontend/` | Separate dormant development workspace; no active K.E.Y imports, routes, styles, or dependencies. |
 | Citations | `frontend/src/components/results/CitationRenderer.jsx` | Safe rendering of citation sources and keyboard-operable disclosure. |
 | Toast notifications | `frontend/src/context/ToastContext.jsx` | Shared toast state and presentation. |
 
@@ -50,7 +50,6 @@ Keep domain logic in tested utilities where practical rather than duplicating it
 - `my-builds-polish.css` owns My Builds surface styling.
 - `workspace-management-polish.css` owns project/agent/memory management surfaces.
 - `integrations-workspace.css` owns Providers/Integrations and agent workspace responsive details.
-- `components/max/max-companion.css` owns MAX companion presentation.
 
 The restored UI direction is a light, compact, mobile-first workspace with a slate/blue foundation. Preserve focus-visible affordances, touch usability, responsive narrow-screen layouts, and reduced-motion behavior. Do not force unrelated palette tokens from historical design notes onto the restored interface.
 
@@ -60,11 +59,10 @@ The restored UI direction is a light, compact, mobile-first workspace with a sla
 - Local browser preferences and signed-out draft state are not an authorization boundary and must not be treated as durable server data.
 - Provider API keys must not be stored in localStorage, sessionStorage, IndexedDB, URLs, component persistence, or frontend logs. The browser submits credentials through the authenticated provider connection flow; the server owns the volatile session.
 - Run/task progress, cancellation, retry and completion must be driven by backend run/task state and events. Do not invent local completion state.
-- MAX general conversation uses its authenticated managed chat endpoint; build objectives remain routed through the Orchestrator workflow.
 
 ## Frontend tests and validation
 
-Tests live in `frontend/test/` and use Node's built-in test runner. They cover shell behavior, auth/legal flows, orchestration, provider UI/session behavior, MAX integration, builds, citations, usage, workspace management and responsive/accessibility contracts.
+Tests live in `frontend/test/` and use Node's built-in test runner. They cover shell behavior, auth/legal flows, orchestration, provider UI/session behavior, builds, citations, usage, workspace management and responsive/accessibility contracts. MAX component behavior tests are isolated under `max/frontend/`; `frontend/test/max-isolation.test.js` guards the boundary so MAX cannot be accidentally re-integrated into K.E.Y.
 
 ```sh
 npm run test --workspace=frontend

@@ -25,7 +25,7 @@ Migrations that create the role require a database migration identity with CREAT
 
 ## In-process worker
 
-Configure KEY_WORKER_DATABASE_URL with a dedicated login that is a member of key_worker, then start the API. The task worker starts inside the API process and shares its credential Map. Do not run a separate worker process: a separate Node.js process cannot access the API's in-memory BYOK credentials. Restarting the API clears provider sessions, so users must reconnect.
+Configure KEY_WORKER_DATABASE_URL with a dedicated login that is a member of key_worker, then start the API. This is required in production: the API health endpoints return HTTP 503 until the worker is ready. In development the worker may be omitted, but queued orchestration will not execute. The task worker starts inside the API process and shares its credential Map. Do not run a separate worker process: a separate Node.js process cannot access the API's in-memory BYOK credentials. Restarting the API clears provider sessions, so users must reconnect.
 
 Optional worker settings:
 - KEY_WORKER_POOL_MAX (default 5)
@@ -45,6 +45,9 @@ Quota checks run inside the workspace transaction and use a PostgreSQL transacti
 The API uses process-local fixed-window counters. The global API limit is 120 requests per client IP per 60-second window. Authentication is limited to 10 requests per IP per 15-minute window. Provider credential changes are limited to 8 requests per authenticated user per 60-second window, provider validation/session renewal to 10, and direct provider chat to 30. Client identifiers are SHA-256 hashed before being used as in-memory counter keys. The API emits standard RateLimit headers and Retry-After when a limit is exceeded. Health endpoints bypass request limiting. Counters are not shared across instances and are not suitable as the only production abuse control.
 
 ## Operational notes
+
+- In production, configure `API_HOST=0.0.0.0` or leave it unset to use the production default; local development defaults to loopback.
+- The API performs a graceful shutdown: it drains HTTP connections, stops the in-process worker, closes the volatile credential broker, and closes the PostgreSQL pool.
 
 - The worker must remain inside the HTTP API process to share volatile BYOK credentials.
 - Keep the worker login, API runtime login, and migration identity separate.

@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback, Component } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Component, lazy, Suspense } from 'react';
 import './orchestrator-polish.css';
 import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
-import HelpCenter from './HelpCenter.jsx';
+const HelpCenter = lazy(() => import('./HelpCenter.jsx'));
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -69,6 +69,7 @@ import {
 } from 'lucide-react';
 import { ToastProvider } from './context/ToastContext';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
+import { clearWorkspaceSnapshot, sanitizeProviderSnapshot } from './lib/workspace-snapshot.js';
 
 // ============================================================================
 // 1. ERROR BOUNDARY
@@ -2966,13 +2967,13 @@ function BillingAndPlansWorkspace() {
           <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-emerald-800">$0 · Always free</span>
         </div>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-emerald-950">
-          {['AI orchestration and multi-agent workflows','My Builds and project memory','All supported BYOK provider connections','MAX companion when managed inference is configured','Usage history and workspace tools','No subscription or upgrade required'].map((feature) => (
+          {['AI orchestration and multi-agent workflows','My Builds and project memory','All supported BYOK provider connections','Usage history and workspace tools','No subscription or upgrade required'].map((feature) => (
             <li key={feature} className="flex items-start gap-2"><Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /><span>{feature}</span></li>
           ))}
         </ul>
       </section>
       <p className="text-xs leading-relaxed text-slate-500">
-        Provider API usage is billed by the AI provider under your own provider account when you use BYOK. K.E.Y. does not store provider keys in persistent application storage. MAX uses K.E.Y.-managed inference and may be temporarily unavailable if its platform service is not configured.
+        Provider API usage is billed by the AI provider under your own provider account when you use BYOK. K.E.Y. does not store provider keys in persistent application storage.
       </p>
     </div>
   );
@@ -5007,6 +5008,7 @@ function KEYOSApp() {
 
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [workspaceCacheReady, setWorkspaceCacheReady] = useState(false);
+  const [workspaceSnapshotOwner, setWorkspaceSnapshotOwner] = useState(null);
   const [activeRunId, setActiveRunId] = useState(null);
 
   const [memories, setMemories] = useState(() => {
@@ -5044,10 +5046,55 @@ function KEYOSApp() {
   buildsRef.current = builds;
 
   useEffect(() => {
-    if (authUser?.id && !workspaceCacheReady) return;
+    if (!authCheckComplete) return;
+    if (!authUser?.id) {
+      setWorkspaceSnapshotOwner(null);
+      return;
+    }
+
+    let previousOwner = null;
+    try {
+      previousOwner = localStorage.getItem('key_snapshot_owner_v1');
+    } catch {
+      // Storage may be unavailable; server hydration remains authoritative.
+    }
+
+    if (previousOwner !== authUser.id) {
+      clearWorkspaceSnapshot(localStorage);
+      try {
+        localStorage.setItem('key_snapshot_owner_v1', authUser.id);
+      } catch {
+        // Storage may be unavailable; do not block the signed-in workspace.
+      }
+      setProjects(DEFAULT_PROJECTS);
+      setProviders(DEFAULT_PROVIDERS);
+      setAgents(DEFAULT_AGENTS);
+      setRuns([]);
+      setChatSessions([]);
+      setMemories([]);
+      setBuilds([]);
+      setActiveSessionId(null);
+      setActiveProjectId(DEFAULT_PROJECTS[0]?.id || 'proj-default');
+      setActiveRunId(null);
+    }
+    setWorkspaceSnapshotOwner(authUser.id);
+  }, [authCheckComplete, authUser?.id]);
+
+  useEffect(() => {
+    if (!authUser?.id || workspaceSnapshotOwner !== authUser.id
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return;
+    try {
+      localStorage.setItem('key_workspace_id', workspaceId);
+    } catch {
+      // Storage may be unavailable; the authenticated server session owns this ID.
+    }
+  }, [authUser?.id, workspaceSnapshotOwner, workspaceId]);
+
+  useEffect(() => {
+    if (authUser?.id && (workspaceSnapshotOwner !== authUser.id || !workspaceCacheReady)) return;
     try {
       localStorage.setItem('key_projects_v1', JSON.stringify(projects));
-      const safeProviderSnapshot = providers.map(({ encryptedKey, apiKey, credential, secret, ...provider }) => ({ ...provider, encryptedKey: null }));
+      const safeProviderSnapshot = sanitizeProviderSnapshot(providers);
       localStorage.setItem('key_providers_v1', JSON.stringify(safeProviderSnapshot));
       localStorage.setItem('key_agents_v1', JSON.stringify(agents));
       localStorage.setItem('key_runs_v1', JSON.stringify(runs.slice(0, 80)));
@@ -5057,7 +5104,7 @@ function KEYOSApp() {
     } catch {
       // ignore storage quota errors
     }
-  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceCacheReady]);
+  }, [projects, providers, agents, runs, chatSessions, memories, builds, authUser?.id, workspaceCacheReady, workspaceSnapshotOwner]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -5161,7 +5208,7 @@ function KEYOSApp() {
     } else {
       setWorkspaceCacheReady(false);
     }
-  }, [authUser?.id, backendOnline, workspaceId]);
+  }, [authUser?.id, backendOnline, workspaceId, workspaceSnapshotOwner]);
 
   useEffect(() => {
     if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(workspaceId)) return undefined;
@@ -5335,7 +5382,7 @@ function KEYOSApp() {
   }, [backendOnline, authUser?.id, workspaceId]);
 
   useEffect(() => {
-    if (!backendOnline || !authUser?.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
+    if (!backendOnline || !authUser?.id || workspaceSnapshotOwner !== authUser.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) return undefined;
     let cancelled = false;
     const loadBuilds = async () => {
       try {
@@ -7149,7 +7196,7 @@ Return ONLY valid JSON matching this schema:
               )}
 
               {activeTab === 'help' && (
-                <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
+                <Suspense fallback={<div className="px-4 py-8 text-center text-xs text-key-muted">Loading Help Center…</div>}><HelpCenter onOpenProviders={() => setActiveTab('providers')} /></Suspense>
               )}
 
               {activeTab === 'memory' && (

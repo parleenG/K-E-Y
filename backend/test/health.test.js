@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
-function startServer(port, nodeEnv = 'test') {
+function startServer(port, nodeEnv = 'test', extraEnv = {}) {
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: new URL('..', import.meta.url),
     env: {
@@ -11,7 +11,8 @@ function startServer(port, nodeEnv = 'test') {
       KEY_WORKER_DATABASE_URL: '',
       NODE_ENV: nodeEnv,
       API_HOST: '127.0.0.1',
-      API_PORT: String(port)
+      API_PORT: String(port),
+      ...extraEnv
     },
     stdio: 'ignore'
   });
@@ -75,4 +76,14 @@ test('unknown API routes remain explicitly unimplemented', async (t) => {
   assert.equal(response.status, 501);
   const body = await response.json();
   assert.equal(body.error.code, 'NOT_IMPLEMENTED');
+});
+
+
+test('platform PORT takes precedence over API_PORT', async (t) => {
+  const platformPort = 43191;
+  const fallbackPort = 43192;
+  const child = startServer(fallbackPort, 'test', { PORT: String(platformPort) });
+  t.after(() => child.kill('SIGTERM'));
+  const response = await waitForServer(platformPort, child);
+  assert.equal(response.status, 503);
 });

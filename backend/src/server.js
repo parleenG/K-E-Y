@@ -15,9 +15,9 @@ import { createBuildRouter } from './routes/builds.js';
 import { createWorkspaceRouter } from './routes/workspace.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { startTaskWorker } from './workers/worker.js';
-import { DatabaseConfigurationError, checkDatabase } from './db/pool.js';
+import { DatabaseConfigurationError, checkDatabase, closeDatabase } from './db/pool.js';
 import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from './security/credential-broker.js';
-const app=express(),port=Number(process.env.API_PORT||4000),host=process.env.API_HOST||'127.0.0.1';
+const app=express(),port=Number(process.env.PORT||process.env.API_PORT||4000),host=process.env.API_HOST||(process.env.NODE_ENV==='production'?'0.0.0.0':'127.0.0.1');
 const allowedOrigin=process.env.WEB_ORIGIN||'http://localhost:5173',isProduction=process.env.NODE_ENV==='production';
 const allowedOrigins=createAllowedOrigins(allowedOrigin,isProduction);
 const credentialBroker=getEnvironmentCredentialBroker();
@@ -44,13 +44,16 @@ app.use(cors({origin(origin,cb){if(!origin||isAllowedOrigin(origin,allowedOrigin
 app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader('Cache-Control','no-store');return res.status(400).json({error:{code:'CLIENT_CREDENTIALS_REJECTED',message:'Provider credentials must be submitted through the authenticated provider connection flow.'},requestId:req.requestId});}next();});
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
-app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
-app.get('/api/v1/health',async(_req,res)=>{
+const healthHandler=async(_req,res)=>{
  let database='ok';
  try { await checkDatabase(); } catch { database='unavailable'; }
- const healthy=database==='ok';
- return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory',taskWorker:taskWorkerStatus},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
-});
+ const workerRequired=isProduction;
+ const workerReady=taskWorkerStatus==='ok';
+ const healthy=database==='ok'&&(!workerRequired||workerReady);
+ return res.status(healthy?200:503).json({status:healthy?'ok':'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database,credentialStore:'process_memory',taskWorker:taskWorkerStatus},requirements:{taskWorkerRequired:workerRequired},dependencies:{database:process.env.DATABASE_URL?'configured':'not_configured',credentialStore:'process_memory'}});
+};
+app.get('/api/health',healthHandler);
+app.get('/api/v1/health',healthHandler);
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigin,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigin,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigin}));
@@ -83,10 +86,14 @@ async function shutdown(signal) {
  if(shuttingDown) return;
  shuttingDown=true;
  console.log('KEY API shutting down ('+signal+').');
- httpServer.close(()=>{});
+ const forceCloseTimer=setTimeout(()=>httpServer.closeAllConnections?.(),10000);
+ forceCloseTimer.unref();
+ await new Promise((resolve)=>httpServer.close(resolve));
  const embeddedWorker=await embeddedWorkerPromise;
  await embeddedWorker?.stop().catch(()=>{});
  await closeEnvironmentCredentialBroker().catch(()=>{});
+ await closeDatabase().catch(()=>{});
+ clearTimeout(forceCloseTimer);
  process.exit(0);
 }
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
