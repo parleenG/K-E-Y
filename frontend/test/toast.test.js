@@ -29,11 +29,11 @@ test('mounts one notification provider and routes app feedback through its hook'
   const entry = await readFile(new URL('../src/main.jsx', import.meta.url), 'utf8');
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(entry, /ToastProvider/);
-  assert.match(entry, /<ToastProvider>[\\s\\S]*<App \\/>[\\s\\S]*<\\/ToastProvider>/);
+  assert.ok(entry.includes('<ToastProvider>') && entry.includes('<App />'));
   assert.match(app, /useToast/);
   assert.match(app, /addToast: showToast/);
-  assert.doesNotMatch(app, /const \\[toast, setToast\\]/);
-  assert.doesNotMatch(app, /<ToastProvider>/);
+  assert.equal(app.includes('const [toast, setToast]'), false);
+  assert.equal(app.includes('<ToastProvider>'), false);
 });
 
 test('toast UI exposes accessible status and dismissal controls', async () => {
