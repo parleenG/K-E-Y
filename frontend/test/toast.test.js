@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { normalizeToast, DEFAULT_TOAST_DURATION, MAX_TOAST_DURATION } from '../src/lib/toast.js';
+
+test('normalizes supported toast types and trims messages', () => {
+  assert.deepEqual(normalizeToast('  Saved  ', 'success'), {
+    message: 'Saved',
+    type: 'success',
+    duration: DEFAULT_TOAST_DURATION
+  });
+});
+
+test('uses a safe fallback for empty messages and unknown types', () => {
+  assert.deepEqual(normalizeToast('  ', 'critical'), {
+    message: 'Something went wrong.',
+    type: 'info',
+    duration: DEFAULT_TOAST_DURATION
+  });
+});
+
+test('keeps persistent notifications dismissible and bounds automatic duration', () => {
+  assert.equal(normalizeToast('Working', 'info', 0).duration, 0);
+  assert.equal(normalizeToast('Long', 'info', 60000).duration, MAX_TOAST_DURATION);
+  assert.equal(normalizeToast('Invalid', 'info', Number.NaN).duration, DEFAULT_TOAST_DURATION);
+});
+
+test('mounts the notification provider at the application root', async () => {
+  const entry = await readFile(new URL('../src/main.jsx', import.meta.url), 'utf8');
+  assert.match(entry, /import \{ ToastProvider \} from '\.\/context\/ToastContext\.jsx'/);
+  assert.match(entry, /<ToastProvider>[\s\S]*<App \/>[\s\S]*<\/ToastProvider>/);
+});
+
+test('toast UI exposes accessible status and dismissal controls', async () => {
+  const source = await readFile(new URL('../src/context/ToastContext.jsx', import.meta.url), 'utf8');
+  assert.match(source, /role=\{toast\.type === 'error' \? 'alert' : 'status'\}/);
+  assert.match(source, /aria-label="Dismiss notification"/);
+  assert.match(source, /clearTimeout/);
+});
