@@ -28,10 +28,9 @@ test('keeps persistent notifications dismissible and bounds automatic duration',
 test('mounts one notification provider and routes app feedback through its hook', async () => {
   const entry = await readFile(new URL('../src/main.jsx', import.meta.url), 'utf8');
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  assert.match(entry, /ToastProvider/);
   assert.ok(entry.includes('<ToastProvider>') && entry.includes('<App />'));
-  assert.match(app, /useToast/);
-  assert.match(app, /addToast: showToast/);
+  assert.ok(app.includes('useToast'));
+  assert.ok(app.includes('addToast: showToast'));
   assert.equal(app.includes('const [toast, setToast]'), false);
   assert.equal(app.includes('<ToastProvider>'), false);
 });
@@ -39,8 +38,8 @@ test('mounts one notification provider and routes app feedback through its hook'
 test('toast UI exposes accessible status, dismissal, cleanup, and notice-safe positioning', async () => {
   const source = await readFile(new URL('../src/context/ToastContext.jsx', import.meta.url), 'utf8');
   const styles = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
-  assert.match(source, /role=\\{toast\\.type === 'error' \\? 'alert' : 'status'\\}/);
-  assert.match(source, /aria-label="Dismiss notification"/);
-  assert.match(source, /clearTimeout/);
-  assert.match(styles, /:has\\(\\.key-cookie-notice\\) \\.key-toast-viewport/);
+  assert.ok(source.includes("role={toast.type === 'error' ? 'alert' : 'status'}"));
+  assert.ok(source.includes('aria-label="Dismiss notification"'));
+  assert.ok(source.includes('clearTimeout'));
+  assert.ok(styles.includes(':has(.key-cookie-notice) .key-toast-viewport'));
 });
