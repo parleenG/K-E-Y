@@ -67,7 +67,7 @@ import {
   VolumeX,
   CircleHelp
 } from 'lucide-react';
-import { ToastProvider } from './context/ToastContext';
+import { useToast } from './context/ToastContext.jsx';
 import { CitationRenderer } from './components/results/CitationRenderer.jsx';
 import { clearWorkspaceSnapshot, sanitizeProviderSnapshot } from './lib/workspace-snapshot.js';
 
@@ -4854,12 +4854,7 @@ function KEYOSApp() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [inspectedTask, setInspectedTask] = useState(null);
   const taskDialogRef = useDialogKeyboard(Boolean(inspectedTask), () => setInspectedTask(null));
-  const [toast, setToast] = useState(null);
-
-  const showToast = useCallback((message, type = 'info') => {
-    setToast({ id: Date.now(), message, type });
-    setTimeout(() => setToast(null), 3600);
-  }, []);
+  const { addToast: showToast } = useToast();
   const [backendOnline, setBackendOnline] = useState(false);
   const [cookieBannerDismissed, setCookieBannerDismissed] = useState(() => {
     try {
@@ -7510,26 +7505,15 @@ Return ONLY valid JSON matching this schema:
         </section>
       )}
 
-      {toast && (
-        <div
-          role={toast.type === 'error' ? 'alert' : 'status'}
-          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
-          className={`key-toast fixed ${cookieBannerDismissed ? 'bottom-4' : 'key-toast--with-notice bottom-36'} right-3 sm:right-4 z-50 max-w-[90vw] px-4 py-3 rounded-xl text-white text-xs font-medium shadow-lg flex items-center gap-2 ${toast.type === 'error' ? 'bg-rose-700' : toast.type === 'success' ? 'bg-emerald-800' : toast.type === 'warning' ? 'bg-amber-800' : 'bg-key-ink'}`}
-        >
-          <Info className="w-3.5 h-3.5 text-white/80 shrink-0" />
-          <span className="truncate">{toast.message}</span>
-        </div>
-      )}
+
     </div>
   );
 }
 
 export default function App() {
   return (
-    <ToastProvider>
-      <KEYErrorBoundary>
-        <KEYOSApp />
-      </KEYErrorBoundary>
-    </ToastProvider>
+    <KEYErrorBoundary>
+      <KEYOSApp />
+    </KEYErrorBoundary>
   );
 }
