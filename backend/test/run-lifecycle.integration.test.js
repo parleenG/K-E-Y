@@ -111,6 +111,20 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   assert.equal(detailBody.tasks.length,2);
   assert.equal(detailBody.tasks.find((task)=>task.task_key==='synthesis').dependencies.length,1);
 
+  const paused=await fetch(base+'/'+createdBody.run.id+'/pause',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(paused.status,200);
+  assert.deepEqual(await paused.json(),{status:'paused',paused:true});
+  const pausedDetail=await fetch(base+'/'+createdBody.run.id+'?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.ok((await pausedDetail.json()).run.pausedAt);
+  const duplicatePause=await fetch(base+'/'+createdBody.run.id+'/pause',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(duplicatePause.status,409);
+  assert.equal((await duplicatePause.json()).error.code,'RUN_ALREADY_PAUSED');
+  const resumed=await fetch(base+'/'+createdBody.run.id+'/resume',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+  assert.equal(resumed.status,200);
+  assert.deepEqual(await resumed.json(),{status:'resumed',paused:false});
+  const resumedDetail=await fetch(base+'/'+createdBody.run.id+'?workspaceId='+workspaceId,{headers:{cookie}});
+  assert.equal((await resumedDetail.json()).run.pausedAt,null);
+
   const controller=new AbortController();
   const stream=await fetch(base+'/'+createdBody.run.id+'/events?workspaceId='+workspaceId,{headers:{cookie},signal:controller.signal});
   assert.equal(stream.status,200);
