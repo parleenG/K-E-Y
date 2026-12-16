@@ -41,6 +41,26 @@ test('versioned pricing selects effective rates and preserves finalized historic
   }
 
   try {
+    // Keep this integration test independent of the production catalogue's short
+    // verification window. The test owns synthetic rates effective from now.
+    const geminiFixtureEffectiveFrom = new Date(Date.now() - 60_000);
+    await db.query(
+      `INSERT INTO provider_model_pricing (
+        provider,model_id,input_usd_per_million,output_usd_per_million,
+        cached_input_usd_per_million,cache_creation_usd_per_million,reasoning_output_usd_per_million,
+        effective_from,effective_to,source_url,source_note,verified_at,catalogue_version,
+        input_tokens_min,input_tokens_max,reasoning_output_included_in_output,cached_input_must_be_zero,
+        reasoning_output_additive,provider_total_must_equal_usage
+      ) VALUES
+        ('gemini','gemini-2.5-pro',1.25,10.00,NULL,NULL,10.00,$1,NULL,
+          'https://ai.google.dev/gemini-api/docs/pricing','Synthetic integration-test fixture.',$1,
+          'integration-gemini',0,200001,false,true,true,true),
+        ('gemini','gemini-2.5-pro',2.50,15.00,NULL,NULL,15.00,$1,NULL,
+          'https://ai.google.dev/gemini-api/docs/pricing','Synthetic integration-test fixture.',$1,
+          'integration-gemini',200001,NULL,false,true,true,true)`,
+      [geminiFixtureEffectiveFrom]
+    );
+
     const geminiLowTier = await priceProviderUsageAttempt(db, {
       provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
       usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202000}
@@ -178,6 +198,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
   } finally {
     await db.query('DELETE FROM runs WHERE workspace_id=$1', [workspaceId]).catch(() => {});
     await db.query('DELETE FROM provider_connections WHERE id=$1', [providerConnectionId]).catch(() => {});
+    await db.query("DELETE FROM provider_model_pricing WHERE provider='gemini' AND model_id='gemini-2.5-pro' AND catalogue_version='integration-gemini'").catch(() => {});
     await db.query('DELETE FROM provider_model_pricing WHERE model_id=$1', [modelId]).catch(() => {});
     await db.query('DELETE FROM workspaces WHERE id=$1', [workspaceId]).catch(() => {});
     await db.query('DELETE FROM users WHERE id=$1', [userId]).catch(() => {});

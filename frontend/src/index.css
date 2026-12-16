@@ -191,3 +191,8 @@ html[data-key-theme="dark"] body {
   color-scheme: dark;
 }
 
+
+
+/* Keep global notifications clear of the persistent privacy notice on small screens. */
+.key-toast-viewport { bottom: 1rem; }
+html:has(.key-cookie-notice) .key-toast-viewport { bottom: 9rem; }

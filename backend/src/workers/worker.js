@@ -40,6 +40,7 @@ export async function startTaskWorker({credentialBroker=getEnvironmentCredential
       const selected=await client.query(
         `SELECT workspace_id,run_id,user_id FROM run_queue
          WHERE available_at<=now() AND (lease_until IS NULL OR lease_until<=now())
+           AND EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=run_queue.workspace_id AND r.id=run_queue.run_id AND r.paused_at IS NULL AND r.status IN ('queued','running'))
          ORDER BY available_at,created_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
         [Math.max(1,Math.min(Number(limit)||10,25))]
       );
@@ -56,7 +57,7 @@ export async function startTaskWorker({credentialBroker=getEnvironmentCredential
   async function releaseCandidate(candidate) {
     try {
       await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-        const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
+        const run=await db.query('SELECT status,paused_at FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
         if(!run.rowCount||['completed','failed','cancelled'].includes(run.rows[0].status)){
           await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);return;
         }

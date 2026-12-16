@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "feat/**", "fix/**", "chore/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "feat/**", "fix/**", "chore/**", "enterprise/**"]
 
 permissions:
   contents: read
@@ -40,6 +40,30 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Create Supabase-compatible database roles
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            await client.query(`
+              DO $roles$
+              BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                  CREATE ROLE anon NOLOGIN;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                  CREATE ROLE authenticated NOLOGIN;
+                END IF;
+              END
+              $roles$;
+            `);
+          } finally {
+            await client.end();
+          }
+          NODE
       - name: Apply PostgreSQL migrations
         run: npm run db:migrate
       - name: Lint and syntax checks

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const toastContext = await readFile(new URL('../src/context/ToastContext.jsx', import.meta.url), 'utf8');
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../src/app-shell-polish.css', import.meta.url), 'utf8');
 const integrationStyles = await readFile(new URL('../src/integrations-workspace.css', import.meta.url), 'utf8');
@@ -33,6 +34,14 @@ test('mobile navigation is a keyboard-accessible modal drawer', () => {
     'aria-expanded={mobileNavOpen}',
     "aria-current={active ? 'page' : undefined}"
   ]) assert.ok(app.includes(fragment), 'missing mobile navigation behavior: ' + fragment);
+});
+
+test('pricing navigation is removed and GitHub Skills & Plugins is discoverable', () => {
+  assert.doesNotMatch(app, /id: 'billing'|Plans & Billing|BillingAndPlansWorkspace/);
+  assert.match(app, /id: 'skills-plugins', label: 'GitHub Skills & Plugins'/);
+  assert.match(app, /activeTab === 'skills-plugins'/);
+  assert.match(app, /function SkillsPluginsWorkspace\(/);
+  assert.match(app, /Not connected in K\.E\.Y\./);
 });
 
 test('navigation groups existing sections while retaining the flat command palette index', () => {
@@ -73,7 +82,7 @@ test('app shell styles preserve focus visibility and reduced-motion preferences'
   assert.match(styles, /:focus-visible/);
   assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(app, /role="region" aria-label="Privacy and storage notice"/);
-  assert.match(app, /toast\.type === 'error' \? 'alert' : 'status'/);
+  assert.match(toastContext, /toast\.type === 'error' \? 'alert' : 'status'/);
   assert.match(styles, /key-toast--with-notice/);
 });
 
