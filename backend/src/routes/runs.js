@@ -61,7 +61,7 @@ function normalizeTasks(raw) {
 }
 function runSummary(row) {
   return {id:row.id,workspaceId:row.workspace_id,projectId:row.project_id,sessionId:row.chat_session_id||null,objective:row.objective,status:row.status,
-    result:row.result,createdAt:row.created_at,updatedAt:row.updated_at,startedAt:row.started_at,completedAt:row.completed_at};
+    result:row.result,createdAt:row.created_at,updatedAt:row.updated_at,startedAt:row.started_at,completedAt:row.completed_at,pausedAt:row.paused_at||null};
 }
 
 function positiveLimit(value,fallback,maximum) { const parsed=Number(value);return Number.isInteger(parsed)&&parsed>=1&&parsed<=maximum?parsed:fallback; }
@@ -81,7 +81,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     const runs=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
-        'SELECT id,workspace_id,project_id,chat_session_id,objective,status,NULL::jsonb AS result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 20',
+        'SELECT id,workspace_id,project_id,chat_session_id,objective,status,NULL::jsonb AS result,created_at,updated_at,started_at,completed_at,paused_at FROM runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 20',
         [workspaceId]
       );
       return result.rows;
@@ -111,7 +111,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       await db.query("SELECT pg_advisory_xact_lock(hashtextextended('key:workspace-run-quota:' || $1,0))",[workspaceId]);
       if(idem) {
         const prior=await db.query(
-          'SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
+          'SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at,paused_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',
           [workspaceId,idem]
         );
         if(prior.rowCount) {
@@ -198,7 +198,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);
     if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
     const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const run=await db.query('SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+      const run=await db.query('SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at,paused_at FROM runs WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
       if(!run.rowCount) return null;
       const tasks=await db.query(
         "SELECT t.id,t.task_key,t.title,t.instructions,t.status,t.assigned_agent_id,t.assigned_provider_connection_id,t.input,t.result,t.attempt_count,t.max_attempts,t.created_at,t.updated_at,COALESCE(json_agg(d.depends_on_task_id) FILTER (WHERE d.depends_on_task_id IS NOT NULL), '[]'::json) AS dependencies FROM run_tasks t LEFT JOIN run_task_dependencies d ON d.workspace_id=t.workspace_id AND d.task_id=t.id WHERE t.workspace_id=$1 AND t.run_id=$2 GROUP BY t.id ORDER BY t.created_at ASC",
@@ -214,6 +214,37 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     res.setHeader('Cache-Control','no-store');
     return res.json({run:runSummary(result.run),tasks:result.tasks,events:result.events});
   }));
+
+  async function setRunPaused(req,res,paused) {
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const run=await db.query('SELECT id,status,created_by,paused_at FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
+      if(!run.rowCount) return {missing:true};
+      if(run.rows[0].created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the run creator or a workspace administrator can change this run.');
+      if(!ACTIVE_RUNS.includes(run.rows[0].status)) throw apiError(409,'RUN_NOT_ACTIVE','Only active runs can be paused or resumed.');
+      if(paused&&run.rows[0].paused_at) throw apiError(409,'RUN_ALREADY_PAUSED','This run is already paused.');
+      if(!paused&&!run.rows[0].paused_at) throw apiError(409,'RUN_NOT_PAUSED','This run is not paused.');
+      if(paused) {
+        await db.query('UPDATE runs SET paused_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+        await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[workspaceId,req.params.id,'run.paused','Run paused by user. New tasks will not start until it is resumed.',{}]);
+        await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.paused','run',req.params.id,{}]);
+        return {paused:true};
+      }
+      await db.query('UPDATE runs SET paused_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
+      await db.query('UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2',[workspaceId,req.params.id]);
+      await db.query('INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',[workspaceId,req.params.id,'run.resumed','Run resumed by user. Pending tasks may continue.',{}]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.resumed','run',req.params.id,{}]);
+      return {paused:false};
+    });
+    if(result.missing) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    return res.json({status:result.paused?'paused':'resumed',paused:result.paused});
+  }
+
+  router.post('/:id/pause',authenticate,asyncRoute((req,res)=>setRunPaused(req,res,true)));
+  router.post('/:id/resume',authenticate,asyncRoute((req,res)=>setRunPaused(req,res,false)));
 
   router.post('/:id/cancel',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
