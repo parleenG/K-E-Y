@@ -59,6 +59,7 @@ import {
   Monitor,
   Info,
   Square,
+  Pause,
   Scale,
   Github,
   Users,
@@ -1148,6 +1149,8 @@ function OrchestratorWorkspace({
   buildUpdateTarget,
   onSubmitObjective,
   onCancelRun,
+  onPauseRun,
+  onResumeRun,
   onRetryRun,
   routingStrategy,
   setRoutingStrategy,
@@ -1590,6 +1593,17 @@ function OrchestratorWorkspace({
                       </span>
                     </button>
                     <div className="flex items-center gap-2.5 shrink-0 text-[11px] text-slate-400 tabular-nums">
+                      {isActiveRun && run.backendRunId && (
+                        <button
+                          type="button"
+                          onClick={() => run.pausedAt ? onResumeRun(run.id) : onPauseRun(run.id)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium transition"
+                          aria-label={run.pausedAt ? 'Resume run' : 'Pause run'}
+                        >
+                          {run.pausedAt ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />}
+                          <span>{run.pausedAt ? 'Resume' : 'Pause'}</span>
+                        </button>
+                      )}
                       {isActiveRun && (
                         <button
                           type="button"
@@ -5713,6 +5727,33 @@ function KEYOSApp() {
     setEvents((prev) => [entry, ...prev].slice(0, 120));
   }, []);
 
+  const handleSetRunPaused = useCallback(async (runId, paused) => {
+    const existingRun = runs.find((run) => run.id === runId);
+    const backendRunId = existingRun?.backendRunId;
+    if (!backendRunId || !backendOnline || !authUser) {
+      showToast('Connect to the K.E.Y. backend before changing run state.', 'warning');
+      return;
+    }
+    try {
+      const response = await fetch(`/api/v1/runs/${encodeURIComponent(backendRunId)}/${paused ? 'pause' : 'resume'}`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showToast(data?.error?.message || 'K.E.Y. could not update this run. Its server state was left unchanged.', 'warning');
+        return;
+      }
+      updateRun({ backendRunId, pausedAt: paused ? new Date().toISOString() : null });
+      showToast(paused ? 'Run paused. In-flight tasks may finish, but no new tasks will start.' : 'Run resumed. Pending tasks may continue.', 'success');
+    } catch {
+      showToast('The backend could not be reached. The run state was not changed.', 'warning');
+    }
+  }, [runs, backendOnline, authUser, workspaceId, showToast, updateRun]);
+
+  const handlePauseRun = useCallback((runId) => handleSetRunPaused(runId, true), [handleSetRunPaused]);
+  const handleResumeRun = useCallback((runId) => handleSetRunPaused(runId, false), [handleSetRunPaused]);
+
   const handleCancelRun = useCallback(
     async (runId) => {
       const existingRun = runs.find((run) => run.id === runId);
@@ -6421,6 +6462,7 @@ Return ONLY valid JSON matching this schema:
         updateRun({
           backendRunId,
           status: snapshot.run.status,
+          pausedAt: snapshot.run.pausedAt || null,
           tasks: mappedTasks,
           events: snapshot.events || [],
           finalOutput,
@@ -6436,6 +6478,7 @@ Return ONLY valid JSON matching this schema:
       updateRun({
         backendRunId,
         status: created.run.status,
+        pausedAt: created.run.pausedAt || null,
         tasks: (created.tasks || []).map(mapBackendTask)
       });
       emitEvent({
@@ -7044,6 +7087,8 @@ Return ONLY valid JSON matching this schema:
             onSelectRun={setActiveRunId}
             onSubmitObjective={handleSubmitObjective}
             onCancelRun={handleCancelRun}
+            onPauseRun={handlePauseRun}
+            onResumeRun={handleResumeRun}
             onRetryRun={handleRetryRun}
             routingStrategy={routingStrategy}
             setRoutingStrategy={setRoutingStrategy}
