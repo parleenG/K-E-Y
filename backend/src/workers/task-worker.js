@@ -83,13 +83,13 @@ export function createTaskWorker({
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
          ORDER BY p.created_at,p.id`,
         [candidate.workspaceId,candidate.runId,task.id]
+      );
       const agentSkills = task.assigned_agent_id
         ? await db.query(
           "SELECT e.name,e.description,e.manifest_content FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id LIMIT 4",
           [candidate.workspaceId, task.assigned_agent_id]
         )
         : { rows: [] };
-      );
       const leaseToken=randomUUID();
       const updated=await db.query("UPDATE run_tasks SET status='running',attempt_count=attempt_count+1,lease_until=now()+($3::int * interval '1 millisecond'),lease_token=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING attempt_count,max_attempts,lease_token",[candidate.workspaceId,task.id,leaseMs,leaseToken]);
       if(!updated.rowCount) return null;
