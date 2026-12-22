@@ -20,10 +20,10 @@ function parseJsonObject(text) {
   }
 }
 
-function stringList(value, limit = 4) {
+function stringList(value, limit = 3) {
   if (!Array.isArray(value)) return [];
   return value.filter((item) => typeof item === 'string' && item.trim())
-    .slice(0, limit).map((item) => item.trim().slice(0, 300));
+    .slice(0, limit).map((item) => item.trim().slice(0, 200));
 }
 
 export function normalizeAgentCritique(result) {
