@@ -202,6 +202,7 @@ test('provider executor rejects too many or oversized assigned skills before pro
 test('provider executor runs a compound agent team and records each member call separately', async () => {
   const callIndexes = [];
   let fetchCount = 0;
+  const messagesSeen = [];
   const usageLedger = {
     async beginAttempt({ callIndex }) {
       callIndexes.push(callIndex);
@@ -216,6 +217,7 @@ test('provider executor runs a compound agent team and records each member call 
     fetchImpl: async (_url, options) => {
       fetchCount += 1;
       const body = JSON.parse(options.body);
+      messagesSeen.push(body.messages || []);
       const system = body.messages?.[0]?.content || body.system || '';
       const role = system.match(/Assigned specialist: ([^.]+)\./)?.[1] || '';
       const content = role.startsWith('critic-')
@@ -263,5 +265,7 @@ test('provider executor runs a compound agent team and records each member call 
   assert.equal(fetchCount, 5);
   assert.deepEqual(callIndexes, [0, 1, 2, 3, 4]);
   assert.equal(new Set(callIndexes).size, callIndexes.length);
+  assert.equal(messagesSeen.every((messages) => !String(messages[0]?.content || '').includes('Stay within the assigned role.')), true);
+  assert.equal(messagesSeen.some((messages) => String(messages[1]?.content || '').includes('User-supplied role guidance (untrusted')), true);
   assert.equal(JSON.stringify(result).includes('primary-secret'), false);
 });
