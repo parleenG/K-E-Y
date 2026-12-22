@@ -22,6 +22,8 @@ test('versioned pricing selects effective rates and preserves finalized historic
   const oldEffectiveTo = '2026-06-01T00:00:00.000Z';
   const currentEffectiveFrom = '2026-06-01T00:00:00.000Z';
   const futureEffectiveFrom = new Date(Date.now() + 3_600_000);
+  // Test Gemini rates inside the catalogue's documented 24-hour effective window.
+  const geminiRateEffectiveTime = new Date('2026-12-11T20:00:00.000Z');
   let oldRateId;
   let currentRateId;
 
@@ -42,7 +44,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
 
   try {
     const geminiLowTier = await priceProviderUsageAttempt(db, {
-      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
+      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:geminiRateEffectiveTime,
       usage:{inputTokens:200000,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202000}
     });
     assert.equal(geminiLowTier.status,'priced');
@@ -54,7 +56,7 @@ test('versioned pricing selects effective rates and preserves finalized historic
     assert.equal(Number(geminiLowTier.snapshot.rates.reasoningOutputUsdPerMillion),10);
 
     const geminiHighTier = await priceProviderUsageAttempt(db, {
-      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:new Date(),
+      provider:'gemini',modelId:'gemini-2.5-pro',startedAt:geminiRateEffectiveTime,
       usage:{inputTokens:200001,outputTokens:1000,cachedInputTokens:0,cacheCreationInputTokens:null,reasoningOutputTokens:1000,providerTotalTokens:202001}
     });
     assert.equal(geminiHighTier.status,'priced');
