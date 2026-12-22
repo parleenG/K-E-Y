@@ -20,10 +20,10 @@ function parseJsonObject(text) {
   }
 }
 
-function stringList(value, limit = 8) {
+function stringList(value, limit = 4) {
   if (!Array.isArray(value)) return [];
   return value.filter((item) => typeof item === 'string' && item.trim())
-    .slice(0, limit).map((item) => item.trim().slice(0, 1000));
+    .slice(0, limit).map((item) => item.trim().slice(0, 300));
 }
 
 export function normalizeAgentCritique(result) {
@@ -94,7 +94,6 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
 
     const sharedContext = [
       typeof (input.sharedContext ?? config.sharedContext) === 'string' ? (input.sharedContext ?? config.sharedContext) : JSON.stringify((input.sharedContext ?? config.sharedContext) || {}),
-      JSON.stringify(Array.isArray(task.dependencyResults) ? task.dependencyResults : [])
     ].filter(Boolean).join('\n\n');
     if (sharedContext.length > MAX_CONTEXT_CHARS) {
       const error = new Error('Agent team shared context exceeds the safety limit.');
@@ -123,14 +122,14 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         latencyMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
         fallbackUsed: Boolean(result?.fallbackUsed),
         callIndex: currentCallIndex,
-        text: asText(result?.text)
+        text: asText(result?.text, 8000)
       };
       callHistory.push(safeResult);
       await emitProgress({ userId, workspaceId, runId, taskId: task.id, stage: role, status: 'completed', round });
       return safeResult;
     };
 
-    const objective = asText(task.instructions || task.title, 50000);
+    const objective = asText(task.instructions || task.title, 8000);
     const planner = await call('planner', config.planner, [
       'Create a concise, evidence-aware execution plan for the task.',
       'Return objectives, ordered steps, assumptions, validation criteria, and risks.',
