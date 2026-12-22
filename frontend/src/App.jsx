@@ -7129,7 +7129,7 @@ Return ONLY valid JSON matching this schema:
                 <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
               )}
 
-              {activeTab === 'extensions' && <ExtensionsMarketplace />}
+              {activeTab === 'extensions' && <ExtensionsMarketplace workspaceId={workspaceId} authUser={authUser} />}
 
               {activeTab === 'memory' && (
                 <MemoryContextWorkspace

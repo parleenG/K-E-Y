@@ -59,7 +59,7 @@ app.use('/api/v1/max/index',createMaxIndexRouter({production:isProduction,webOri
 app.use('/api/v1/builds',createBuildRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/workspace',createWorkspaceRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api/v1/voice',createVoiceRouter({production:isProduction}));
-app.use('/api/v1/extensions',createExtensionsRouter());
+app.use('/api/v1/extensions',createExtensionsRouter({production:isProduction,webOrigin:allowedOrigin}));
 app.use('/api',(_req,res)=>res.status(501).json({error:{code:'NOT_IMPLEMENTED',message:'This API capability has not been implemented yet.'}}));
 app.use((error,req,res,_next)=>{
  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:error instanceof DatabaseConfigurationError?503:error.code==='23505'?409:500;
