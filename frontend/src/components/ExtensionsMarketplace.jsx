@@ -112,7 +112,7 @@ export default function ExtensionsMarketplace() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [searchQuery, sort, page]);
+  }, [category, query, sort, page]);
 
   useEffect(() => {
     const controller = new AbortController();
