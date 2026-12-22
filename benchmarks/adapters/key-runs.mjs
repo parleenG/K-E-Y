@@ -12,21 +12,15 @@ function requireConfig(provider) {
   if (!target?.providerConnectionId || !target?.modelId) throw new Error('No K.E.Y benchmark target configured for ' + provider);
   return target;
 }
-
 async function request(path, options = {}) {
   const response = await fetch(apiBase + path, {
     ...options,
-    headers: {
-      Accept: 'application/json',
-      Authorization: 'Bearer ' + token,
-      ...(options.headers || {})
-    },
+    headers: { Accept: 'application/json', Authorization: 'Bearer ' + token, ...(options.headers || {}) },
     signal: AbortSignal.timeout(30_000)
   });
   if (!response.ok) throw new Error('K.E.Y API request failed with HTTP ' + response.status);
   return response.json();
 }
-
 function resultText(value) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
@@ -84,48 +78,56 @@ export async function runTask({ task, provider, contextMode }) {
     await delay(2000);
     const path = '/api/v1/runs/' + encodeURIComponent(runId) + '?workspaceId=' + encodeURIComponent(workspaceId);
     snapshot = await request(path);
-    const status = snapshot?.run?.status;
-    if (['completed', 'failed', 'cancelled'].includes(status)) break;
+    if (['completed', 'failed', 'cancelled'].includes(snapshot?.run?.status)) break;
   }
   if (!snapshot?.run || !['completed', 'failed', 'cancelled'].includes(snapshot.run.status)) {
     throw new Error('K.E.Y benchmark run timed out; the run may still be visible in Run History');
   }
+
   const taskRows = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
   const byKey = new Map(taskRows.map((row) => [row.task_key, row]));
   const outputs = [];
-  const providersUsed = [...new Set(taskRows.map((row) => row.result?.provider).filter(Boolean))];
-  const fallbackSteps = taskRows.filter((row) => row.result?.fallbackUsed === true).length;
-  let inputChars = 0;
-  let outputChars = 0;
-  let reportedInputTokens = 0;
-  let reportedOutputTokens = 0;
-  let reportedUsageSteps = 0;
+  const providersUsed = new Set();
+  const usageByProvider = new Map();
+  let fallbackSteps = 0;
+  let allUsageReported = true;
+  let inputTokens = 0;
+  let outputTokens = 0;
+
   for (const step of steps) {
     const row = byKey.get(keyMap.get(step.key));
     const result = row?.result;
     const output = resultText(result);
     outputs.push(output);
-    outputChars += output.length;
     const dependencyText = step.dependsOn
       .map((dependency) => resultText(byKey.get(keyMap.get(dependency))?.result))
       .join('\n');
-    inputChars += task.objective.length + step.instructions.length + dependencyText.length;
-    if (Number.isSafeInteger(result?.inputTokens) && Number.isSafeInteger(result?.outputTokens)) {
-      reportedInputTokens += result.inputTokens;
-      reportedOutputTokens += result.outputTokens;
-      reportedUsageSteps += 1;
-    }
+    const estimatedInput = Math.ceil((task.objective.length + step.instructions.length + dependencyText.length) / 4);
+    const estimatedOutput = Math.ceil(output.length / 4);
+    const actualProvider = typeof result?.provider === 'string' ? result.provider : provider;
+    const stepInput = Number.isSafeInteger(result?.inputTokens) ? result.inputTokens : estimatedInput;
+    const stepOutput = Number.isSafeInteger(result?.outputTokens) ? result.outputTokens : estimatedOutput;
+    if (!Number.isSafeInteger(result?.inputTokens) || !Number.isSafeInteger(result?.outputTokens)) allUsageReported = false;
+    if (result?.fallbackUsed === true) fallbackSteps += 1;
+    providersUsed.add(actualProvider);
+    inputTokens += stepInput;
+    outputTokens += stepOutput;
+    const current = usageByProvider.get(actualProvider) || { provider: actualProvider, inputTokens: 0, outputTokens: 0 };
+    current.inputTokens += stepInput;
+    current.outputTokens += stepOutput;
+    usageByProvider.set(actualProvider, current);
   }
-  const allUsageReported = reportedUsageSteps === steps.length;
+
   return {
     status: snapshot.run.status === 'completed' && taskRows.every((row) => row.status === 'completed') ? 'completed' : 'failed',
     output: outputs.join('\n'),
     latencyMs: Date.now() - startedAt,
-    inputTokens: allUsageReported ? reportedInputTokens : Math.ceil(inputChars / 4),
-    outputTokens: allUsageReported ? reportedOutputTokens : Math.ceil(outputChars / 4),
-    usageBasis: allUsageReported ? 'provider-reported' : 'estimated',
-    providersUsed,
+    inputTokens,
+    outputTokens,
+    usageBasis: allUsageReported ? 'provider-reported' : 'mixed-or-estimated',
+    providersUsed: [...providersUsed],
     fallbackSteps,
+    providerUsage: [...usageByProvider.values()],
     simulated: false
   };
 }
