@@ -88,7 +88,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
     }
 
     const sharedContext = [
-      typeof input.sharedContext === 'string' ? input.sharedContext : JSON.stringify(input.sharedContext || {}),
+      typeof (input.sharedContext ?? config.sharedContext) === 'string' ? (input.sharedContext ?? config.sharedContext) : JSON.stringify((input.sharedContext ?? config.sharedContext) || {}),
       JSON.stringify(Array.isArray(task.dependencyResults) ? task.dependencyResults : [])
     ].filter(Boolean).join('\n\n');
     if (sharedContext.length > MAX_CONTEXT_CHARS) {
