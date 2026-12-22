@@ -80,14 +80,14 @@ test('usage ledger creates idempotent provider attempts and finalizes once', asy
       return operation({
         async query(sql, params) {
           if (sql.includes('INSERT INTO provider_usage_events')) {
-            const key = params.slice(0, 0).join(':') || [params[0],params[2],params[3],params[4]].join(':');
+            const key = params.slice(0, 0).join(':') || [params[0],params[2],params[3],params[4],params[5]].join(':');
             if (events.has(key)) return { rowCount: 0, rows: [] };
             const row = { id: 'event-1', outcome: 'started', key, params };
             events.set(key, row);
             return { rowCount: 1, rows: [{ id: row.id, outcome: row.outcome }] };
           }
           if (sql.includes('SELECT id,outcome FROM provider_usage_events')) {
-            const key = [params[0],params[1],params[2],params[3]].join(':');
+            const key = [params[0],params[1],params[2],params[3],params[4]].join(':');
             const row = events.get(key);
             return { rowCount: row ? 1 : 0, rows: row ? [{ id: row.id, outcome: row.outcome }] : [] };
           }
@@ -118,7 +118,7 @@ test('usage ledger creates idempotent provider attempts and finalizes once', asy
   const ledger = createProviderUsageLedger({ databaseContext: context });
   const identity = {
     userId: 'user-1', workspaceId: 'workspace-1', runId: 'run-1', taskId: 'task-1',
-    attemptNumber: 1, routeIndex: 0, providerConnectionId: 'provider-1', provider: 'openai', modelId: 'gpt-test'
+    attemptNumber: 1, callIndex: 0, routeIndex: 0, providerConnectionId: 'provider-1', provider: 'openai', modelId: 'gpt-test'
   };
   const first = await ledger.beginAttempt(identity);
   const duplicate = await ledger.beginAttempt(identity);
@@ -139,7 +139,7 @@ test('usage ledger creates idempotent provider attempts and finalizes once', asy
   assert.equal([...events.values()][0].usageStatus, 'reported');
 });
 
-test('usage ledger supports the bounded compound-team route-index range', async () => {
+test('usage ledger supports bounded compound-team call indexes', async () => {
   const ledger = createProviderUsageLedger({
     databaseContext: {
       async withWorkspaceTransaction(_userId, _workspaceId, operation) {
@@ -151,7 +151,7 @@ test('usage ledger supports the bounded compound-team route-index range', async 
     userId: 'user-1', workspaceId: 'workspace-1', runId: 'run-1', taskId: 'task-1',
     attemptNumber: 1, providerConnectionId: 'provider-1', provider: 'openai', modelId: 'gpt-test'
   };
-  const result = await ledger.beginAttempt({ ...identity, routeIndex: 63 });
+  const result = await ledger.beginAttempt({ ...identity, callIndex: 15, routeIndex: 0 });
   assert.equal(result.id, 'event-63');
-  await assert.rejects(() => ledger.beginAttempt({ ...identity, routeIndex: 64 }), /routeIndex must be between 0 and 63/);
+  await assert.rejects(() => ledger.beginAttempt({ ...identity, callIndex: 16, routeIndex: 0 }), /callIndex must be between 0 and 15/);
 });
