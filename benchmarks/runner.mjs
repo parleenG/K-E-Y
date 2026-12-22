@@ -84,7 +84,7 @@ function createMarkdown(scorecard, groups) {
     '',
     '- Suite: **' + scorecard.suite + '** · Dataset: **' + scorecard.datasetVersion + '** · Adapter: **' + scorecard.adapter + '**',
     '- Execution: **' + (scorecard.simulated ? 'SIMULATED / FIXTURE' : 'LIVE K.E.Y RUNS') + '** · Generated: ' + scorecard.generatedAt,
-    '- Completed: **' + scorecard.completedRuns + '/' + scorecard.plannedRuns + '** · Context modes: ' + scorecard.contextModes.join(', '),
+    '- Recorded runs: **' + scorecard.recordedRuns + '/' + scorecard.plannedRuns + '** · Successful executions: **' + scorecard.completedRuns + '** · Context modes: ' + scorecard.contextModes.join(', '),
     '',
     '> Pass rate is a heuristic signal-match score, not proof of semantic correctness. Review task outputs before using scores for model selection.',
     '',
@@ -188,7 +188,7 @@ const scorecard = {
   taskCount: allTasks.length,
   selectedTaskCount: tasks.length,
   plannedRuns: selected.length,
-  completedRuns: results.length,
+  completedRuns: results.filter((result) => result.status === 'completed').length,\n  recordedRuns: results.length,
   contextModes: contexts,
   providers,
   truncated: selected.length < planned.length,
@@ -205,4 +205,4 @@ await writeFile(resolve(outputDir, 'run-results.json'), JSON.stringify(results, 
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, report);
 const failures = results.filter((result) => !result.passed).length;
 process.stdout.write('Benchmark complete: ' + results.length + ' runs, ' + failures + ' heuristic failures. Scorecard: ' + resolve(outputDir, 'scorecard.md') + '\n');
-if (results.length === 0) process.exitCode = 1;
+if (results.length === 0 || (adapterName === 'key-runs' && results.some((result) => result.status !== 'completed'))) process.exitCode = 1;
