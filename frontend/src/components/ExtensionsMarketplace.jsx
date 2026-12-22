@@ -157,6 +157,15 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
   const [removingId, setRemovingId] = useState('');
   const [confirmRemoveId, setConfirmRemoveId] = useState('');
   const [notice, setNotice] = useState('');
+  const [agentOptions, setAgentOptions] = useState([]);
+  const [agentOptionsLoading, setAgentOptionsLoading] = useState(false);
+  const [assigningSkill, setAssigningSkill] = useState(null);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [assignmentConfirmed, setAssignmentConfirmed] = useState(false);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
+  const [pendingUnassign, setPendingUnassign] = useState(null);
+  const [unassigning, setUnassigning] = useState(false);
   const canSave = Boolean(authUser?.id && UUID.test(workspaceId || ''));
 
   const loadRepositories = useCallback(async (signal) => {
@@ -259,6 +268,68 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
     }
   };
 
+  const openAssignDialog = async (skill) => {
+    setAssigningSkill(skill);
+    setSelectedAgentId('');
+    setAssignmentConfirmed(false);
+    setAssignmentError('');
+    setAgentOptionsLoading(true);
+    try {
+      const params = new URLSearchParams({ workspaceId });
+      const response = await fetch('/api/v1/workspace/agents?' + params.toString(), { credentials: 'include' });
+      const data = await readApiResponse(response);
+      setAgentOptions(Array.isArray(data.agents) ? data.agents.filter((agent) => !['disabled', 'archived'].includes(agent.status)) : []);
+    } catch (err) {
+      setAssignmentError(err.message || 'Unable to load workspace agents.');
+      setAgentOptions([]);
+    } finally {
+      setAgentOptionsLoading(false);
+    }
+  };
+
+  const assignSkillToAgent = async () => {
+    if (!assigningSkill || !selectedAgentId || !assignmentConfirmed) return;
+    setAssignmentSaving(true);
+    setAssignmentError('');
+    try {
+      const response = await fetch('/api/v1/extensions/agents/' + encodeURIComponent(selectedAgentId) + '/skills', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, extensionId: assigningSkill.id, confirmed: true })
+      });
+      await readApiResponse(response);
+      setNotice('Assigned ' + assigningSkill.name + ' to the selected agent. The skill applies only to that agent’s future tasks.');
+      setAssigningSkill(null);
+      await loadInstalledSkills();
+    } catch (err) {
+      setAssignmentError(err.message || 'Unable to assign this skill.');
+    } finally {
+      setAssignmentSaving(false);
+    }
+  };
+
+  const unassignSkillFromAgent = async () => {
+    if (!pendingUnassign) return;
+    setUnassigning(true);
+    setLibraryError('');
+    try {
+      const response = await fetch('/api/v1/extensions/agents/' + encodeURIComponent(pendingUnassign.agentId) + '/skills/' + encodeURIComponent(pendingUnassign.skillId), {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, confirmed: true })
+      });
+      await readApiResponse(response);
+      setPendingUnassign(null);
+      await loadInstalledSkills();
+    } catch (err) {
+      setLibraryError(err.message || 'Unable to unassign this skill.');
+    } finally {
+      setUnassigning(false);
+    }
+  };
+
   const removeSkill = async (id) => {
     setRemovingId(id);
     setLibraryError('');
@@ -281,6 +352,24 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto bg-slate-50">
+      {assigningSkill && (
+        <div className="fixed inset-0 z-[96] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Assign skill to agent">
+          <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-[10px] uppercase tracking-widest font-semibold text-blue-600">Agent skill activation</p><h2 className="text-lg font-semibold text-slate-900 mt-1">Assign {assigningSkill.name}</h2><p className="text-xs text-slate-500 mt-1">Only tasks assigned to the selected agent will receive this skill.</p></div>
+              <button onClick={() => setAssigningSkill(null)} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Close assignment"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">K.E.Y loads only the pinned SKILL.md text. It never executes scripts or binaries. A maximum of 3 skills and 24 KB of skill instructions can be active per agent.</div>
+            {agentOptionsLoading ? <div className="py-6 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="w-4 h-4 animate-spin" /> Loading workspace agents…</div> : (
+              <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Choose an agent</span><select value={selectedAgentId} onChange={(event) => setSelectedAgentId(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="">Select an agent…</option>{agentOptions.filter((agent) => !(assigningSkill.assigned_agents || []).some((assigned) => assigned.agentId === agent.id)).map((agent) => <option key={agent.id} value={agent.id}>{agent.name || agent.id}</option>)}</select></label>
+            )}
+            {agentOptions.length === 0 && !agentOptionsLoading && <p className="text-xs text-amber-700">No available agents were found in this workspace.</p>}
+            <label className="flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={assignmentConfirmed} onChange={(event) => setAssignmentConfirmed(event.target.checked)} className="mt-0.5" /> I reviewed this skill and confirm it may guide tasks assigned to this agent, within K.E.Y’s platform and safety rules.</label>
+            {assignmentError && <p className="rounded-lg bg-rose-50 border border-rose-200 p-2 text-xs text-rose-700">{assignmentError}</p>}
+            <div className="flex justify-end gap-2"><button onClick={() => setAssigningSkill(null)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600">Cancel</button><button onClick={() => void assignSkillToAgent()} disabled={!selectedAgentId || !assignmentConfirmed || assignmentSaving || agentOptionsLoading} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-xs font-semibold text-white">{assignmentSaving ? 'Assigning…' : 'Confirm assignment'}</button></div>
+          </div>
+        </div>
+      )}
       {guide && <InstallGuide repo={guide.repo} category={guide.category} onClose={() => setGuide(null)} />}
       {(inspection || inspectionLoading || inspectionError) && (
         <SkillInspectionModal
@@ -388,14 +477,19 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
             {canSave && !libraryLoading && !libraryError && installedSkills.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center"><Library className="w-7 h-7 text-slate-300 mx-auto mb-3" /><p className="text-sm font-medium text-slate-700">Your library is empty</p><p className="text-xs text-slate-500 mt-1">Inspect an Agent Skills repository and save a reviewed SKILL.md to get started.</p></div>}
             {installedSkills.map((skill) => (
               <article key={skill.id} className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><h3 className="text-sm font-semibold text-slate-900">{skill.name}</h3><span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[10px]">{skill.status}</span></div>
                   <p className="text-xs text-slate-600 mt-1">{skill.description}</p>
                   <p className="text-[10px] text-slate-400 mt-2">{skill.repository_full_name} · {skill.license_spdx_id || 'License unknown'} · commit {String(skill.commit_sha).slice(0, 12)}</p>
                   <p className="text-[10px] font-mono text-slate-400 mt-1 break-all">{skill.manifest_path}</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    {(skill.assigned_agents || []).map((agent) => <span key={agent.agentId} className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-800 px-2 py-1 text-[10px]">Assigned to {agent.agentName || 'agent'} <button onClick={() => setPendingUnassign({ skillId: skill.id, agentId: agent.agentId, agentName: agent.agentName })} className="font-bold hover:text-rose-700" aria-label={'Unassign from ' + (agent.agentName || 'agent')}>×</button></span>)}
+                    <button onClick={() => void openAssignDialog(skill)} className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-blue-200 text-blue-700 hover:bg-blue-50 text-[10px] font-semibold">Assign to agent</button>
+                  </div>
+                  {pendingUnassign?.skillId === skill.id && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 p-2"><span className="text-[10px] text-amber-900">Remove this skill from {pendingUnassign.agentName || 'the agent'}?</span><button onClick={() => void unassignSkillFromAgent()} disabled={unassigning} className="px-2 py-1 rounded bg-rose-600 text-white text-[10px]">{unassigning ? 'Removing…' : 'Confirm unassign'}</button><button onClick={() => setPendingUnassign(null)} className="px-2 py-1 rounded border border-slate-200 text-[10px]">Cancel</button></div>}
                 </div>
                 {confirmRemoveId === skill.id
-                  ? <div className="flex items-center gap-2 shrink-0"><span className="text-[10px] text-rose-700">Remove this saved skill?</span><button onClick={() => void removeSkill(skill.id)} disabled={removingId === skill.id} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">{removingId === skill.id ? 'Removing…' : 'Confirm'}</button><button onClick={() => setConfirmRemoveId('')} className="px-3 py-2 rounded-lg border border-slate-200 text-xs">Cancel</button></div>
+                  ? <div className="flex items-center gap-2 shrink-0"><span className="text-[10px] text-rose-700">Remove this saved skill and unassign it from every agent?</span><button onClick={() => void removeSkill(skill.id)} disabled={removingId === skill.id} className="px-3 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold">{removingId === skill.id ? 'Removing…' : 'Confirm'}</button><button onClick={() => setConfirmRemoveId('')} className="px-3 py-2 rounded-lg border border-slate-200 text-xs">Cancel</button></div>
                   : <button onClick={() => setConfirmRemoveId(skill.id)} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold shrink-0"><Trash2 className="w-3.5 h-3.5" /> Remove</button>}
               </article>
             ))}
