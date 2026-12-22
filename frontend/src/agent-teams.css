@@ -1,0 +1,70 @@
+.key-team-builder {
+  min-width: 0;
+  color: #18221C;
+}
+.key-team-builder h1,
+.key-team-builder h2,
+.key-team-builder h3 {
+  font-family: "Space Grotesk", Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #18221C;
+}
+.key-team-builder [class~="text-slate-400"],
+.key-team-builder [class~="text-slate-500"] {
+  color: #59645D !important;
+}
+.key-team-builder [class~="text-slate-600"] {
+  color: #4B5850 !important;
+}
+.key-team-builder [class~="border-slate-100"],
+.key-team-builder [class~="border-slate-200"],
+.key-team-builder [class~="border-slate-300"] {
+  border-color: #C8CDC4 !important;
+}
+.key-team-builder :focus-visible {
+  outline: 2px solid #3F5748;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgb(63 87 72 / 12%);
+}
+.key-team-builder button,
+.key-team-builder select,
+.key-team-builder textarea {
+  transition: color 140ms cubic-bezier(0.2,0,0,1),
+    background-color 140ms cubic-bezier(0.2,0,0,1),
+    border-color 140ms cubic-bezier(0.2,0,0,1),
+    box-shadow 140ms cubic-bezier(0.2,0,0,1),
+    transform 140ms cubic-bezier(0.2,0,0,1);
+}
+.key-team-builder button:not(:disabled):active {
+  transform: translateY(1px) scale(0.99);
+}
+.key-team-builder select,
+.key-team-builder textarea {
+  color: #18221C;
+  border-color: #C8CDC4;
+}
+.key-team-builder textarea::placeholder {
+  color: #59645D;
+  opacity: 1;
+}
+.key-team-role {
+  min-width: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.key-team-role:hover {
+  border-color: #AEB7AD;
+  box-shadow: 0 5px 18px rgb(24 34 28 / 7%);
+}
+@media(max-width:639px) {
+  .key-team-builder button { min-height: 2.75rem; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .key-team-builder *,
+  .key-team-builder *::before,
+  .key-team-builder *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .key-team-builder button:not(:disabled):active { transform: none; }
+}
