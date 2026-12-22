@@ -1,6 +1,7 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { normalizeProviderUsage } from './provider-usage-ledger.js';
+import { createAgentTeamExecutor } from './agent-team-executor.js';
 
 const PROVIDER_ENDPOINTS = Object.freeze({
   openai:'https://api.openai.com/v1',
@@ -47,11 +48,56 @@ export function createProviderTaskExecutor({
   usageLedger=null
 }={}) {
   return async function executeProviderTask({userId,workspaceId,runId,task}) {
+    const taskInput=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?task.input:{};
+    if(taskInput.taskType==='agent_team') {
+      const teamStartedAt=Date.now();
+      const teamExecutor=createAgentTeamExecutor({
+        executeMember:({role,member,prompt,routeIndexOffset})=>executeProviderTask({
+          userId,workspaceId,runId,
+          task:{
+            ...task,
+            providerConnectionId:member.providerConnectionId,
+            instructions:prompt,
+            input:{
+              modelId:member.modelId,
+              maxOutputTokens:2048,
+              agentName:role,
+              agentInstructions:typeof member.instructions==='string'?member.instructions:''
+            },
+            routeIndexOffset
+          }
+        }),
+        emitProgress:async(event)=>{
+          if(!runId||!task?.id) return;
+          try {
+            await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
+              await db.query(
+                'INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',
+                [workspaceId,runId,task.id,'agent_team.stage',
+                  'Agent team '+String(event.stage||'stage')+' '+String(event.status||'updated')+'.',
+                  {stage:event.stage,status:event.status,round:event.round,acceptedVotes:event.acceptedVotes,totalReviews:event.totalReviews}]
+              );
+            });
+          } catch {
+            // Progress telemetry is best-effort; it must not fail the task.
+          }
+        }
+      });
+      const teamResult=await teamExecutor({userId,workspaceId,runId,task,input:taskInput});
+      return {
+        provider:'agent_team',
+        providerConnectionId:task.providerConnectionId,
+        model:'compound-agent-team',
+        text:teamResult.text,
+        latencyMs:Date.now()-teamStartedAt,
+        fallbackUsed:Boolean(teamResult.team?.calls?.some((call)=>call.fallbackUsed)),
+        agentTeam:teamResult.team
+      };
+    }
     if(!task?.providerConnectionId) {
       const error=new Error('Task has no assigned provider connection.');
       error.code='PROVIDER_NOT_ASSIGNED';throw error;
     }
-    const taskInput=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?task.input:{};
     const modelId=taskInput.modelId;
     if(typeof modelId!=='string'||!modelId.trim()||modelId.length>200) {
       const error=new Error('Task has no valid assigned model.');
@@ -169,7 +215,7 @@ export function createProviderTaskExecutor({
           error.code='USAGE_CONTEXT_MISSING';throw error;
         }
         const event=await usageLedger.beginAttempt({
-          userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,routeIndex,
+          userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,routeIndex:(Number.isInteger(task.routeIndexOffset)?task.routeIndexOffset:0)+routeIndex,
           providerConnectionId:credential.connectionId,provider,modelId:model
         });
         if(event.reused||event.outcome!=='started') {
