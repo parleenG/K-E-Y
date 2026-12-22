@@ -41,7 +41,7 @@ export async function runTask({ task, provider, contextMode }) {
     dependsOn: contextMode === 'broadcast' ? task.steps.slice(0, index).map((previous) => previous.key) : step.dependsOn
   }));
   const keyMap = new Map(steps.map((step) => [step.key, `bench_${step.key}`]));
-  const requestTasks = steps.map((step) => ({
+  const fallbackRoutes = Object.entries(targets)\n    .filter(([name, route]) => name !== provider && route?.providerConnectionId && route?.modelId)\n    .slice(0, 3)\n    .map(([providerType, route]) => ({ providerConnectionId: route.providerConnectionId, modelId: route.modelId, providerType }));\n  const requestTasks = steps.map((step) => ({
     key: keyMap.get(step.key),
     title: `[${task.id}] ${step.title}`,
     instructions: `Benchmark objective: ${task.objective}\n\nStep: ${step.instructions}\n\nReturn a concise, evidence-based result. Do not claim tests or research were performed unless the output includes the evidence.\n\nBenchmark task ID: ${task.id}; context mode: ${contextMode}.`,
@@ -49,7 +49,7 @@ export async function runTask({ task, provider, contextMode }) {
     providerConnectionId: target.providerConnectionId,
     modelId: target.modelId,
     dependsOn: step.dependsOn.map((dependency) => keyMap.get(dependency)),
-    input: { benchmark: { taskId: task.id, contextMode, contextTags: step.contextTags || [] } }
+    input: { benchmark: { taskId: task.id, contextMode, contextTags: step.contextTags || [] }, fallbackRoutes }
   }));
   const startedAt = Date.now();
   const created = await request('/api/v1/runs', {
