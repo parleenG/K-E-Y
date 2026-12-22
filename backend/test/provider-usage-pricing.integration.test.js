@@ -21,7 +21,9 @@ test('versioned pricing selects effective rates and preserves finalized historic
   const oldEffectiveFrom = '2025-01-01T00:00:00.000Z';
   const oldEffectiveTo = '2026-06-01T00:00:00.000Z';
   const currentEffectiveFrom = '2026-06-01T00:00:00.000Z';
-  const futureEffectiveFrom = new Date(Date.now() + 3_600_000);\n  // Test Gemini rates inside the catalogue's documented 24-hour effective window.\n  const geminiRateEffectiveTime = new Date('2026-12-11T20:00:00.000Z');
+  const futureEffectiveFrom = new Date(Date.now() + 3_600_000);
+  // Test Gemini rates inside the catalogue's documented 24-hour effective window.
+  const geminiRateEffectiveTime = new Date('2026-12-11T20:00:00.000Z');
   let oldRateId;
   let currentRateId;
 
