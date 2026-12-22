@@ -32,6 +32,7 @@ function createGitHubFetch() {
     if (url.pathname === '/repos/acme/skills') {
       return jsonResponse({
         default_branch: 'main',
+        private: false,
         archived: false,
         disabled: false,
         license: { spdx_id: 'MIT', name: 'MIT License' }
