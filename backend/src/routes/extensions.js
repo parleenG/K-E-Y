@@ -136,7 +136,7 @@ function createGitHubClient(fetchImpl) {
 
   async function repository(owner, repo) {
     const data = await json('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo));
-    if (data.archived || data.disabled) throw apiError(422, 'REPOSITORY_UNAVAILABLE', 'Archived or disabled repositories cannot be saved as extensions.');
+    if (data.private !== false) throw apiError(404, 'GITHUB_RESOURCE_NOT_FOUND', 'Only public GitHub repositories can be inspected.');\n    if (data.archived || data.disabled) throw apiError(422, 'REPOSITORY_UNAVAILABLE', 'Archived or disabled repositories cannot be saved as extensions.');
     if (typeof data.default_branch !== 'string' || !data.default_branch) throw apiError(422, 'REPOSITORY_UNAVAILABLE', 'The repository has no readable default branch.');
     return data;
   }
