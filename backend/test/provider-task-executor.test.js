@@ -200,11 +200,11 @@ test('provider executor rejects too many or oversized assigned skills before pro
 });
 
 test('provider executor runs a compound agent team and records each member call separately', async () => {
-  const routeIndexes = [];
+  const callIndexes = [];
   let fetchCount = 0;
   const usageLedger = {
-    async beginAttempt({ routeIndex }) {
-      routeIndexes.push(routeIndex);
+    async beginAttempt({ callIndex }) {
+      callIndexes.push(callIndex);
       return { id: 'usage-' + routeIndex, outcome: 'started' };
     },
     async finishAttempt() { return true; }
@@ -261,7 +261,7 @@ test('provider executor runs a compound agent team and records each member call 
   assert.equal(result.agentTeam.consensus.reached, true);
   assert.equal(result.agentTeam.arbitrationUsed, false);
   assert.equal(fetchCount, 5);
-  assert.deepEqual(routeIndexes, [0, 4, 8, 12, 16]);
-  assert.equal(new Set(routeIndexes).size, routeIndexes.length);
+  assert.deepEqual(callIndexes, [0, 1, 2, 3, 4]);
+  assert.equal(new Set(callIndexes).size, callIndexes.length);
   assert.equal(JSON.stringify(result).includes('primary-secret'), false);
 });
