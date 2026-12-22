@@ -46,6 +46,18 @@ function costFor(provider, inputTokens, outputTokens) {
   if (!rate || !Number.isFinite(Number(rate.inputPer1M)) || !Number.isFinite(Number(rate.outputPer1M))) return null;
   return inputTokens * Number(rate.inputPer1M) / 1_000_000 + outputTokens * Number(rate.outputPer1M) / 1_000_000;
 }
+function costForOutcome(primaryProvider, outcome, inputTokens, outputTokens) {
+  const usage = Array.isArray(outcome.providerUsage) && outcome.providerUsage.length
+    ? outcome.providerUsage
+    : [{ provider: primaryProvider, inputTokens, outputTokens }];
+  let total = 0;
+  for (const entry of usage) {
+    const cost = costFor(entry.provider || primaryProvider, Number(entry.inputTokens) || 0, Number(entry.outputTokens) || 0);
+    if (cost === null) return null;
+    total += cost;
+  }
+  return Number(total.toFixed(8));
+}
 function evaluate(task, outcome) {
   const output = String(outcome.output ?? '').toLowerCase();
   const missingSignals = (task.requiredSignals || []).filter((signal) => !output.includes(signal.toLowerCase()));
@@ -129,7 +141,7 @@ for (let index = 0; index < selected.length; index += 1) {
     const latencyMs = Number(outcome.latencyMs) || Date.now() - startedAt;
     const inputTokens = Number(outcome.inputTokens) || estimateTokens(item.task.objective);
     const outputTokens = Number(outcome.outputTokens) || estimateTokens(outcome.output);
-    const costUsd = costFor(item.provider, inputTokens, outputTokens);
+    const costUsd = costForOutcome(item.provider, outcome, inputTokens, outputTokens);
     if (costUsd !== null) accumulatedCost += costUsd;
     const evaluation = evaluate(item.task, outcome);
     results.push({
@@ -147,7 +159,7 @@ for (let index = 0; index < selected.length; index += 1) {
       simulated: outcome.simulated === true,
       usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated'),
       fallbackSteps: Number(outcome.fallbackSteps) || 0,
-      providersUsed: outcome.providersUsed || [item.provider]
+      providersUsed: outcome.providersUsed || [item.provider],\n      providerUsage: outcome.providerUsage || []
     });
     process.stdout.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ' + (evaluation.passed ? 'PASS' : 'FAIL') + '\n');
     if (costCap !== null && accumulatedCost > costCap) {
