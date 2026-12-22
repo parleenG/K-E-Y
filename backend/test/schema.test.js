@@ -89,3 +89,10 @@ test('MAX workspace index stores only tenant-scoped metadata with restricted run
   assert.equal((sql.match(/indexed_by = NULLIF/g) || []).length, 2);
   assert.doesNotMatch(sql, /prompt text|instructions text|chat_content|secret_ciphertext|api_key|source_files/i);
 });
+
+const agentTeamUsageMigrationUrl = new URL('../src/db/migrations/036_agent_team_usage_route_indexes.sql', import.meta.url);
+test('provider usage ledger reserves bounded route indexes for compound agent-team calls', async () => {
+  const sql = await readFile(agentTeamUsageMigrationUrl, 'utf8');
+  assert.match(sql, /DROP CONSTRAINT IF EXISTS provider_usage_events_route_index_check/);
+  assert.match(sql, /CHECK \(route_index BETWEEN 0 AND 63\)/);
+});
