@@ -277,7 +277,7 @@ export function createExtensionsRouter({
           ...manifest,
           path: skillPath,
           byteLength: Buffer.byteLength(content, 'utf8'),
-          manifestSha256: createHash('sha256').update(content, 'utf8').digest('hex')
+          manifestSha256: createHash('sha256').update(content, 'utf8').digest('hex'),\n          preview: content.slice(0, 4000),\n          previewTruncated: content.length > 4000
         });
       } catch (error) {
         if (error.status === 503) throw error;
