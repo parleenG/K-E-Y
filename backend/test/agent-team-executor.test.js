@@ -43,8 +43,8 @@ test('invalid critic output fails closed as a blocking review', () => {
 
 test('agent team runs planner, executor, parallel critics and synthesizer without arbitration on consensus', async () => {
   const calls = [];
-  const executeMember = async ({ role, routeIndexOffset }) => {
-    calls.push({ role, routeIndexOffset });
+  const executeMember = async ({ role, callIndex }) => {
+    calls.push({ role, callIndex });
     if (role.startsWith('critic-')) {
       return { text: JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] }), provider: 'openai', model: role };
     }
@@ -63,14 +63,14 @@ test('agent team runs planner, executor, parallel critics and synthesizer withou
   assert.equal(result.team.arbitrationUsed, false);
   assert.equal(result.text, 'synthesizer result');
   assert.deepEqual(calls.map((call) => call.role), ['planner', 'executor', 'critic-1', 'critic-2', 'synthesizer']);
-  assert.equal(new Set(calls.map((call) => call.routeIndexOffset)).size, calls.length);
+  assert.equal(new Set(calls.map((call) => call.callIndex)).size, calls.length);
 });
 
 test('agent team revises work and invokes arbiter when critics do not reach consensus', async () => {
   const calls = [];
   let criticRound = 0;
-  const executeMember = async ({ role, routeIndexOffset }) => {
-    calls.push({ role, routeIndexOffset });
+  const executeMember = async ({ role, callIndex }) => {
+    calls.push({ role, callIndex });
     if (role.startsWith('critic-')) {
       const verdict = criticRound === 0 ? 'revise' : 'accept';
       if (role === 'critic-2') criticRound += 1;
@@ -95,7 +95,7 @@ test('agent team revises work and invokes arbiter when critics do not reach cons
   assert.equal(calls.some((call) => call.role === 'executor-revision'), true);
   assert.equal(calls.some((call) => call.role === 'arbiter'), true);
   assert.equal(calls.at(-1).role, 'synthesizer');
-  assert.equal(new Set(calls.map((call) => call.routeIndexOffset)).size, calls.length);
+  assert.equal(new Set(calls.map((call) => call.callIndex)).size, calls.length);
 });
 
 test('agent team enforces shared context and call bounds', async () => {
