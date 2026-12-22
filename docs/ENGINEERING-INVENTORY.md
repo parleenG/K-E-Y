@@ -32,10 +32,11 @@ Design direction inspected on 2026-12-14. Reference review focused on Linear's d
 
 ### Typography decision
 
-- Interface: `Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`. The existing repository has no local font binaries and no need for runtime font services. Inter's compact, even texture suits navigation, forms, and dense workspace data; platform UI fonts provide local fallback without network dependency or font-loading layout shifts.
-- Technical metadata: `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` for IDs, model identifiers, timestamps where precision matters, and code. This stays within local/system fonts and is visually distinct from prose.
-- Hierarchy: responsive page-title, section-title, body, supporting, control, and metadata tokens will define weight, size, line-height, and tracking. Typography distinction will come from hierarchy and measure rather than a decorative display face.
-- Limitation: exact glyph metrics vary by platform because the repository contains no licensed font assets. Browser typography must be checked at mobile and desktop widths.
+- Headings: `Space Grotesk` at 600–700 weight for page and section titles, with Inter and system fallbacks.
+- Interface/body: `Inter` at 400–700 weight for navigation, forms, dense workspace data, and long-form content.
+- Technical metadata: `IBM Plex Mono` at 400–600 weight for IDs, model identifiers, timestamps, and code, with `ui-monospace` fallbacks.
+- Fonts are currently loaded from Google Fonts with `display=swap`; if the service is unavailable, system fallback stacks remain usable. This makes the selected faces consistent across devices but creates a third-party font request. Before a privacy-sensitive production release, prefer self-hosting licensed font assets.
+- Hierarchy: responsive page-title, section-title, body, supporting, control, and metadata tokens define weight, size, line-height, and tracking.
 
 ### Page and shared-surface inventory
 
