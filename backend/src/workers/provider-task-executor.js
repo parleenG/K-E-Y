@@ -62,7 +62,7 @@ export function createProviderTaskExecutor({
               modelId:member.modelId,
               maxOutputTokens:2048,
               agentName:role,
-              agentInstructions:typeof member.instructions==='string'?member.instructions:''
+              agentInstructions:''
             },
             callIndex
           }
