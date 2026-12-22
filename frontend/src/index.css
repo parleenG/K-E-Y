@@ -7,15 +7,16 @@
   --key-canvas: #F5F4F0;
   --key-surface: #FFFFFF;
   --key-sidebar: #ECEBE5;
-  --key-ink: #202723;
-  --key-muted: #737B75;
-  --key-border: #E4E3DC;
-  --key-primary: #52665B;
+  --key-ink: #18221C;
+  --key-muted: #59645D;
+  --key-border: #C8CDC4;
+  --key-border-strong: #AEB7AD;
+  --key-primary: #3F5748;
   --key-selection: #DCE5DD;
   --key-attention: #D5A45B;
-  --key-error: #B85C55;
-  --key-success: #47745B;
-  --key-orchestration: #647B8B;
+  --key-error: #A94F49;
+  --key-success: #356447;
+  --key-orchestration: #4F6878;
   --key-radius-control: 8px;
   --key-radius-panel: 12px;
   --key-radius-surface: 16px;
@@ -25,49 +26,50 @@
   --key-space-4: 16px;
   --key-space-6: 24px;
   --key-space-8: 32px;
-  --key-scrollbar: #C9CBC4;
+  --key-scrollbar: #AEB7AD;
   --key-error-soft: #F9F0EF;
-  --key-error-border: #E6C1BC;
-  --key-error-strong: #873E3A;
+  --key-error-border: #D9AAA4;
+  --key-error-strong: #783A36;
   --key-attention-strong: #6F5125;
   --key-motion-fast: 140ms;
   --key-motion-standard: 190ms;
   --key-ease: cubic-bezier(0.2, 0, 0, 1);
-  --key-font-interface: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --key-font-technical: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --key-font-heading: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --key-font-interface: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --key-font-technical: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --key-neutral-50: 250 250 248;
   --key-neutral-100: 245 244 240;
   --key-neutral-200: 228 227 220;
   --key-neutral-300: 211 211 202;
   --key-neutral-400: 171 175 168;
-  --key-neutral-500: 115 123 117;
-  --key-neutral-600: 87 96 90;
-  --key-neutral-700: 63 73 67;
-  --key-neutral-800: 43 53 47;
-  --key-neutral-900: 32 39 35;
-  --key-neutral-950: 22 27 24;
+  --key-neutral-500: 89 100 93;
+  --key-neutral-600: 72 82 75;
+  --key-neutral-700: 55 65 58;
+  --key-neutral-800: 37 47 41;
+  --key-neutral-900: 24 34 28;
+  --key-neutral-950: 15 22 17;
   --key-accent-50: 240 244 241;
   --key-accent-100: 220 229 221;
   --key-accent-200: 202 216 204;
   --key-accent-300: 174 190 179;
   --key-accent-400: 130 151 137;
-  --key-accent-500: 82 102 91;
-  --key-accent-600: 82 102 91;
-  --key-accent-700: 69 87 75;
-  --key-accent-800: 52 68 58;
-  --key-accent-900: 32 39 35;
-  --key-accent-950: 22 27 24;
+  --key-accent-500: 63 87 72;
+  --key-accent-600: 63 87 72;
+  --key-accent-700: 52 74 61;
+  --key-accent-800: 41 59 49;
+  --key-accent-900: 24 34 28;
+  --key-accent-950: 15 22 17;
   --key-success-50: 238 244 239;
   --key-success-100: 220 233 222;
   --key-success-200: 193 216 198;
   --key-success-300: 154 188 162;
   --key-success-400: 104 151 116;
-  --key-success-500: 71 116 91;
-  --key-success-600: 71 116 91;
-  --key-success-700: 56 94 72;
-  --key-success-800: 42 70 54;
-  --key-success-900: 32 39 35;
-  --key-success-950: 22 27 24;
+  --key-success-500: 53 100 71;
+  --key-success-600: 53 100 71;
+  --key-success-700: 43 81 58;
+  --key-success-800: 33 63 45;
+  --key-success-900: 24 34 28;
+  --key-success-950: 15 22 17;
   --key-attention-50: 250 247 240;
   --key-attention-100: 246 238 222;
   --key-attention-200: 234 213 179;
@@ -84,10 +86,10 @@
   --key-error-200: 230 193 188;
   --key-error-300: 213 154 147;
   --key-error-400: 195 115 106;
-  --key-error-500: 184 92 85;
-  --key-error-600: 165 75 69;
-  --key-error-700: 135 62 58;
-  --key-error-800: 101 48 46;
+  --key-error-500: 169 79 73;
+  --key-error-600: 150 66 61;
+  --key-error-700: 120 58 54;
+  --key-error-800: 91 45 42;
   --key-error-900: 52 35 34;
   --key-error-950: 30 24 24;
   font-family: var(--key-font-interface);
@@ -134,22 +136,47 @@ textarea:focus-visible, [tabindex]:focus-visible {
 .key-app--orchestration { --key-accent: var(--key-orchestration); }
 .key-app--max { --key-accent: var(--key-ink); --key-accent-soft: var(--key-selection); }
 
+.key-app h1,
+.key-app h2,
+.key-app h3,
 .key-page-title {
+  font-family: var(--key-font-heading);
   color: var(--key-ink);
+  text-wrap: balance;
+}
+
+.key-page-title {
   font-size: clamp(1.5rem, 2.2vw, 1.875rem);
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.18;
   letter-spacing: -0.035em;
 }
 .key-section-title {
   color: var(--key-ink);
+  font-family: var(--key-font-heading);
   font-size: 1rem;
-  font-weight: 620;
+  font-weight: 650;
   line-height: 1.35;
   letter-spacing: -0.015em;
 }
 .key-supporting { color: var(--key-muted); font-size: 0.8125rem; line-height: 1.6; }
-.key-meta { font-family: var(--key-font-technical); font-size: 0.6875rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.key-meta {
+  color: var(--key-muted);
+  font-family: var(--key-font-technical);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.key-app button:not(:disabled):active {
+  transform: translateY(1px) scale(0.99);
+}
+.key-app :where(input, select, textarea) {
+  border-color: var(--key-border);
+}
+.key-app :where(input, select, textarea)::placeholder {
+  color: var(--key-muted);
+  opacity: 1;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
