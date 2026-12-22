@@ -45,7 +45,7 @@ function normalizeAgentTeamMember(raw,role) {
   if(instructions.length>4000) throw apiError(400,'INVALID_AGENT_TEAM','Team role instructions exceed the 4,000 character limit.');
   return {role,providerConnectionId,modelId,instructions};
 }
-function normalizeAgentTeamConfig(value) {
+export function normalizeAgentTeamConfig(value) {
   if(!value||typeof value!=='object'||Array.isArray(value)) throw apiError(400,'INVALID_AGENT_TEAM','Agent team configuration is required.');
   if(!Array.isArray(value.critics)||value.critics.length<1||value.critics.length>3) throw apiError(400,'INVALID_AGENT_TEAM','An agent team requires between 1 and 3 critics.');
   const maxRounds=value.maxRounds===undefined?1:value.maxRounds;
