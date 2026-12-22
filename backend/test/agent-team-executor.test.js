@@ -72,7 +72,7 @@ test('agent team revises work and invokes arbiter when critics do not reach cons
   const executeMember = async ({ role, callIndex }) => {
     calls.push({ role, callIndex });
     if (role.startsWith('critic-')) {
-      const verdict = criticRound === 0 ? 'revise' : 'accept';
+      const verdict = role === 'critic-2' || criticRound === 0 ? 'revise' : 'accept';
       if (role === 'critic-2') criticRound += 1;
       return { text: JSON.stringify({
         verdict,
