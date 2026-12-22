@@ -1,12 +1,94 @@
-.key-integrations,.key-agents{min-width:0;color:#0f172a}
-.key-integrations input,.key-integrations select,.key-agents input,.key-agents select,.key-agents textarea{min-width:0;max-width:100%}
-.key-integrations button,.key-agents button,.key-integrations a,.key-agents a{-webkit-tap-highlight-color:transparent}
-.key-integrations :focus-visible,.key-agents :focus-visible{outline:2px solid #64748b;outline-offset:2px}
-.key-integrations img{display:block;max-width:100%}
-.key-integrations aside{overscroll-behavior:contain}
-.key-integrations main{min-width:0}
-.key-agents article{min-width:0;box-shadow:0 1px 2px rgb(15 23 42 / 3%)}
-.key-agents article select{max-width:100%}
-.key-agents textarea{resize:vertical}
-@media(max-width:639px){.key-integrations .max-h-\\[620px\\]{max-height:19rem}.key-agents article{padding:0.9rem}}
-@media(prefers-reduced-motion:reduce){.key-integrations *, .key-agents *, .key-integrations *::before, .key-agents *::before{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+/* Shared integration and agent workspace polish. */
+.key-integrations,.key-agents {
+  min-width: 0;
+  color: #18221C;
+}
+.key-integrations input,.key-integrations select,.key-agents input,.key-agents select,.key-agents textarea {
+  min-width: 0;
+  max-width: 100%;
+  color: #18221C;
+  border-color: #C8CDC4;
+}
+.key-integrations input::placeholder,.key-agents input::placeholder,.key-agents textarea::placeholder {
+  color: #59645D;
+  opacity: 1;
+}
+.key-integrations button,.key-agents button,.key-integrations a,.key-agents a {
+  -webkit-tap-highlight-color: transparent;
+}
+.key-integrations h1,.key-integrations h2,.key-integrations h3,
+.key-agents h1,.key-agents h2,.key-agents h3 {
+  font-family: "Space Grotesk", Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #18221C;
+}
+.key-integrations [class~="text-slate-400"],
+.key-integrations [class~="text-slate-500"],
+.key-agents [class~="text-slate-400"],
+.key-agents [class~="text-slate-500"] {
+  color: #59645D !important;
+}
+.key-integrations [class~="text-slate-600"],
+.key-agents [class~="text-slate-600"] {
+  color: #4B5850 !important;
+}
+.key-integrations [class~="border-slate-100"],
+.key-integrations [class~="border-slate-200"],
+.key-integrations [class~="border-slate-300"],
+.key-agents [class~="border-slate-100"],
+.key-agents [class~="border-slate-200"],
+.key-agents [class~="border-slate-300"] {
+  border-color: #C8CDC4 !important;
+}
+.key-integrations :focus-visible,.key-agents :focus-visible {
+  outline: 2px solid #3F5748;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgb(63 87 72 / 12%);
+}
+.key-integrations button,.key-agents button {
+  transition: color 140ms cubic-bezier(0.2,0,0,1),
+    background-color 140ms cubic-bezier(0.2,0,0,1),
+    border-color 140ms cubic-bezier(0.2,0,0,1),
+    box-shadow 140ms cubic-bezier(0.2,0,0,1),
+    transform 140ms cubic-bezier(0.2,0,0,1);
+}
+.key-integrations button:not(:disabled):active,
+.key-agents button:not(:disabled):active {
+  transform: translateY(1px) scale(0.99);
+}
+.key-integrations article,.key-agents article {
+  min-width: 0;
+  border-color: #C8CDC4;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+.key-integrations article:hover,.key-agents article:hover {
+  border-color: #AEB7AD;
+  box-shadow: 0 5px 18px rgb(24 34 28 / 7%);
+}
+.key-integrations img { display: block; max-width: 100%; }
+.key-integrations aside { overscroll-behavior: contain; }
+.key-integrations main { min-width: 0; }
+.key-agents article select { max-width: 100%; }
+.key-agents textarea { resize: vertical; }
+.key-integrations button[aria-label],.key-agents button[aria-label] {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+}
+@media(max-width:639px) {
+  .key-integrations .max-h-\\[620px\\] { max-height: 19rem; }
+  .key-agents article { padding: 0.9rem; }
+  .key-integrations button[aria-label],.key-agents button[aria-label] {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .key-integrations *, .key-agents *,
+  .key-integrations *::before, .key-agents *::before {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .key-integrations button:not(:disabled):active,
+  .key-agents button:not(:disabled):active { transform: none; }
+}
