@@ -135,3 +135,30 @@ test('workspace admin can unassign a skill with explicit confirmation', async (t
   assert.equal(body.assignment.status, 'removed');
   assert.ok(statements.some((entry) => entry.sql.includes('skill_unassigned')));
 });
+
+test('removing a saved skill revokes every active agent assignment', async (t) => {
+  const statements = [];
+  const base = await withApi(t, {
+    query: async (sql, values) => {
+      statements.push({ sql, values });
+      if (sql.includes('UPDATE public.workspace_extensions')) {
+        return { rows: [{ id: extensionId, name: skill.name, repository_full_name: 'acme/skills', status: 'removed' }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE public.agent_skill_assignments')) {
+        return { rows: [{ agent_id: agentId }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }
+  });
+  const response = await fetch(base + '/api/v1/extensions/installed/' + extensionId, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId, confirmed: true })
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.extension.status, 'removed');
+  assert.ok(statements.some((entry) => entry.sql.includes("UPDATE public.agent_skill_assignments SET status='removed'")));
+  assert.ok(statements.some((entry) => entry.sql.includes("'skill_unassigned'")));
+});
