@@ -315,13 +315,13 @@ export function createExtensionsRouter({
     assertSameOrigin(req);
     const body = req.body || {};
     validateWorkspace(body.workspaceId);
+    if (body.confirmed !== true) throw apiError(400, 'INSTALL_CONFIRMATION_REQUIRED', 'Confirm that you reviewed this skill before saving it.');
     const repository = validateRepositoryFullName(body.repositoryFullName);
     const commitSha = validateCommitSha(body.commitSha);
     const skillPath = validateSkillPath(body.skillPath);
     if (typeof body.manifestSha256 !== 'string' || !SHA256.test(body.manifestSha256)) {
       throw apiError(400, 'INVALID_MANIFEST_DIGEST', 'A SHA-256 manifest digest is required.');
     }
-    if (body.confirmed !== true) throw apiError(400, 'INSTALL_CONFIRMATION_REQUIRED', 'Confirm that you reviewed this skill before saving it.');
     const repoData = await github.repository(repository.owner, repository.repo);
     const content = await github.file(repository.owner, repository.repo, skillPath, commitSha);
     const digest = createHash('sha256').update(content, 'utf8').digest('hex');
