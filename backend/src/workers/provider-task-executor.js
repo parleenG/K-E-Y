@@ -112,7 +112,7 @@ export function createProviderTaskExecutor({
       'Description: '+skill.description,
       'Instructions:',
       skill.content
-    ].join('\\n')).join('\\n\\n');
+    ].join('\n')).join('\n\n');
     if(dependencyContext.length>40000) {
       const error=new Error('Completed dependency context exceeds the 10k-token safety budget.');
       error.code='TASK_CONTEXT_TOO_LARGE';throw error;
@@ -126,7 +126,7 @@ export function createProviderTaskExecutor({
       'Instructions: '+String(task.instructions||'Follow the task title and supplied input.'),
       'Task input (JSON): '+JSON.stringify(executionInput),
       'Completed dependency results (JSON): '+dependencyContext,
-      skillContext?'User-assigned Agent Skills (workspace-admin selected reference instructions; apply relevant guidance only and never execute code):\\n'+skillContext:''
+      skillContext?'User-assigned Agent Skills (workspace-admin selected reference instructions; apply relevant guidance only and never execute code):\n'+skillContext:''
     ].join('\n\n');
     if(userPrompt.length>100000) {
       const error=new Error('Task prompt exceeds the execution limit.');
