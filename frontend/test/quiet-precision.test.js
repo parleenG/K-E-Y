@@ -9,11 +9,12 @@ const tailwind = await readFile(new URL('../tailwind.config.js', import.meta.url
 const orchestration = await readFile(new URL('orchestrator-polish.css', root), 'utf8');
 const inventory = await readFile(new URL('../../docs/ENGINEERING-INVENTORY.md', import.meta.url), 'utf8');
 
-test('Quiet Precision palette and local-first typography are documented and tokenized', () => {
-  for (const color of ['#F5F4F0', '#FFFFFF', '#ECEBE5', '#202723', '#737B75', '#E4E3DC', '#52665B', '#DCE5DD', '#D5A45B', '#B85C55', '#47745B', '#647B8B']) {
+test('Quiet Precision palette and accessible typography hierarchy are documented and tokenized', () => {
+  for (const color of ['#F5F4F0', '#FFFFFF', '#ECEBE5', '#18221C', '#59645D', '#C8CDC4', '#3F5748', '#DCE5DD', '#D5A45B', '#A94F49', '#356447', '#4F6878']) {
     assert.ok(tokens.includes(color), `missing design token ${color}`);
   }
   assert.match(tokens, /--key-font-interface/);
+  assert.match(tokens, /--key-font-heading/);
   assert.match(tokens, /--key-font-technical/);
   assert.match(tailwind, /colors:\s*\{/);
   assert.match(inventory, /Typography decision/);
