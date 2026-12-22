@@ -1,6 +1,8 @@
 name: K.E.Y Orchestration Benchmark
 
 on:
+  push:
+    branches: ["feat/**"]
   pull_request:
   workflow_dispatch:
     inputs:
