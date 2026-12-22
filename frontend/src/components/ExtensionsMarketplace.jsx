@@ -110,7 +110,7 @@ function SkillInspectionModal({ inspection, loading, error, reviewed, onReview, 
                       <p className="text-xs text-slate-600 mt-1">{skill.description}</p>
                       <p className="text-[10px] font-mono text-slate-400 mt-2 break-all">{skill.path}</p>
                     </div>
-                    <badge className="shrink-0">Verified</badge>
+                    <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-700 px-2 py-1 text-[10px]">Verified</span>
                   </div>
                   <details className="rounded-lg bg-slate-50 border border-slate-100 p-2">
                     <summary className="cursor-pointer text-xs font-medium text-slate-700">Review SKILL.md preview ({skill.byteLength.toLocaleString()} bytes)</summary>
@@ -251,7 +251,7 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
       await readApiResponse(response);
       setReviewed((previous) => ({ ...previous, [skill.path]: false }));
       setNotice('Saved ' + skill.name + ' to your workspace library. It is not automatically activated for agents.');
-      if (view === 'library') await loadInstalledSkills();
+      await loadInstalledSkills();
     } catch (err) {
       setInspectionError(err.message || 'Unable to save this skill.');
     } finally {
