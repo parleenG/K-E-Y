@@ -42,7 +42,8 @@ export function createExtensionsRouter({ fetchImpl = globalThis.fetch, now = () 
     if (typeof sort !== 'string' || !SORTS.has(sort)) throw apiError(400, 'INVALID_SORT', 'Sort must be stars, updated, or forks.');
     const page = req.query.page === undefined ? 1 : Number(req.query.page);
     if (!Number.isInteger(page) || page < 1 || page > 100) throw apiError(400, 'INVALID_PAGE', 'Page must be between 1 and 100.');
-    const q = (query || CATEGORY_QUERY[category]) + ' fork:false';
+    const searchTerms = category === 'all' ? [query || CATEGORY_QUERY.all] : [CATEGORY_QUERY[category], query].filter(Boolean);
+    const q = searchTerms.join(' ') + ' fork:false';
     const cacheKey = [category, q, sort, page].join('|');
     const cached = cache.get(cacheKey);
     if (cached && cached.expiresAt > now()) {
