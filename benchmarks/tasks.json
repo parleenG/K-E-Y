@@ -110,7 +110,7 @@
         "query plan",
         "workspace_id"
       ],
-      "smoke": true,
+      "smoke": false,
       "weight": 1,
       "steps": [
         {
@@ -159,7 +159,7 @@
         "membership check",
         "server-side"
       ],
-      "smoke": true,
+      "smoke": false,
       "weight": 1,
       "steps": [
         {
@@ -208,7 +208,7 @@
         "credential broker",
         "redaction"
       ],
-      "smoke": true,
+      "smoke": false,
       "weight": 1,
       "steps": [
         {
@@ -257,7 +257,7 @@
         "transitive dependencies",
         "SBOM"
       ],
-      "smoke": true,
+      "smoke": false,
       "weight": 1,
       "steps": [
         {
@@ -453,7 +453,7 @@
         "dependency graph",
         "token savings"
       ],
-      "smoke": false,
+      "smoke": true,
       "weight": 1,
       "steps": [
         {
@@ -502,7 +502,7 @@
         "dependencies",
         "critical path"
       ],
-      "smoke": false,
+      "smoke": true,
       "weight": 1,
       "steps": [
         {
@@ -551,7 +551,7 @@
         "fallback",
         "cost ceiling"
       ],
-      "smoke": false,
+      "smoke": true,
       "weight": 1,
       "steps": [
         {
@@ -1188,7 +1188,7 @@
         "evidence",
         "verification status"
       ],
-      "smoke": false,
+      "smoke": true,
       "weight": 1,
       "steps": [
         {
