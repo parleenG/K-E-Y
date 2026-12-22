@@ -91,7 +91,7 @@ test('MAX workspace index stores only tenant-scoped metadata with restricted run
 });
 
 const agentTeamUsageMigrationUrl = new URL('../src/db/migrations/036_agent_team_usage_route_indexes.sql', import.meta.url);
-test('provider usage ledger reserves bounded route indexes for compound agent-team calls', async () => {
+test('provider usage ledger separates bounded agent-team calls from provider fallback routes', async () => {
   const sql = await readFile(agentTeamUsageMigrationUrl, 'utf8');
   assert.match(sql, /ADD COLUMN call_index smallint NOT NULL DEFAULT 0/);
   assert.match(sql, /CHECK \(call_index BETWEEN 0 AND 15\)/);
