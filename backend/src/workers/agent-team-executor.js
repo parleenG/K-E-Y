@@ -116,6 +116,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         providerConnectionId: result?.providerConnectionId || member.providerConnectionId,
         model: result?.model || member.modelId,
         latencyMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
+        fallbackUsed: Boolean(result?.fallbackUsed),
         text: asText(result?.text)
       };
       callHistory.push(safeResult);
@@ -213,7 +214,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         arbitrationUsed: Boolean(arbitration),
         rounds,
         calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs }) => ({
-          role, provider, providerConnectionId, model, latencyMs
+          role, provider, providerConnectionId, model, latencyMs, fallbackUsed
         })),
         planner: planner.text,
         executor: work.text,
