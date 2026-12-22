@@ -52,7 +52,7 @@ export function createProviderTaskExecutor({
     if(taskInput.taskType==='agent_team') {
       const teamStartedAt=Date.now();
       const teamExecutor=createAgentTeamExecutor({
-        executeMember:({role,member,prompt,routeIndexOffset})=>executeProviderTask({
+        executeMember:({role,member,prompt,callIndex})=>executeProviderTask({
           userId,workspaceId,runId,
           task:{
             ...task,
@@ -64,7 +64,7 @@ export function createProviderTaskExecutor({
               agentName:role,
               agentInstructions:typeof member.instructions==='string'?member.instructions:''
             },
-            routeIndexOffset
+            callIndex
           }
         }),
         emitProgress:async(event)=>{
@@ -215,7 +215,7 @@ export function createProviderTaskExecutor({
           error.code='USAGE_CONTEXT_MISSING';throw error;
         }
         const event=await usageLedger.beginAttempt({
-          userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,routeIndex:(Number.isInteger(task.routeIndexOffset)?task.routeIndexOffset:0)+routeIndex,
+          userId,workspaceId,runId,taskId:task.id,attemptNumber:task.attempt,callIndex:Number.isInteger(task.callIndex)?task.callIndex:0,routeIndex,
           providerConnectionId:credential.connectionId,provider,modelId:model
         });
         if(event.reused||event.outcome!=='started') {
