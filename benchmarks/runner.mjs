@@ -159,7 +159,8 @@ for (let index = 0; index < selected.length; index += 1) {
       simulated: outcome.simulated === true,
       usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated'),
       fallbackSteps: Number(outcome.fallbackSteps) || 0,
-      providersUsed: outcome.providersUsed || [item.provider],\n      providerUsage: outcome.providerUsage || []
+      providersUsed: outcome.providersUsed || [item.provider],
+      providerUsage: outcome.providerUsage || []
     });
     process.stdout.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ' + (evaluation.passed ? 'PASS' : 'FAIL') + '\n');
     if (costCap !== null && accumulatedCost > costCap) {
