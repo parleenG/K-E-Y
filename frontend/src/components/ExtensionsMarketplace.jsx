@@ -102,12 +102,12 @@ export default function ExtensionsMarketplace() {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ q: searchQuery, sort, order: 'desc', per_page: '12', page: String(page) });
-      const response = await fetch('https://api.github.com/search/repositories?' + params.toString(), {
-        headers: { Accept: 'application/vnd.github+json' },
+      const params = new URLSearchParams({ q: query.trim(), category, sort, page: String(page) });
+      const response = await fetch('/api/v1/extensions/github/search?' + params.toString(), {
+        headers: { Accept: 'application/json' },
         signal
       });
-      if (response.status === 403 || response.status === 429) throw new Error('GitHub search rate limit reached. Wait a little, then try again.');
+      if (response.status === 503) throw new Error('GitHub search is temporarily rate-limited or unavailable. Please retry shortly.');
       if (!response.ok) throw new Error('GitHub search is temporarily unavailable (HTTP ' + response.status + ').');
       const data = await response.json();
       setRepositories(Array.isArray(data.items) ? data.items : []);
