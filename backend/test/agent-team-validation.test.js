@@ -65,3 +65,13 @@ test('bounds role instructions and shared context', () => {
   longContext.sharedContext = 'x'.repeat(16001);
   assert.throws(() => normalizeAgentTeamConfig(longContext), { code: 'INVALID_AGENT_TEAM' });
 });
+
+test('normalization discards unknown fields so credentials cannot enter persisted team config', () => {
+  const payload = validTeam();
+  payload.planner.apiKey = 'must-not-be-persisted';
+  payload.executor.secret = 'must-not-be-persisted';
+  const result = normalizeAgentTeamConfig(payload);
+  assert.equal(Object.hasOwn(result.planner, 'apiKey'), false);
+  assert.equal(Object.hasOwn(result.executor, 'secret'), false);
+  assert.equal(JSON.stringify(result).includes('must-not-be-persisted'), false);
+});
