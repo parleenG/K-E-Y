@@ -311,7 +311,6 @@ export function createExtensionsRouter({
     if (inspectionCache.size > 100) inspectionCache.delete(inspectionCache.keys().next().value);
     res.setHeader('Cache-Control', 'private, max-age=15');
     return res.json(payload);
-    });
   }));
 
   router.get('/installed', authenticate, asyncRoute(async (req, res) => {
