@@ -35,6 +35,17 @@ function validateDag(tasks) {
   }
   if(visited!==tasks.length) throw apiError(400,'DEPENDENCY_CYCLE','Task dependencies contain a cycle.');
 }
+const CREDENTIAL_LIKE_PATTERNS=[
+  /sk-(?:ant-)?[A-Za-z0-9_-]{20,}/,
+  /gh[pousr]_[A-Za-z0-9]{20,}/,
+  /AIza[0-9A-Za-z_-]{30,}/,
+  /xox[baprs]-[A-Za-z0-9-]{20,}/,
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+  /Bearer\\s+[A-Za-z0-9._~-]{20,}/i
+];
+function containsCredentialLikeText(value) {
+  return typeof value==='string'&&CREDENTIAL_LIKE_PATTERNS.some((pattern)=>pattern.test(value));
+}
 function normalizeAgentTeamMember(raw,role) {
   if(!raw||typeof raw!=='object'||Array.isArray(raw)) throw apiError(400,'INVALID_AGENT_TEAM','Agent team member configuration is invalid.');
   const providerConnectionId=raw.providerConnectionId;
@@ -43,6 +54,7 @@ function normalizeAgentTeamMember(raw,role) {
   if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must use a valid workspace provider connection.');
   if(!modelId||modelId.length>200) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must specify a valid model ID.');
   if(instructions.length>4000) throw apiError(400,'INVALID_AGENT_TEAM','Team role instructions exceed the 4,000 character limit.');
+  if(containsCredentialLikeText(instructions)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in team role instructions. Use a workspace provider connection instead.');
   return {role,providerConnectionId,modelId,instructions};
 }
 export function normalizeAgentTeamConfig(value) {
@@ -51,8 +63,9 @@ export function normalizeAgentTeamConfig(value) {
   const maxRounds=value.maxRounds===undefined?1:value.maxRounds;
   if(!Number.isInteger(maxRounds)||maxRounds<0||maxRounds>2) throw apiError(400,'INVALID_AGENT_TEAM','Agent team revision rounds must be between 0 and 2.');
   const sharedContext=value.sharedContext===undefined?'':value.sharedContext;
-  if(typeof sharedContext!=='string'&&(!sharedContext||typeof sharedContext!=='object'||Array.isArray(sharedContext))) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context must be text or an object.');
-  if(JSON.stringify(sharedContext).length>16000) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context exceeds the 16 KB limit.');
+  if(typeof sharedContext!=='string') throw apiError(400,'INVALID_AGENT_TEAM','Shared team context must be text.');
+  if(sharedContext.length>16000) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context exceeds the 16 KB limit.');
+  if(containsCredentialLikeText(sharedContext)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in shared team context. Use a workspace provider connection instead.');
   const team={
     planner:normalizeAgentTeamMember(value.planner,'planner'),
     executor:normalizeAgentTeamMember(value.executor,'executor'),
@@ -83,6 +96,7 @@ function normalizeTasks(raw) {
     const input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?{...task.input}:{};
     if(JSON.stringify(input).length>50000) throw apiError(400,'TASK_INPUT_TOO_LARGE','Task input is too large.');
     const agentTeam=input.taskType==='agent_team'?normalizeAgentTeamConfig(input.agentTeam):null;
+    if(agentTeam&&containsCredentialLikeText(instructions)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in agent-team task instructions. Use a workspace provider connection instead.');
     if(agentTeam) input.agentTeam=agentTeam;
     const providerConnectionId=task.providerConnectionId||agentTeam?.planner.providerConnectionId||null;
     if(providerConnectionId&&!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
