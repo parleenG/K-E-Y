@@ -5,6 +5,7 @@ import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
 import HelpCenter from './HelpCenter.jsx';
+import ExtensionsMarketplace from './components/ExtensionsMarketplace.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -64,7 +65,8 @@ import {
   Mic,
   Volume2,
   VolumeX,
-  CircleHelp
+  CircleHelp,
+  Puzzle
 } from 'lucide-react';
 
 // ============================================================================
@@ -6608,6 +6610,7 @@ Return ONLY valid JSON matching this schema:
       icon: Server,
       count: providers.filter((p) => p.enabled && (p.status === 'connected' || p.status === 'tested')).length
     },
+    { id: 'extensions', label: 'GitHub Skills & Plugins', icon: Puzzle },
     { id: 'help', label: 'Help Center', icon: CircleHelp },
     { id: 'memory', label: 'Shared Memory', icon: Database, count: projectMemories.length },
     { id: 'history', label: 'Chat History', icon: History, count: chatSessions.length },
@@ -7125,6 +7128,8 @@ Return ONLY valid JSON matching this schema:
               {activeTab === 'help' && (
                 <HelpCenter onOpenProviders={() => setActiveTab('providers')} />
               )}
+
+              {activeTab === 'extensions' && <ExtensionsMarketplace />}
 
               {activeTab === 'memory' && (
                 <MemoryContextWorkspace
