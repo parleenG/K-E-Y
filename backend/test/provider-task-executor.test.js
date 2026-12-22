@@ -205,7 +205,7 @@ test('provider executor runs a compound agent team and records each member call 
   const usageLedger = {
     async beginAttempt({ callIndex }) {
       callIndexes.push(callIndex);
-      return { id: 'usage-' + routeIndex, outcome: 'started' };
+      return { id: 'usage-' + callIndex, outcome: 'started' };
     },
     async finishAttempt() { return true; }
   };
