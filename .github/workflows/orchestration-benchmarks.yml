@@ -2,12 +2,6 @@ name: K.E.Y Orchestration Benchmark
 
 on:
   pull_request:
-    paths:
-      - "benchmarks/**"
-      - "backend/src/routes/runs.js"
-      - "backend/src/workers/**"
-      - "backend/test/orchestration-benchmark.test.js"
-      - ".github/workflows/orchestration-benchmarks.yml"
   workflow_dispatch:
     inputs:
       suite:
