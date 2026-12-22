@@ -51,13 +51,13 @@ function createGitHubFetch() {
     }
     if (url.pathname.endsWith('/contents/skills/code-review/SKILL.md')) {
       return jsonResponse({
+        type: 'file',
         encoding: 'base64',
         size: Buffer.byteLength(skillContent),
         content: Buffer.from(skillContent).toString('base64')
       });
     }
     return jsonResponse({ message: 'Not Found' }, 404);
-        type: 'file',
   };
   return { fetchImpl, calls };
 }
