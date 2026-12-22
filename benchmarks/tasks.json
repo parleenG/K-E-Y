@@ -1,0 +1,1476 @@
+{
+  "version": "1.0.0",
+  "description": "Versioned K.E.Y orchestration golden benchmark: 30 multi-step coding, research, security and coordination tasks. Evaluation signals are heuristic; semantic correctness still requires review.",
+  "tasks": [
+    {
+      "id": "repo-bugfix",
+      "category": "coding",
+      "title": "Repository bug diagnosis and fix",
+      "objective": "Inspect a Node.js service where pagination skips the first record. Identify the likely off-by-one defect, propose a minimal fix, and define regression coverage.",
+      "requiredSignals": [
+        "root cause",
+        "boundary test",
+        "regression test"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Trace page and offset calculations, identify the exact boundary condition, and state assumptions.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Propose the smallest safe code change and explain why it preserves existing API behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define regression tests for page one, page two, empty results, and invalid page values. End with a concise result that explicitly includes these concepts where relevant: root cause, boundary test, regression test.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "api-design",
+      "category": "coding",
+      "title": "Design a secure REST API",
+      "objective": "Design a REST endpoint for creating a project with validated input, authentication, authorization, and idempotency.",
+      "requiredSignals": [
+        "authentication",
+        "authorization",
+        "idempotency"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Extract endpoint requirements, trust boundaries, and expected request and response shapes.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Specify validation, authentication, authorization, idempotency, and safe error handling.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create a verification checklist covering unauthorized access, invalid payloads, duplicate requests, and successful creation. End with a concise result that explicitly includes these concepts where relevant: authentication, authorization, idempotency.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sql-performance",
+      "category": "coding",
+      "title": "Optimize a slow SQL query",
+      "objective": "A workspace task list query filters by workspace_id and status, sorts by created_at descending, and is slow at scale. Recommend an index and validation plan.",
+      "requiredSignals": [
+        "composite index",
+        "query plan",
+        "workspace_id"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Explain the likely query access pattern and which predicates and ordering matter.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Recommend a composite index with column order and explain trade-offs.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Describe how to validate using EXPLAIN ANALYZE and representative data. End with a concise result that explicitly includes these concepts where relevant: composite index, query plan, workspace_id.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "auth-review",
+      "category": "security",
+      "title": "Review authentication boundaries",
+      "objective": "Review a multi-tenant API design where a client supplies workspaceId. Explain how to prevent cross-tenant data access.",
+      "requiredSignals": [
+        "tenant isolation",
+        "membership check",
+        "server-side"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify the risks of trusting a client-supplied workspace identifier.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define server-side membership and ownership checks for every data access path.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Provide negative tests for cross-tenant reads, writes, and guessed resource identifiers. End with a concise result that explicitly includes these concepts where relevant: tenant isolation, membership check, server-side.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "secret-handling",
+      "category": "security",
+      "title": "Protect provider credentials",
+      "objective": "Design secure handling for third-party model API keys in a browser-based AI application.",
+      "requiredSignals": [
+        "secret storage",
+        "credential broker",
+        "redaction"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Map where credentials could leak across browser, API, database, logs, and background workers.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Propose a server-side credential broker with encryption, short-lived access, and redaction.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define tests for logs, error responses, browser storage, database persistence, and expiry. End with a concise result that explicitly includes these concepts where relevant: secret storage, credential broker, redaction.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dependency-audit",
+      "category": "security",
+      "title": "Audit dependency licensing",
+      "objective": "Create a dependency review plan for a commercial AI orchestration product with a policy against AGPL and non-commercial licenses.",
+      "requiredSignals": [
+        "license",
+        "transitive dependencies",
+        "SBOM"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Describe the direct and transitive dependency inventory needed for a reliable audit.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define license classification, exception handling, and replacement criteria.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify an SBOM and CI gate that fails on prohibited or unknown licenses. End with a concise result that explicitly includes these concepts where relevant: license, transitive dependencies, SBOM.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research-rag",
+      "category": "research",
+      "title": "Research retrieval-augmented generation",
+      "objective": "Compare chunking, hybrid retrieval, reranking, and citation validation for a production RAG pipeline.",
+      "requiredSignals": [
+        "hybrid retrieval",
+        "reranking",
+        "citations"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Define evaluation dimensions for retrieval relevance, answer quality, and citation fidelity.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Compare lexical, vector, hybrid, and reranked retrieval approaches with trade-offs.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Design an evaluation set and metrics for recall, groundedness, and citation accuracy. End with a concise result that explicitly includes these concepts where relevant: hybrid retrieval, reranking, citations.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research-mcp",
+      "category": "research",
+      "title": "Research MCP integration patterns",
+      "objective": "Explain how an application should connect to MCP servers over stdio and remote HTTP transports while limiting permissions.",
+      "requiredSignals": [
+        "stdio",
+        "Streamable HTTP",
+        "least privilege"
+      ],
+      "smoke": true,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify the main MCP connection and trust boundaries.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Compare local stdio and remote HTTP transport setup, lifecycle, and failure modes.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define permission review, secret isolation, connection health, and disconnect tests. End with a concise result that explicitly includes these concepts where relevant: stdio, Streamable HTTP, least privilege.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research-agents",
+      "category": "research",
+      "title": "Compare multi-agent coordination patterns",
+      "objective": "Compare supervisor, planner-worker, and peer-to-peer agent coordination for a complex research and coding workflow.",
+      "requiredSignals": [
+        "supervisor",
+        "planner-worker",
+        "handoff"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Define task characteristics that influence the coordination architecture.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Compare supervisor, planner-worker, and peer-to-peer designs for control, cost, and reliability.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Recommend an architecture and specify measurable failure and recovery tests. End with a concise result that explicitly includes these concepts where relevant: supervisor, planner-worker, handoff.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "context-scope",
+      "category": "orchestration",
+      "title": "Scoped context planning",
+      "objective": "Given three agents working on frontend, backend, and tests, design a context policy that shares only relevant outputs.",
+      "requiredSignals": [
+        "scoped context",
+        "dependency graph",
+        "token savings"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify the minimum information each agent needs and what should remain private to each task.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define a dependency graph and context inclusion rules for each agent.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Explain how to measure token savings without reducing task correctness. End with a concise result that explicitly includes these concepts where relevant: scoped context, dependency graph, token savings.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-dag",
+      "category": "orchestration",
+      "title": "Build a dependency-aware task DAG",
+      "objective": "Decompose a feature request into research, implementation, and verification tasks with valid dependencies and parallel work.",
+      "requiredSignals": [
+        "directed acyclic graph",
+        "dependencies",
+        "critical path"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Extract independent and dependent work units from the feature request.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Construct a directed acyclic graph and identify safe parallel execution opportunities.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Validate missing dependencies, cycles, critical path, and completion aggregation. End with a concise result that explicitly includes these concepts where relevant: directed acyclic graph, dependencies, critical path.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-routing",
+      "category": "orchestration",
+      "title": "Select a model by task capability",
+      "objective": "Design a model routing policy that considers coding ability, context window, latency, cost, and tool support.",
+      "requiredSignals": [
+        "capability matching",
+        "fallback",
+        "cost ceiling"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Classify the task requirements and identify the model capabilities that matter.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define a routing score with hard constraints, cost ceilings, and fallback behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create tests for unavailable models, budget exhaustion, capability mismatch, and fallback. End with a concise result that explicitly includes these concepts where relevant: capability matching, fallback, cost ceiling.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "provider-fallback",
+      "category": "orchestration",
+      "title": "Design provider failover",
+      "objective": "A selected model provider times out or returns rate limits. Design resilient fallback without duplicating side effects.",
+      "requiredSignals": [
+        "retry policy",
+        "idempotency",
+        "circuit breaker"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Separate retryable provider failures from permanent validation or permission errors.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define bounded retries, jitter, circuit breaking, and idempotent execution behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify tests for timeout, rate limit, authentication failure, and duplicate execution prevention. End with a concise result that explicitly includes these concepts where relevant: retry policy, idempotency, circuit breaker.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "token-budget",
+      "category": "orchestration",
+      "title": "Manage context token budgets",
+      "objective": "Design a token budgeting strategy for a multi-agent run with a fixed total context budget.",
+      "requiredSignals": [
+        "token budget",
+        "summarization",
+        "priority"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify sources of token consumption and the constraints on the total budget.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Allocate budgets by task priority and use summaries or retrieval for overflow.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define tests that ensure critical instructions survive truncation and budgets are respected. End with a concise result that explicitly includes these concepts where relevant: token budget, summarization, priority.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code-review",
+      "category": "coding",
+      "title": "Perform a structured code review",
+      "objective": "Review a hypothetical change that adds a new API endpoint and frontend form. Prioritize correctness, security, accessibility, and maintainability.",
+      "requiredSignals": [
+        "correctness",
+        "security",
+        "accessibility"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "List likely failure modes and inspect the API and UI trust boundaries.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Recommend prioritized changes with concrete acceptance criteria.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create a review checklist for regression, accessibility, authorization, and error states. End with a concise result that explicitly includes these concepts where relevant: correctness, security, accessibility.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "typescript-migration",
+      "category": "coding",
+      "title": "Plan a TypeScript migration",
+      "objective": "Plan a gradual migration of a JavaScript React and Express monorepo to TypeScript without blocking feature delivery.",
+      "requiredSignals": [
+        "incremental migration",
+        "type checking",
+        "strict mode"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify package boundaries and the highest-risk runtime contracts.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define an incremental migration order and TypeScript configuration strategy.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify CI checks and milestones that prevent type debt from growing. End with a concise result that explicitly includes these concepts where relevant: incremental migration, type checking, strict mode.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "frontend-accessibility",
+      "category": "coding",
+      "title": "Audit an accessible search interface",
+      "objective": "Design an accessible searchable repository list with loading, empty, error, and pagination states.",
+      "requiredSignals": [
+        "keyboard navigation",
+        "aria-live",
+        "focus management"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify keyboard and screen-reader needs for search, filters, and pagination.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Specify semantic controls, live status announcements, and focus behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create acceptance tests for keyboard-only operation and screen-reader status updates. End with a concise result that explicitly includes these concepts where relevant: keyboard navigation, aria-live, focus management.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "observability",
+      "category": "operations",
+      "title": "Design orchestration observability",
+      "objective": "Define useful metrics, traces, and structured logs for a multi-agent run without logging prompts or secrets.",
+      "requiredSignals": [
+        "trace id",
+        "structured logs",
+        "redaction"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Map a run lifecycle and identify correlation points across agents and providers.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define safe metrics, spans, structured events, and redaction rules.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify dashboards and alerts for latency, failures, retries, and budget exhaustion. End with a concise result that explicitly includes these concepts where relevant: trace id, structured logs, redaction.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "incident-rate-limit",
+      "category": "operations",
+      "title": "Respond to provider rate limiting",
+      "objective": "A provider begins returning 429 responses during a production workload. Design a safe mitigation and recovery plan.",
+      "requiredSignals": [
+        "rate limit",
+        "backoff",
+        "queue"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Assess blast radius and distinguish provider-wide from account-specific throttling.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define backoff, queue pacing, fallback, and user-facing status behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Write a recovery checklist and tests for retry storms and queue fairness. End with a concise result that explicitly includes these concepts where relevant: rate limit, backoff, queue.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cost-analysis",
+      "category": "research",
+      "title": "Analyze model cost trade-offs",
+      "objective": "Compare two model choices for a workload using input tokens, output tokens, cache discounts, and task success rate.",
+      "requiredSignals": [
+        "input tokens",
+        "output tokens",
+        "cost per successful task"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Define the workload and cost variables required for a fair comparison.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Calculate total cost and cost per successful task using supplied pricing assumptions.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Explain sensitivity to success rate, retries, and context size. End with a concise result that explicitly includes these concepts where relevant: input tokens, output tokens, cost per successful task.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "benchmark-design",
+      "category": "research",
+      "title": "Design a model benchmark",
+      "objective": "Create a fair benchmark comparing multiple providers on multi-step coding and research tasks.",
+      "requiredSignals": [
+        "pass rate",
+        "latency",
+        "reproducibility"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Define task selection, fixed inputs, and evaluation rubrics.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Specify provider controls, repetitions, latency, cost, and token measurements.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define reporting, confidence limits, and safeguards against benchmark leakage. End with a concise result that explicitly includes these concepts where relevant: pass rate, latency, reproducibility.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "citation-audit",
+      "category": "research",
+      "title": "Verify research citations",
+      "objective": "Design a process to ensure a research agent's claims are supported by cited sources.",
+      "requiredSignals": [
+        "claim-source mapping",
+        "source quality",
+        "citation coverage"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Break a report into independently verifiable factual claims.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define source quality, recency, and claim-to-source mapping requirements.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create checks for unsupported claims, broken links, and citation coverage. End with a concise result that explicitly includes these concepts where relevant: claim-source mapping, source quality, citation coverage.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "data-pipeline",
+      "category": "coding",
+      "title": "Design a resilient ingestion pipeline",
+      "objective": "Design an ingestion pipeline that fetches external documents, normalizes them, deduplicates content, and retries transient failures.",
+      "requiredSignals": [
+        "deduplication",
+        "dead-letter queue",
+        "idempotent"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify stages, data contracts, and failure boundaries.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define idempotent ingestion, deduplication, retries, and dead-letter handling.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify tests for duplicate events, malformed input, transient outages, and replay. End with a concise result that explicitly includes these concepts where relevant: deduplication, dead-letter queue, idempotent.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cache-design",
+      "category": "coding",
+      "title": "Design a safe cache strategy",
+      "objective": "Design caching for provider model catalogs and GitHub extension discovery while respecting freshness and rate limits.",
+      "requiredSignals": [
+        "cache key",
+        "TTL",
+        "stale data"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify cacheable data, tenant boundaries, and freshness requirements.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define cache keys, TTL, invalidation, and stale-if-error behavior.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create tests for cache isolation, expiry, upstream failure, and invalidation. End with a concise result that explicitly includes these concepts where relevant: cache key, TTL, stale data.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "multi-agent-review",
+      "category": "orchestration",
+      "title": "Independent agent verification",
+      "objective": "Design a verification stage where an independent agent checks a deliverable without blindly trusting the implementation agent.",
+      "requiredSignals": [
+        "independent review",
+        "evidence",
+        "verification status"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Define what evidence the implementation agent must produce.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Specify an independent review rubric and how findings affect run status.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create tests for verified, issues-found, and verifier-unavailable outcomes. End with a concise result that explicitly includes these concepts where relevant: independent review, evidence, verification status.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "privacy-research",
+      "category": "security",
+      "title": "Minimize sensitive context sharing",
+      "objective": "Design privacy controls for multi-agent collaboration where only necessary project information may be shared.",
+      "requiredSignals": [
+        "data minimization",
+        "access control",
+        "retention"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Classify sensitive and non-sensitive context and identify access boundaries.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define minimization, purpose limitation, retention, and redaction rules.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Specify tests for unauthorized context access and accidental disclosure. End with a concise result that explicitly includes these concepts where relevant: data minimization, access control, retention.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release-plan",
+      "category": "operations",
+      "title": "Plan a safe release",
+      "objective": "Prepare a release plan for a feature spanning frontend, backend, database migrations, and background workers.",
+      "requiredSignals": [
+        "rollback",
+        "migration",
+        "health check"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Map dependencies and identify backward-compatibility risks.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Sequence deployment, migrations, worker rollout, and feature flags.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define health checks, rollback triggers, and post-release verification. End with a concise result that explicitly includes these concepts where relevant: rollback, migration, health check.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "test-strategy",
+      "category": "coding",
+      "title": "Build a layered test strategy",
+      "objective": "Design unit, integration, contract, and end-to-end tests for a multi-provider orchestration product.",
+      "requiredSignals": [
+        "unit tests",
+        "contract tests",
+        "end-to-end"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify core domain contracts and the highest-risk integration seams.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Assign test layers to deterministic behavior, provider contracts, and user workflows.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Define CI execution order, test data isolation, and flaky-test policy. End with a concise result that explicitly includes these concepts where relevant: unit tests, contract tests, end-to-end.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "prompt-injection",
+      "category": "security",
+      "title": "Defend tool-using agents against prompt injection",
+      "objective": "Design defenses for an agent that reads untrusted web pages and can call tools.",
+      "requiredSignals": [
+        "untrusted content",
+        "tool authorization",
+        "confirmation"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify untrusted input channels and possible instruction-confusion boundaries.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Define separation of instructions and data, tool allowlists, and user confirmation for sensitive actions.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Create tests for malicious page instructions, data exfiltration attempts, and unauthorized tool calls. End with a concise result that explicitly includes these concepts where relevant: untrusted content, tool authorization, confirmation.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "research-synthesis",
+      "category": "research",
+      "title": "Synthesize conflicting research",
+      "objective": "A research task returns credible sources that disagree. Design a synthesis that preserves uncertainty rather than forcing consensus.",
+      "requiredSignals": [
+        "conflicting evidence",
+        "uncertainty",
+        "source attribution"
+      ],
+      "smoke": false,
+      "weight": 1,
+      "steps": [
+        {
+          "key": "analyze",
+          "title": "Analyze requirements",
+          "instructions": "Identify the claims that conflict and compare source dates and methods.",
+          "dependsOn": [],
+          "contextTags": [
+            "objective",
+            "requirements"
+          ]
+        },
+        {
+          "key": "design",
+          "title": "Develop solution",
+          "instructions": "Synthesize areas of agreement, disagreement, and unresolved uncertainty.",
+          "dependsOn": [
+            "analyze"
+          ],
+          "contextTags": [
+            "analysis",
+            "constraints"
+          ]
+        },
+        {
+          "key": "verify",
+          "title": "Verify and report",
+          "instructions": "Produce a final report structure with source attribution and confidence labels. End with a concise result that explicitly includes these concepts where relevant: conflicting evidence, uncertainty, source attribution.",
+          "dependsOn": [
+            "design"
+          ],
+          "contextTags": [
+            "solution",
+            "verification"
+          ]
+        }
+      ]
+    }
+  ]
+}
