@@ -91,7 +91,7 @@ function createMarkdown(scorecard, groups) {
   for (const row of groups) {
     const total = row.costUsd === null ? 'not configured' : '$' + row.costUsd.toFixed(6);
     const average = row.avgCostPerTaskUsd === null ? 'not configured' : '$' + row.avgCostPerTaskUsd.toFixed(6);
-    lines.push('| ' + row.provider + ' | ' + row.contextMode + ' | ' + (row.passRate * 100).toFixed(1) + '% (' + row.passed + '/' + row.runs + ') | ' + row.avgLatencyMs + ' ms | ' + row.inputTokens + ' | ' + row.outputTokens + ' | ' + total + ' | ' + average + ' |');
+    lines.push('| ' + row.provider + ' | ' + row.contextMode + ' | ' + (row.passRate * 100).toFixed(1) + '% (' + row.passed + '/' + row.runs + ') | ' + row.avgLatencyMs + ' ms | ' + row.inputTokens + ' | ' + row.outputTokens + ' | ' + row.fallbackSteps + ' | ' + total + ' | ' + average + ' |');
   }
   lines.push('', '## Scoped-context savings', '', '| Provider | Broadcast input tokens | Scoped input tokens | Estimated savings |', '|---|---:|---:|---:|');
   for (const provider of [...new Set(groups.map((row) => row.provider))]) {
@@ -133,7 +133,7 @@ for (let index = 0; index < selected.length; index += 1) {
       passed: evaluation.passed, missingSignals: evaluation.missingSignals,
       latencyMs, inputTokens, outputTokens, costUsd,
       simulated: outcome.simulated === true,
-      usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated')
+      usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated'),\n      fallbackSteps: Number(outcome.fallbackSteps) || 0, providersUsed: outcome.providersUsed || [item.provider]
     });
     process.stdout.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ' + (evaluation.passed ? 'PASS' : 'FAIL') + '\n');
     if (costCap !== null && accumulatedCost > costCap) {
@@ -146,7 +146,7 @@ for (let index = 0; index < selected.length; index += 1) {
       contextMode: item.contextMode, status: 'failed', passed: false,
       missingSignals: [], latencyMs: Date.now() - startedAt,
       inputTokens: estimateTokens(item.task.objective), outputTokens: 0, costUsd: null,
-      simulated: adapterName === 'fixture', usageBasis: 'unavailable',
+      simulated: adapterName === 'fixture', usageBasis: 'unavailable', fallbackSteps: 0, providersUsed: [],
       error: String(error?.message || 'Benchmark adapter failed').slice(0, 180)
     });
     process.stderr.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ERROR\n');
