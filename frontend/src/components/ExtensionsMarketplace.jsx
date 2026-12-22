@@ -110,7 +110,7 @@ function SkillInspectionModal({ inspection, loading, error, reviewed, onReview, 
                       <p className="text-xs text-slate-600 mt-1">{skill.description}</p>
                       <p className="text-[10px] font-mono text-slate-400 mt-2 break-all">{skill.path}</p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-700 px-2 py-1 text-[10px]">Verified</span>
+                    <span className="shrink-0 rounded-full bg-emerald-50 text-emerald-700 px-2 py-1 text-[10px]">Manifest valid</span>
                   </div>
                   <details className="rounded-lg bg-slate-50 border border-slate-100 p-2">
                     <summary className="cursor-pointer text-xs font-medium text-slate-700">Review SKILL.md preview ({skill.byteLength.toLocaleString()} bytes)</summary>
@@ -302,7 +302,7 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
             <h1 className="text-2xl font-semibold tracking-tight text-slate-950 mt-1">Skills, Plugins & MCP</h1>
             <p className="text-sm text-slate-500 mt-1 max-w-2xl">Discover GitHub extensions, inspect Agent Skill manifests and save reviewed skills to your workspace.</p>
           </div>
-          <div className="text-[11px] text-slate-500 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Pinned source · digest verified · no auto-execution</div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Pinned source · manifest validation · no auto-execution</div>
         </header>
 
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
