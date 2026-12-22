@@ -213,7 +213,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         consensus,
         arbitrationUsed: Boolean(arbitration),
         rounds,
-        calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs }) => ({
+        calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs, fallbackUsed, callIndex }) => ({
           role, provider, providerConnectionId, model, latencyMs, fallbackUsed, callIndex
         })),
         planner: planner.text,
