@@ -319,13 +319,103 @@ export function createExtensionsRouter({
     validateWorkspace(workspaceId);
     const extensions = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
       const result = await db.query(
-        "SELECT id,extension_type,repository_full_name,repository_url,commit_sha,manifest_path,manifest_sha256,name,description,license_spdx_id,status,created_at,updated_at FROM public.workspace_extensions WHERE workspace_id=$1 AND status<>'removed' ORDER BY created_at DESC,id",
+        "SELECT e.id,e.extension_type,e.repository_full_name,e.repository_url,e.commit_sha,e.manifest_path,e.manifest_sha256,e.name,e.description,e.license_spdx_id,e.status,e.created_at,e.updated_at,COALESCE((SELECT json_agg(json_build_object('agentId',a.agent_id,'agentName',ag.name)) FROM public.agent_skill_assignments a JOIN public.agents ag ON ag.workspace_id=a.workspace_id AND ag.id=a.agent_id WHERE a.workspace_id=e.workspace_id AND a.extension_id=e.id AND a.status='active'),'[]'::json) AS assigned_agents FROM public.workspace_extensions e WHERE e.workspace_id=$1 AND e.status<>'removed' ORDER BY e.created_at DESC,e.id",
         [workspaceId]
       );
       return result.rows;
     });
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ extensions });
+  }));
+
+  router.get('/agents/:agentId/skills', authenticate, asyncRoute(async (req, res) => {
+    requireAuth(req);
+    const workspaceId = req.query.workspaceId;
+    validateWorkspace(workspaceId);
+    if (typeof req.params.agentId !== 'string' || !UUID.test(req.params.agentId)) throw apiError(400, 'INVALID_AGENT_ID', 'Agent ID is invalid.');
+    const skills = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
+      const result = await db.query(
+        "SELECT a.id AS assignment_id,a.status AS assignment_status,a.created_at AS assigned_at,e.id AS extension_id,e.name,e.description,e.repository_full_name,e.commit_sha,e.manifest_path FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id",
+        [workspaceId, req.params.agentId]
+      );
+      return result.rows;
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ skills });
+  }));
+
+  router.post('/agents/:agentId/skills', authenticate, asyncRoute(async (req, res) => {
+    requireAuth(req);
+    assertSameOrigin(req);
+    const body = req.body || {};
+    validateWorkspace(body.workspaceId);
+    if (typeof req.params.agentId !== 'string' || !UUID.test(req.params.agentId)) throw apiError(400, 'INVALID_AGENT_ID', 'Agent ID is invalid.');
+    if (typeof body.extensionId !== 'string' || !UUID.test(body.extensionId)) throw apiError(400, 'INVALID_EXTENSION_ID', 'Extension ID is invalid.');
+    if (body.confirmed !== true) throw apiError(400, 'ASSIGNMENT_CONFIRMATION_REQUIRED', 'Confirm that you want this skill to guide tasks assigned to this agent.');
+
+    const assignment = await databaseContext.withWorkspaceTransaction(req.auth.userId, body.workspaceId, async (db, membership) => {
+      requireWorkspaceAdmin(membership?.role);
+      const agentResult = await db.query(
+        'SELECT id,name,status FROM public.agents WHERE workspace_id=$1 AND id=$2 FOR UPDATE',
+        [body.workspaceId, req.params.agentId]
+      );
+      const agent = agentResult.rows[0];
+      if (!agent) throw apiError(404, 'AGENT_NOT_FOUND', 'Agent was not found in this workspace.');
+      if (['disabled','archived'].includes(agent.status)) throw apiError(409, 'AGENT_NOT_AVAILABLE', 'Disabled or archived agents cannot receive skills.');
+
+      const extensionResult = await db.query(
+        "SELECT id,name,manifest_content,status FROM public.workspace_extensions WHERE workspace_id=$1 AND id=$2 AND extension_type='agent_skill' FOR SHARE",
+        [body.workspaceId, body.extensionId]
+      );
+      const extension = extensionResult.rows[0];
+      if (!extension || extension.status !== 'saved') throw apiError(404, 'SAVED_SKILL_NOT_FOUND', 'A saved Agent Skill was not found in this workspace.');
+      const contentBytes = Buffer.byteLength(extension.manifest_content, 'utf8');
+      const current = await db.query(
+        "SELECT COUNT(*)::int AS count,COALESCE(SUM(octet_length(e.manifest_content)),0)::int AS bytes FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' AND a.extension_id<>$3",
+        [body.workspaceId, req.params.agentId, body.extensionId]
+      );
+      if (current.rows[0].count >= 3 || current.rows[0].bytes + contentBytes > 24000) {
+        throw apiError(409, 'AGENT_SKILL_LIMIT_REACHED', 'An agent can have at most 3 active skills and 24 KB of combined skill instructions.');
+      }
+      const result = await db.query(
+        "INSERT INTO public.agent_skill_assignments (workspace_id,agent_id,extension_id,assigned_by,status) VALUES ($1,$2,$3,$4,'active') ON CONFLICT (workspace_id,agent_id,extension_id) DO UPDATE SET assigned_by=EXCLUDED.assigned_by,status='active',updated_at=now() RETURNING id,status,created_at,updated_at",
+        [body.workspaceId, req.params.agentId, body.extensionId, req.auth.userId]
+      );
+      await db.query(
+        "INSERT INTO public.workspace_extension_events (workspace_id,extension_id,actor_user_id,event_type,details) VALUES ($1,$2,$3,'skill_assigned',$4::jsonb)",
+        [body.workspaceId, body.extensionId, req.auth.userId, JSON.stringify({ agentId: agent.id, agentName: agent.name, skillName: extension.name })]
+      );
+      return { ...result.rows[0], agentId: agent.id, agentName: agent.name, extensionId: extension.id, skillName: extension.name };
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(201).json({ assignment });
+  }));
+
+  router.delete('/agents/:agentId/skills/:extensionId', authenticate, asyncRoute(async (req, res) => {
+    requireAuth(req);
+    assertSameOrigin(req);
+    const body = req.body || {};
+    validateWorkspace(body.workspaceId);
+    if (body.confirmed !== true) throw apiError(400, 'UNASSIGNMENT_CONFIRMATION_REQUIRED', 'Confirm that you want to remove this skill from the agent.');
+    if (typeof req.params.agentId !== 'string' || !UUID.test(req.params.agentId) ||
+        typeof req.params.extensionId !== 'string' || !UUID.test(req.params.extensionId)) {
+      throw apiError(400, 'INVALID_ASSIGNMENT', 'Agent or extension ID is invalid.');
+    }
+    const assignment = await databaseContext.withWorkspaceTransaction(req.auth.userId, body.workspaceId, async (db, membership) => {
+      requireWorkspaceAdmin(membership?.role);
+      const result = await db.query(
+        "UPDATE public.agent_skill_assignments SET status='removed',updated_at=now() WHERE workspace_id=$1 AND agent_id=$2 AND extension_id=$3 AND status='active' RETURNING id,status,agent_id,extension_id",
+        [body.workspaceId, req.params.agentId, req.params.extensionId]
+      );
+      if (result.rowCount !== 1) throw apiError(404, 'AGENT_SKILL_ASSIGNMENT_NOT_FOUND', 'Active skill assignment was not found.');
+      await db.query(
+        "INSERT INTO public.workspace_extension_events (workspace_id,extension_id,actor_user_id,event_type,details) VALUES ($1,$2,$3,'skill_unassigned',$4::jsonb)",
+        [body.workspaceId, req.params.extensionId, req.auth.userId, JSON.stringify({ agentId: req.params.agentId })]
+      );
+      return result.rows[0];
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ assignment });
   }));
 
   router.post('/skills/install', authenticate, asyncRoute(async (req, res) => {
