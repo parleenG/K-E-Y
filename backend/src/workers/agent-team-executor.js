@@ -1,0 +1,225 @@
+const MAX_ROUNDS = 2;
+const MAX_CRITICS = 3;
+const MAX_TEAM_CALLS = 16;
+const MAX_CONTEXT_CHARS = 40000;
+
+function asText(value, limit = 200000) {
+  return typeof value === 'string' ? value.slice(0, limit) : '';
+}
+
+function parseJsonObject(text) {
+  const source = asText(text, 20000).trim();
+  const start = source.indexOf('{');
+  const end = source.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const value = JSON.parse(source.slice(start, end + 1));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringList(value, limit = 8) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => typeof item === 'string' && item.trim())
+    .slice(0, limit).map((item) => item.trim().slice(0, 1000));
+}
+
+export function normalizeAgentCritique(result) {
+  const parsed = parseJsonObject(result?.text);
+  if (!parsed || !['accept', 'revise'].includes(parsed.verdict)) {
+    return {
+      valid: false,
+      verdict: 'revise',
+      blocking: true,
+      objections: ['Critic did not return the required structured review.'],
+      evidenceGaps: []
+    };
+  }
+  const verdict = parsed.verdict;
+  return {
+    valid: true,
+    verdict,
+    blocking: typeof parsed.blocking === 'boolean' ? parsed.blocking : verdict !== 'accept',
+    objections: stringList(parsed.objections),
+    evidenceGaps: stringList(parsed.evidenceGaps)
+  };
+}
+
+export function evaluateAgentConsensus(reviews) {
+  const normalized = Array.isArray(reviews) ? reviews.map((review) => review?.valid === undefined
+    ? normalizeAgentCritique(review)
+    : review) : [];
+  const count = normalized.length;
+  const threshold = Math.floor(count / 2) + 1;
+  const acceptedVotes = normalized.filter((review) => review.valid && review.verdict === 'accept').length;
+  const blockingReviews = normalized.filter((review) => !review.valid || review.blocking || review.verdict !== 'accept').length;
+  const objections = normalized.flatMap((review) => review.objections || []).slice(0, 24);
+  const evidenceGaps = normalized.flatMap((review) => review.evidenceGaps || []).slice(0, 24);
+  return {
+    reached: count > 0 && acceptedVotes >= threshold && blockingReviews === 0,
+    acceptedVotes,
+    totalReviews: count,
+    requiredVotes: threshold,
+    blockingReviews,
+    objections,
+    evidenceGaps
+  };
+}
+
+export function createAgentTeamExecutor({ executeMember, emitProgress = async () => {} } = {}) {
+  if (typeof executeMember !== 'function') throw new TypeError('executeMember must be a function.');
+  if (typeof emitProgress !== 'function') throw new TypeError('emitProgress must be a function.');
+
+  return async function executeAgentTeam({ userId, workspaceId, runId, task, input }) {
+    const config = input?.agentTeam;
+    if (!config || typeof config !== 'object') {
+      const error = new Error('Agent team configuration is missing.');
+      error.code = 'INVALID_AGENT_TEAM';
+      throw error;
+    }
+    const critics = Array.isArray(config.critics) ? config.critics.slice(0, MAX_CRITICS) : [];
+    const maxRounds = Number.isInteger(config.maxRounds) ? Math.max(0, Math.min(MAX_ROUNDS, config.maxRounds)) : 1;
+    if (!critics.length) {
+      const error = new Error('An agent team requires at least one critic.');
+      error.code = 'INVALID_AGENT_TEAM';
+      throw error;
+    }
+
+    const sharedContext = [
+      typeof input.sharedContext === 'string' ? input.sharedContext : JSON.stringify(input.sharedContext || {}),
+      JSON.stringify(Array.isArray(task.dependencyResults) ? task.dependencyResults : [])
+    ].filter(Boolean).join('\n\n');
+    if (sharedContext.length > MAX_CONTEXT_CHARS) {
+      const error = new Error('Agent team shared context exceeds the safety limit.');
+      error.code = 'AGENT_TEAM_CONTEXT_TOO_LARGE';
+      throw error;
+    }
+
+    const callHistory = [];
+    const rounds = [];
+    let callIndex = 0;
+    const call = async (role, member, prompt, round = null) => {
+      if (callIndex >= MAX_TEAM_CALLS) {
+        const error = new Error('Agent team exceeded its bounded model-call budget.');
+        error.code = 'AGENT_TEAM_CALL_LIMIT';
+        throw error;
+      }
+      const routeIndexOffset = callIndex * 4;
+      callIndex += 1;
+      await emitProgress({ userId, workspaceId, runId, taskId: task.id, stage: role, status: 'started', round });
+      const result = await executeMember({ userId, workspaceId, runId, task, role, member, prompt, routeIndexOffset });
+      const safeResult = {
+        role,
+        provider: result?.provider || null,
+        providerConnectionId: result?.providerConnectionId || member.providerConnectionId,
+        model: result?.model || member.modelId,
+        latencyMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
+        text: asText(result?.text)
+      };
+      callHistory.push(safeResult);
+      await emitProgress({ userId, workspaceId, runId, taskId: task.id, stage: role, status: 'completed', round });
+      return safeResult;
+    };
+
+    const objective = asText(task.instructions || task.title, 50000);
+    const planner = await call('planner', config.planner, [
+      'Create a concise, evidence-aware execution plan for the task.',
+      'Return objectives, ordered steps, assumptions, validation criteria, and risks.',
+      'Do not claim that work has been executed.',
+      'Task: ' + task.title,
+      'Instructions: ' + objective,
+      'Shared context: ' + sharedContext
+    ].join('\n\n'));
+
+    let work = await call('executor', config.executor, [
+      'Execute the task using the planner output and supplied context.',
+      'Return the work product, evidence used, validation performed, and remaining uncertainty.',
+      'Do not fabricate tool execution or external verification.',
+      'Task: ' + task.title,
+      'Plan: ' + planner.text,
+      'Shared context: ' + sharedContext
+    ].join('\n\n'));
+
+    let consensus = null;
+    for (let round = 0; round <= maxRounds; round += 1) {
+      const reviewCalls = critics.map((member, index) => ({
+        member,
+        index,
+        routeIndexOffset: (callIndex + index) * 4
+      }));
+      const reviewResults = await Promise.all(reviewCalls.map(({ member, index }) => call('critic-' + (index + 1), member, [
+        'Independently review the proposed work against the task and validation criteria.',
+        'Return ONLY JSON with keys verdict ("accept" or "revise"), blocking (boolean), objections (string array), and evidenceGaps (string array).',
+        'Use verdict "revise" when a material issue remains. Set blocking true for any issue that prevents safe acceptance.',
+        'Do not agree merely because another reviewer agrees.',
+        'Task: ' + task.title,
+        'Plan: ' + planner.text,
+        'Proposed work: ' + work.text,
+        'Shared context: ' + sharedContext
+      ].join('\n\n'), round)));
+      const reviews = reviewResults.map(normalizeAgentCritique);
+      consensus = evaluateAgentConsensus(reviews);
+      rounds.push({ round, reviews, consensus });
+      await emitProgress({
+        userId, workspaceId, runId, taskId: task.id,
+        stage: 'consensus', status: consensus.reached ? 'reached' : 'unresolved',
+        round, acceptedVotes: consensus.acceptedVotes, totalReviews: consensus.totalReviews
+      });
+      if (consensus.reached || round === maxRounds) break;
+      work = await call('executor-revision', config.executor, [
+        'Revise the work in response to the reviewers. Resolve valid objections and explicitly explain any objection that cannot be resolved.',
+        'Return the complete revised work and its validation status.',
+        'Current work: ' + work.text,
+        'Reviewer objections: ' + JSON.stringify(consensus.objections),
+        'Evidence gaps: ' + JSON.stringify(consensus.evidenceGaps),
+        'Task: ' + task.title,
+        'Shared context: ' + sharedContext
+      ].join('\n\n'), round);
+    }
+
+    let arbitration = null;
+    if (!consensus?.reached) {
+      arbitration = await call('arbiter', config.arbiter, [
+        'Resolve the remaining disagreement using the task criteria and available evidence.',
+        'Do not manufacture consensus. Preserve unresolved dissent and identify any material uncertainty.',
+        'Return the decision, rationale, accepted objections, rejected objections with reasons, and remaining risks.',
+        'Current work: ' + work.text,
+        'Review history: ' + JSON.stringify(rounds),
+        'Task: ' + task.title,
+        'Shared context: ' + sharedContext
+      ].join('\n\n'));
+      await emitProgress({ userId, workspaceId, runId, taskId: task.id, stage: 'arbitration', status: 'completed' });
+    }
+
+    const synthesis = await call('synthesizer', config.synthesizer, [
+      'Produce the final user-facing result from the plan, work, review history, and arbitration if present.',
+      'Preserve important caveats and unresolved dissent. Do not claim consensus if the consensus engine did not reach it.',
+      'Separate completed work, validation, assumptions, and remaining risks where relevant.',
+      'Plan: ' + planner.text,
+      'Work: ' + work.text,
+      'Review history: ' + JSON.stringify(rounds),
+      'Arbitration: ' + (arbitration?.text || 'Not required; reviewer consensus was reached.'),
+      'Task: ' + task.title
+    ].join('\n\n'));
+
+    return {
+      text: synthesis.text,
+      provider: 'agent_team',
+      model: 'compound-agent-team',
+      team: {
+        consensus,
+        arbitrationUsed: Boolean(arbitration),
+        rounds,
+        calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs }) => ({
+          role, provider, providerConnectionId, model, latencyMs
+        })),
+        planner: planner.text,
+        executor: work.text,
+        arbitration: arbitration?.text || null,
+        final: synthesis.text
+      }
+    };
+  };
+}
