@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
-import { withWorkspaceTransaction } from '../db/pool.js';
+import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
 
 const CATEGORIES = new Set(['all','skills','mcp','plugins','integrations']);
 const SORTS = new Set(['stars','updated','forks']);
@@ -174,7 +174,7 @@ function requireWorkspaceAdmin(role) {
 export function createExtensionsRouter({
   fetchImpl = globalThis.fetch,
   now = () => Date.now(),
-  databaseContext = { withWorkspaceTransaction },
+  databaseContext = { withUserTransaction, withWorkspaceTransaction },
   authMiddleware,
   production = false,
   webOrigin = process.env.WEB_ORIGIN || 'http://localhost:5173'
