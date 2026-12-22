@@ -102,7 +102,7 @@ test('Agent Skill manifest parser enforces required frontmatter and directory id
 test('GitHub skill inspection pins the commit and returns verified manifest metadata', async (t) => {
   const { fetchImpl, calls } = createGitHubFetch();
   const base = await withApi(t, { fetchImpl });
-  const response = await fetch(base + '/api/v1/extensions/github/acme/skills');
+  const response = await fetch(base + '/api/v1/extensions/github/acme/skills/skills');
   const body = await response.json();
 
   assert.equal(response.status, 200);
