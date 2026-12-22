@@ -97,7 +97,7 @@ jobs:
           script: |
             const fs = require('fs');
             const marker = '<!-- key-orchestration-benchmark -->';
-            const body = marker + '\\n' + fs.readFileSync('artifacts/orchestration-benchmark/scorecard.md', 'utf8');
+            const body = marker + '\n' + fs.readFileSync('artifacts/orchestration-benchmark/scorecard.md', 'utf8');
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
             const comments = await github.rest.issues.listComments({ owner, repo, issue_number, per_page: 100 });
