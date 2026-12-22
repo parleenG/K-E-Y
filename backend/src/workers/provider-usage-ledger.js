@@ -77,7 +77,7 @@ export function createProviderUsageLedger({ databaseContext } = {}) {
       providerConnectionId, provider, modelId
     }) {
       if (!Number.isInteger(attemptNumber) || attemptNumber < 1) throw new TypeError('attemptNumber must be a positive integer.');
-      if (!Number.isInteger(routeIndex) || routeIndex < 0 || routeIndex > 3) throw new TypeError('routeIndex must be between 0 and 3.');
+      if (!Number.isInteger(routeIndex) || routeIndex < 0 || routeIndex > 63) throw new TypeError('routeIndex must be between 0 and 63.');
       return databaseContext.withWorkspaceTransaction(userId, workspaceId, async (db) => {
         const inserted = await db.query(
           `INSERT INTO provider_usage_events
