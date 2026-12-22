@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeAgentTeamConfig } from '../src/routes/runs.js';
+
+const providerId = '11111111-1111-4111-8111-111111111111';
+const member = (role) => ({
+  providerConnectionId: providerId,
+  modelId: 'model-' + role,
+  instructions: 'Use evidence and report uncertainty.'
+});
+const validTeam = () => ({
+  planner: member('planner'),
+  executor: member('executor'),
+  critics: [member('critic-a'), member('critic-b')],
+  synthesizer: member('synthesizer'),
+  arbiter: member('arbiter'),
+  maxRounds: 2,
+  sharedContext: { project: 'K.E.Y', constraints: ['workspace scoped'] }
+});
+
+test('normalizes the required planner, executor, critics, synthesizer and arbiter roles', () => {
+  const result = normalizeAgentTeamConfig(validTeam());
+  assert.equal(result.planner.role, 'planner');
+  assert.equal(result.executor.role, 'executor');
+  assert.equal(result.critics.length, 2);
+  assert.equal(result.synthesizer.role, 'synthesizer');
+  assert.equal(result.arbiter.role, 'arbiter');
+  assert.equal(result.maxRounds, 2);
+});
+
+test('rejects missing roles, missing providers and invalid model bindings', () => {
+  const missingArbiter = validTeam();
+  delete missingArbiter.arbiter;
+  assert.throws(() => normalizeAgentTeamConfig(missingArbiter), { code: 'INVALID_AGENT_TEAM' });
+
+  const invalidProvider = validTeam();
+  invalidProvider.executor.providerConnectionId = 'not-a-uuid';
+  assert.throws(() => normalizeAgentTeamConfig(invalidProvider), { code: 'INVALID_AGENT_TEAM' });
+
+  const invalidModel = validTeam();
+  invalidModel.synthesizer.modelId = '';
+  assert.throws(() => normalizeAgentTeamConfig(invalidModel), { code: 'INVALID_AGENT_TEAM' });
+});
+
+test('bounds critic count and revision rounds', () => {
+  const noCritics = validTeam();
+  noCritics.critics = [];
+  assert.throws(() => normalizeAgentTeamConfig(noCritics), { code: 'INVALID_AGENT_TEAM' });
+
+  const tooManyCritics = validTeam();
+  tooManyCritics.critics = [member('a'), member('b'), member('c'), member('d')];
+  assert.throws(() => normalizeAgentTeamConfig(tooManyCritics), { code: 'INVALID_AGENT_TEAM' });
+
+  const tooManyRounds = validTeam();
+  tooManyRounds.maxRounds = 3;
+  assert.throws(() => normalizeAgentTeamConfig(tooManyRounds), { code: 'INVALID_AGENT_TEAM' });
+});
+
+test('bounds role instructions and shared context', () => {
+  const longInstructions = validTeam();
+  longInstructions.planner.instructions = 'x'.repeat(4001);
+  assert.throws(() => normalizeAgentTeamConfig(longInstructions), { code: 'INVALID_AGENT_TEAM' });
+
+  const longContext = validTeam();
+  longContext.sharedContext = 'x'.repeat(16001);
+  assert.throws(() => normalizeAgentTeamConfig(longContext), { code: 'INVALID_AGENT_TEAM' });
+});
