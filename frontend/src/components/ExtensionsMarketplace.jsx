@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Search, Star, GitFork, ExternalLink, BookOpen, Download, ShieldCheck, AlertTriangle, ChevronLeft, ChevronRight, Loader2, Puzzle, Server, Sparkles, Plug, X } from 'lucide-react';
 
 const CATEGORIES = [
@@ -90,13 +90,6 @@ export default function ExtensionsMarketplace() {
   const [error, setError] = useState('');
   const [guide, setGuide] = useState(null);
   const [sort, setSort] = useState('stars');
-
-  const activeCategory = CATEGORIES.find((item) => item.id === category) || CATEGORIES[0];
-  const searchQuery = useMemo(() => {
-    const base = query.trim() || activeCategory.query;
-    const qualifier = category === 'skills' ? ' (SKILL.md OR agent-skills OR skills)' : category === 'mcp' ? ' (MCP OR model-context-protocol)' : category === 'plugins' ? ' (plugin OR extension)' : category === 'integrations' ? ' (integration OR connector)' : '';
-    return base + qualifier + ' fork:false';
-  }, [query, activeCategory.query, category]);
 
   const loadRepositories = useCallback(async (signal) => {
     setLoading(true);
