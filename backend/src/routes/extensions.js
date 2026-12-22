@@ -81,14 +81,12 @@ export function parseSkillManifest(content, skillPath) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) throw apiError(422, 'INVALID_SKILL_MANIFEST', 'SKILL.md must begin with YAML frontmatter.');
   const lines = match[1].split(/\r?\n/);
-  const nameLines = lines.filter((line) => /^name\\s*:/.test(line));
-  const descriptionLines = lines.map((line, index) => ({ line, index })).filter(({ line }) => /^description\\s*:/.test(line));
+  const nameLines = lines.filter((line) => /^name\s*:/.test(line));
+  const descriptionLines = lines.map((line, index) => ({ line, index })).filter(({ line }) => /^description\s*:/.test(line));
   const nameLine = nameLines[0];
   const descriptionIndex = descriptionLines[0]?.index ?? -1;
   if (nameLines.length !== 1 || descriptionLines.length !== 1) {
     throw apiError(422, 'INVALID_SKILL_MANIFEST', 'Skill frontmatter must include exactly one name and description.');
-  }
-    throw apiError(422, 'INVALID_SKILL_MANIFEST', 'Skill frontmatter must include both name and description.');
   }
   const name = parseYamlScalar(nameLine.slice(nameLine.indexOf(':') + 1));
   const rawDescription = lines[descriptionIndex].slice(lines[descriptionIndex].indexOf(':') + 1).trim();
@@ -96,10 +94,10 @@ export function parseSkillManifest(content, skillPath) {
   if (/^[|>][+-]?$/.test(rawDescription)) {
     const continuation = [];
     for (const line of lines.slice(descriptionIndex + 1)) {
-      if (line && !/^\\s/.test(line)) break;
+      if (line && !/^\s/.test(line)) break;
       if (line.trim()) continuation.push(line.trim());
     }
-    description = continuation.join(rawDescription.startsWith('>') ? ' ' : '\\n').trim();
+    description = continuation.join(rawDescription.startsWith('>') ? ' ' : '\n').trim();
   } else {
     description = parseYamlScalar(rawDescription);
   }
@@ -153,12 +151,11 @@ function createGitHubClient(fetchImpl) {
     if (data.type !== 'file' || data.encoding !== 'base64' || typeof data.content !== 'string') {
       throw apiError(422, 'INVALID_SKILL_MANIFEST', 'GitHub did not return a readable text file.');
     }
-    const bytes = Buffer.from(data.content.replace(/\\s/g, ''), 'base64');
+    const bytes = Buffer.from(data.content.replace(/\s/g, ''), 'base64');
     let content;
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { throw apiError(422, 'INVALID_SKILL_MANIFEST', 'SKILL.md must contain valid UTF-8 text.'); }
     if (!Number.isSafeInteger(Number(data.size)) || bytes.byteLength !== Number(data.size) || bytes.byteLength > MAX_SKILL_BYTES) {
-      throw apiError(422, 'INVALID_SKILL_MANIFEST', 'The skill file size is invalid or exceeds 64 KiB.');
       throw apiError(422, 'INVALID_SKILL_MANIFEST', 'The skill file size is invalid or exceeds 64 KiB.');
     }
     return content;
