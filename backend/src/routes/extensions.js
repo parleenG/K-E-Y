@@ -319,7 +319,7 @@ export function createExtensionsRouter({
     validateWorkspace(workspaceId);
     const extensions = await databaseContext.withWorkspaceTransaction(req.auth.userId, workspaceId, async (db) => {
       const result = await db.query(
-        "SELECT e.id,e.extension_type,e.repository_full_name,e.repository_url,e.commit_sha,e.manifest_path,e.manifest_sha256,e.name,e.description,e.license_spdx_id,e.status,e.created_at,e.updated_at,COALESCE((SELECT json_agg(json_build_object('agentId',a.agent_id,'agentName',ag.name)) FROM public.agent_skill_assignments a JOIN public.agents ag ON ag.workspace_id=a.workspace_id AND ag.id=a.agent_id WHERE a.workspace_id=e.workspace_id AND a.extension_id=e.id AND a.status='active'),'[]'::json) AS assigned_agents FROM public.workspace_extensions e WHERE e.workspace_id=$1 AND e.status<>'removed' ORDER BY e.created_at DESC,e.id",
+        "SELECT e.id,e.extension_type,e.repository_full_name,e.repository_url,e.commit_sha,e.manifest_path,e.manifest_sha256,e.name,e.description,e.license_spdx_id,e.status,e.created_at,e.updated_at,COALESCE((SELECT json_agg(json_build_object('agentId',a.agent_id,'agentName',ag.name)) FROM public.agent_skill_assignments a JOIN public.agents ag ON ag.workspace_id=a.workspace_id AND ag.id=a.agent_id WHERE a.workspace_id=e.workspace_id AND a.extension_id=e.id AND a.status='active' AND e.status='saved'),'[]'::json) AS assigned_agents FROM public.workspace_extensions e WHERE e.workspace_id=$1 AND e.status<>'removed' ORDER BY e.created_at DESC,e.id",
         [workspaceId]
       );
       return result.rows;
@@ -477,6 +477,16 @@ export function createExtensionsRouter({
         [workspaceId, req.params.id]
       );
       if (result.rowCount !== 1) throw apiError(404, 'EXTENSION_NOT_FOUND', 'Saved skill was not found in this workspace.');
+      const unassigned = await db.query(
+        "UPDATE public.agent_skill_assignments SET status='removed',updated_at=now() WHERE workspace_id=$1 AND extension_id=$2 AND status='active' RETURNING agent_id",
+        [workspaceId, req.params.id]
+      );
+      for (const assignment of unassigned.rows) {
+        await db.query(
+          "INSERT INTO public.workspace_extension_events (workspace_id,extension_id,actor_user_id,event_type,details) VALUES ($1,$2,$3,'skill_unassigned',$4::jsonb)",
+          [workspaceId, req.params.id, req.auth.userId, JSON.stringify({ agentId: assignment.agent_id, reason: 'skill_uninstalled' })]
+        );
+      }
       await db.query(
         "INSERT INTO public.workspace_extension_events (workspace_id,extension_id,actor_user_id,event_type,details) VALUES ($1,$2,$3,'skill_uninstalled',$4::jsonb)",
         [workspaceId, req.params.id, req.auth.userId, JSON.stringify({ name: result.rows[0].name, repository: result.rows[0].repository_full_name })]
