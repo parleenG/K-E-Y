@@ -106,10 +106,10 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         error.code = 'AGENT_TEAM_CALL_LIMIT';
         throw error;
       }
-      const routeIndexOffset = callIndex * 4;
+      const currentCallIndex = callIndex;
       callIndex += 1;
       await emitProgress({ userId, workspaceId, runId, taskId: task.id, stage: role, status: 'started', round });
-      const result = await executeMember({ userId, workspaceId, runId, task, role, member, prompt, routeIndexOffset });
+      const result = await executeMember({ userId, workspaceId, runId, task, role, member, prompt, callIndex: currentCallIndex });
       const safeResult = {
         role,
         provider: result?.provider || null,
@@ -117,6 +117,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         model: result?.model || member.modelId,
         latencyMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
         fallbackUsed: Boolean(result?.fallbackUsed),
+        callIndex: currentCallIndex,
         text: asText(result?.text)
       };
       callHistory.push(safeResult);
@@ -214,7 +215,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         arbitrationUsed: Boolean(arbitration),
         rounds,
         calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs }) => ({
-          role, provider, providerConnectionId, model, latencyMs, fallbackUsed
+          role, provider, providerConnectionId, model, latencyMs, fallbackUsed, callIndex
         })),
         planner: planner.text,
         executor: work.text,
