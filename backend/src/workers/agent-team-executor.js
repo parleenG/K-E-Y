@@ -79,10 +79,15 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
       error.code = 'INVALID_AGENT_TEAM';
       throw error;
     }
-    const critics = Array.isArray(config.critics) ? config.critics.slice(0, MAX_CRITICS) : [];
-    const maxRounds = Number.isInteger(config.maxRounds) ? Math.max(0, Math.min(MAX_ROUNDS, config.maxRounds)) : 1;
-    if (!critics.length) {
-      const error = new Error('An agent team requires at least one critic.');
+    const critics = Array.isArray(config.critics) ? config.critics : [];
+    const maxRounds = config.maxRounds === undefined ? 1 : config.maxRounds;
+    const requiredMembers = [config.planner, config.executor, config.synthesizer, config.arbiter, ...critics];
+    if (critics.length < 1 || critics.length > MAX_CRITICS
+      || !Number.isInteger(maxRounds) || maxRounds < 0 || maxRounds > MAX_ROUNDS
+      || requiredMembers.some((member) => !member
+        || typeof member.providerConnectionId !== 'string'
+        || typeof member.modelId !== 'string' || !member.modelId.trim())) {
+      const error = new Error('Agent team configuration is incomplete or exceeds its limits.');
       error.code = 'INVALID_AGENT_TEAM';
       throw error;
     }
