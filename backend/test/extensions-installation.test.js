@@ -130,7 +130,7 @@ test('saving a skill requires explicit confirmation and persists only the pinned
     withWorkspaceTransaction: async (_user, _workspace, operation) => operation({
       query: async (sql, values) => {
         statements.push({ sql, values });
-        if (sql.includes('INSERT INTO workspace_extensions')) return { rows: [saved], rowCount: 1 };
+        if (sql.includes('INSERT INTO public.workspace_extensions')) return { rows: [saved], rowCount: 1 };
         return { rows: [], rowCount: 1 };
       }
     }, { role: 'owner' })
@@ -154,8 +154,8 @@ test('saving a skill requires explicit confirmation and persists only the pinned
   assert.equal(response.status, 201);
   assert.equal(body.extension.name, 'code-review');
   assert.equal(body.extension.status, 'saved');
-  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO workspace_extensions')));
-  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO workspace_extension_events')));
+  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO public.workspace_extensions')));
+  assert.ok(statements.some((entry) => entry.sql.includes('INSERT INTO public.workspace_extension_events')));
   assert.equal(JSON.stringify(statements).includes('apiKey'), false);
 });
 
