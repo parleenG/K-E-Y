@@ -90,6 +90,7 @@ jobs:
           retention-days: 30
 
       - name: Publish scorecard on pull request
+        continue-on-error: true
         if: ${{ github.event_name == 'pull_request' && always() && hashFiles('artifacts/orchestration-benchmark/scorecard.md') != '' }}
         uses: actions/github-script@v7
         with:
