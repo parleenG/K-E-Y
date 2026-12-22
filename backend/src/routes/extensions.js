@@ -14,8 +14,9 @@ const CATEGORY_QUERY = {
 };
 const CACHE_TTL_MS = 30_000;
 const MAX_SKILL_BYTES = 64 * 1024;
-const MAX_SKILL_CANDIDATES = 20;
+const MAX_SKILL_CANDIDATES = 10;
 const cache = new Map();
+const inspectionCache = new Map();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA40 = /^[a-f0-9]{40}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
@@ -255,6 +256,12 @@ export function createExtensionsRouter({
   router.get('/github/:owner/:repo/skills', asyncRoute(async (req, res) => {
     if (typeof fetchImpl !== 'function') throw apiError(503, 'SEARCH_UNAVAILABLE', 'GitHub inspection is unavailable.');
     const repository = validateRepository(req.params.owner, req.params.repo);
+    const inspectionKey = repository.fullName.toLowerCase();
+    const cachedInspection = inspectionCache.get(inspectionKey);
+    if (cachedInspection && cachedInspection.expiresAt > now()) {
+      res.setHeader('Cache-Control', 'private, max-age=15');
+      return res.json(cachedInspection.payload);
+    }
     const repoData = await github.repository(repository.owner, repository.repo);
     const commitData = await github.json('/repos/' + encodeURIComponent(repository.owner) + '/' +
       encodeURIComponent(repository.repo) + '/commits/' + encodeURIComponent(repoData.default_branch));
@@ -277,21 +284,27 @@ export function createExtensionsRouter({
           ...manifest,
           path: skillPath,
           byteLength: Buffer.byteLength(content, 'utf8'),
-          manifestSha256: createHash('sha256').update(content, 'utf8').digest('hex'),\n          preview: content.slice(0, 4000),\n          previewTruncated: content.length > 4000
+          manifestSha256: createHash('sha256').update(content, 'utf8').digest('hex'),
+          preview: content.slice(0, 4000),
+          previewTruncated: content.length > 4000
         });
       } catch (error) {
         if (error.status === 503) throw error;
         // Unsupported or malformed skills are omitted, never silently installable.
       }
     }
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({
+    const payload = {
       repository: repository.fullName,
       repositoryUrl: repoData.html_url,
       defaultBranch: repoData.default_branch,
       commitSha,
       license: repoData.license ? { spdxId: repoData.license.spdx_id, name: repoData.license.name } : null,
       skills
+    };
+    inspectionCache.set(inspectionKey, { expiresAt: now() + CACHE_TTL_MS, payload });
+    if (inspectionCache.size > 100) inspectionCache.delete(inspectionCache.keys().next().value);
+    res.setHeader('Cache-Control', 'private, max-age=15');
+    return res.json(payload);
     });
   }));
 
@@ -316,6 +329,9 @@ export function createExtensionsRouter({
     const body = req.body || {};
     validateWorkspace(body.workspaceId);
     if (body.confirmed !== true) throw apiError(400, 'INSTALL_CONFIRMATION_REQUIRED', 'Confirm that you reviewed this skill before saving it.');
+    await databaseContext.withWorkspaceTransaction(req.auth.userId, body.workspaceId, async (_db, membership) => {
+      requireWorkspaceAdmin(membership?.role);
+    });
     const repository = validateRepositoryFullName(body.repositoryFullName);
     const commitSha = validateCommitSha(body.commitSha);
     const skillPath = validateSkillPath(body.skillPath);
