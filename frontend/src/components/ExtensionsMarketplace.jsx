@@ -162,19 +162,21 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
   const [assigningSkill, setAssigningSkill] = useState(null);
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const [assignmentConfirmed, setAssignmentConfirmed] = useState(false);
-  const [assignmentError, setAssignmentError] = useState('');
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
   const [pendingUnassign, setPendingUnassign] = useState(null);
   const [unassigning, setUnassigning] = useState(false);
-
-  const canSave = Boolean(authUser && workspaceId && UUID.test(workspaceId));
+  const canSave = Boolean(authUser?.id && UUID.test(workspaceId || ''));
 
   const loadRepositories = useCallback(async (signal) => {
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({ category, q: query, sort, page: String(page) });
-      const response = await fetch('/api/v1/extensions/github/search?' + params.toString(), { signal });
+      const params = new URLSearchParams({ q: query.trim(), category, sort, page: String(page) });
+      const response = await fetch('/api/v1/extensions/github/search?' + params.toString(), {
+        headers: { Accept: 'application/json' },
+        signal
+      });
       const data = await readApiResponse(response);
       setRepositories(Array.isArray(data.items) ? data.items : []);
     } catch (err) {
@@ -238,26 +240,27 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
   };
 
   const saveSkill = async (skill) => {
-    if (!canSave || !reviewed[skill.path]) return;
+    if (!canSave || !inspection) return;
     setSavingPath(skill.path);
-    setInspectionError('');
+    setNotice('');
     try {
       const response = await fetch('/api/v1/extensions/skills/install', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          workspaceId, repository: inspection.repository, repositoryUrl: inspection.repositoryUrl,
-          commitSha: inspection.commitSha, manifestPath: skill.path, manifestSha256: skill.manifestSha256,
+          workspaceId,
+          repositoryFullName: inspection.repository,
+          commitSha: inspection.commitSha,
+          skillPath: skill.path,
+          manifestSha256: skill.manifestSha256,
           confirmed: true
         })
       });
       await readApiResponse(response);
-      setNotice('Saved ' + skill.name + ' to the workspace library. Assign it to an agent to activate it.');
-      setInspection(null);
-      setInspectionError('');
+      setReviewed((previous) => ({ ...previous, [skill.path]: false }));
+      setNotice('Saved ' + skill.name + ' to your workspace library. It is not automatically activated for agents.');
       await loadInstalledSkills();
-      setView('library');
     } catch (err) {
       setInspectionError(err.message || 'Unable to save this skill.');
     } finally {
@@ -270,32 +273,34 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
     setSelectedAgentId('');
     setAssignmentConfirmed(false);
     setAssignmentError('');
-    setAgentOptions([]);
     setAgentOptionsLoading(true);
     try {
-      const response = await fetch('/api/v1/workspace/agents?workspaceId=' + encodeURIComponent(workspaceId), { credentials: 'include' });
+      const params = new URLSearchParams({ workspaceId });
+      const response = await fetch('/api/v1/workspace/agents?' + params.toString(), { credentials: 'include' });
       const data = await readApiResponse(response);
-      setAgentOptions(Array.isArray(data.agents) ? data.agents : []);
+      setAgentOptions(Array.isArray(data.agents) ? data.agents.filter((agent) => !['disabled', 'archived'].includes(agent.status)) : []);
     } catch (err) {
       setAssignmentError(err.message || 'Unable to load workspace agents.');
+      setAgentOptions([]);
     } finally {
       setAgentOptionsLoading(false);
     }
   };
 
   const assignSkillToAgent = async () => {
-    if (!canSave || !assigningSkill || !selectedAgentId || !assignmentConfirmed || assignmentSaving) return;
+    if (!assigningSkill || !selectedAgentId || !assignmentConfirmed) return;
     setAssignmentSaving(true);
     setAssignmentError('');
     try {
       const response = await fetch('/api/v1/extensions/agents/' + encodeURIComponent(selectedAgentId) + '/skills', {
-        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspaceId, extensionId: assigningSkill.id, confirmed: true })
       });
       await readApiResponse(response);
+      setNotice('Assigned ' + assigningSkill.name + ' to the selected agent. The skill applies only to that agent’s future tasks.');
       setAssigningSkill(null);
-      setAssignmentConfirmed(false);
-      setNotice('Assigned ' + assigningSkill.name + ' to the selected agent.');
       await loadInstalledSkills();
     } catch (err) {
       setAssignmentError(err.message || 'Unable to assign this skill.');
@@ -305,12 +310,14 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
   };
 
   const unassignSkillFromAgent = async () => {
-    if (!canSave || !pendingUnassign || unassigning) return;
+    if (!pendingUnassign) return;
     setUnassigning(true);
     setLibraryError('');
     try {
       const response = await fetch('/api/v1/extensions/agents/' + encodeURIComponent(pendingUnassign.agentId) + '/skills/' + encodeURIComponent(pendingUnassign.skillId), {
-        method: 'DELETE', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspaceId, confirmed: true })
       });
       await readApiResponse(response);
