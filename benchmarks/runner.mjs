@@ -6,7 +6,10 @@ const root = resolve(import.meta.dirname, '..');
 const options = new Map();
 for (let index = 2; index < process.argv.length; index += 1) {
   const key = process.argv[index];
-  if (key.startsWith('--')) options.set(key.slice(2), process.argv[index + 1] ?? 'true'), index += 1;
+  if (key.startsWith('--')) {
+    options.set(key.slice(2), process.argv[index + 1] ?? 'true');
+    index += 1;
+  }
 }
 const option = (name, fallback) => options.has(name) ? options.get(name) : fallback;
 const suite = option('suite', 'smoke');
@@ -57,17 +60,19 @@ function aggregate(results) {
   }
   return [...grouped.entries()].map(([key, items]) => {
     const parts = key.split('|');
-    const provider = parts[0];
-    const contextMode = parts[1];
     const sum = (field) => items.reduce((total, item) => total + (Number(item[field]) || 0), 0);
     const priced = items.filter((item) => Number.isFinite(item.costUsd));
     const totalCost = priced.length === items.length ? priced.reduce((total, item) => total + item.costUsd, 0) : null;
     return {
-      provider, contextMode, runs: items.length,
+      provider: parts[0],
+      contextMode: parts[1],
+      runs: items.length,
       passed: items.filter((item) => item.passed).length,
       passRate: items.length ? items.filter((item) => item.passed).length / items.length : 0,
       avgLatencyMs: items.length ? Math.round(sum('latencyMs') / items.length) : 0,
-      inputTokens: sum('inputTokens'), outputTokens: sum('outputTokens'),
+      inputTokens: sum('inputTokens'),
+      outputTokens: sum('outputTokens'),
+      fallbackSteps: sum('fallbackSteps'),
       costUsd: totalCost === null ? null : Number(totalCost.toFixed(6)),
       avgCostPerTaskUsd: totalCost === null || !items.length ? null : Number((totalCost / items.length).toFixed(6))
     };
@@ -85,8 +90,8 @@ function createMarkdown(scorecard, groups) {
     '',
     '## Provider and context scorecard',
     '',
-    '| Provider | Context | Pass rate | Avg latency | Input tokens | Output tokens | Total cost | Avg cost/task |',
-    '|---|---|---:|---:|---:|---:|---:|---:|'
+    '| Primary provider | Context | Pass rate | Avg latency | Input tokens | Output tokens | Fallback steps | Total cost | Avg cost/task |',
+    '|---|---|---:|---:|---:|---:|---:|---:|---:|'
   ];
   for (const row of groups) {
     const total = row.costUsd === null ? 'not configured' : '$' + row.costUsd.toFixed(6);
@@ -128,12 +133,21 @@ for (let index = 0; index < selected.length; index += 1) {
     if (costUsd !== null) accumulatedCost += costUsd;
     const evaluation = evaluate(item.task, outcome);
     results.push({
-      taskId: item.task.id, category: item.task.category, provider: item.provider,
-      contextMode: item.contextMode, status: outcome.status || 'failed',
-      passed: evaluation.passed, missingSignals: evaluation.missingSignals,
-      latencyMs, inputTokens, outputTokens, costUsd,
+      taskId: item.task.id,
+      category: item.task.category,
+      provider: item.provider,
+      contextMode: item.contextMode,
+      status: outcome.status || 'failed',
+      passed: evaluation.passed,
+      missingSignals: evaluation.missingSignals,
+      latencyMs,
+      inputTokens,
+      outputTokens,
+      costUsd,
       simulated: outcome.simulated === true,
-      usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated'),\n      fallbackSteps: Number(outcome.fallbackSteps) || 0, providersUsed: outcome.providersUsed || [item.provider]
+      usageBasis: outcome.usageBasis || (outcome.simulated ? 'synthetic' : 'estimated'),
+      fallbackSteps: Number(outcome.fallbackSteps) || 0,
+      providersUsed: outcome.providersUsed || [item.provider]
     });
     process.stdout.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ' + (evaluation.passed ? 'PASS' : 'FAIL') + '\n');
     if (costCap !== null && accumulatedCost > costCap) {
@@ -142,11 +156,21 @@ for (let index = 0; index < selected.length; index += 1) {
     }
   } catch (error) {
     results.push({
-      taskId: item.task.id, category: item.task.category, provider: item.provider,
-      contextMode: item.contextMode, status: 'failed', passed: false,
-      missingSignals: [], latencyMs: Date.now() - startedAt,
-      inputTokens: estimateTokens(item.task.objective), outputTokens: 0, costUsd: null,
-      simulated: adapterName === 'fixture', usageBasis: 'unavailable', fallbackSteps: 0, providersUsed: [],
+      taskId: item.task.id,
+      category: item.task.category,
+      provider: item.provider,
+      contextMode: item.contextMode,
+      status: 'failed',
+      passed: false,
+      missingSignals: [],
+      latencyMs: Date.now() - startedAt,
+      inputTokens: estimateTokens(item.task.objective),
+      outputTokens: 0,
+      costUsd: null,
+      simulated: adapterName === 'fixture',
+      usageBasis: 'unavailable',
+      fallbackSteps: 0,
+      providersUsed: [],
       error: String(error?.message || 'Benchmark adapter failed').slice(0, 180)
     });
     process.stderr.write('[' + (index + 1) + '/' + selected.length + '] ' + item.task.id + ' · ' + item.provider + ' · ' + item.contextMode + ' · ERROR\n');
@@ -155,13 +179,23 @@ for (let index = 0; index < selected.length; index += 1) {
 
 const groups = aggregate(results);
 const scorecard = {
-  schemaVersion: '1.0.0', datasetVersion: catalog.version, suite, adapter: adapterName,
-  simulated: adapterName === 'fixture', generatedAt: new Date().toISOString(),
-  taskCount: allTasks.length, selectedTaskCount: tasks.length,
-  plannedRuns: selected.length, completedRuns: results.length,
-  contextModes: contexts, providers, truncated: selected.length < planned.length,
-  maxCostUsd: costCap, accumulatedEstimatedCostUsd: Number(accumulatedCost.toFixed(6)),
-  results, groups
+  schemaVersion: '1.0.0',
+  datasetVersion: catalog.version,
+  suite,
+  adapter: adapterName,
+  simulated: adapterName === 'fixture',
+  generatedAt: new Date().toISOString(),
+  taskCount: allTasks.length,
+  selectedTaskCount: tasks.length,
+  plannedRuns: selected.length,
+  completedRuns: results.length,
+  contextModes: contexts,
+  providers,
+  truncated: selected.length < planned.length,
+  maxCostUsd: costCap,
+  accumulatedEstimatedCostUsd: Number(accumulatedCost.toFixed(6)),
+  results,
+  groups
 };
 const report = createMarkdown(scorecard, groups);
 await mkdir(outputDir, { recursive: true });
