@@ -148,8 +148,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
     for (let round = 0; round <= maxRounds; round += 1) {
       const reviewCalls = critics.map((member, index) => ({
         member,
-        index,
-        routeIndexOffset: (callIndex + index) * 4
+        index
       }));
       const reviewResults = await Promise.all(reviewCalls.map(({ member, index }) => call('critic-' + (index + 1), member, [
         'Independently review the proposed work against the task and validation criteria.',
