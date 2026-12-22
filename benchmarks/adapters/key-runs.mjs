@@ -78,20 +78,31 @@ export async function runTask({ task, provider, contextMode }) {
   const outputs = [];
   let inputChars = 0;
   let outputChars = 0;
+  let reportedInputTokens = 0;
+  let reportedOutputTokens = 0;
+  let reportedUsageSteps = 0;
   for (const step of steps) {
     const row = byKey.get(keyMap.get(step.key));
-    const text = resultText(row?.result);
+    const result = row?.result;
+    const text = resultText(result);
     outputs.push(text);
     outputChars += text.length;
     const dependencyText = step.dependsOn.map((dependency) => resultText(byKey.get(keyMap.get(dependency))?.result)).join('\n');
     inputChars += task.objective.length + step.instructions.length + dependencyText.length;
+    if (Number.isSafeInteger(result?.inputTokens) && Number.isSafeInteger(result?.outputTokens)) {
+      reportedInputTokens += result.inputTokens;
+      reportedOutputTokens += result.outputTokens;
+      reportedUsageSteps += 1;
+    }
   }
+  const allUsageReported = reportedUsageSteps === steps.length;
   return {
     status: snapshot.run.status === 'completed' && taskRows.every((row) => row.status === 'completed') ? 'completed' : 'failed',
     output: outputs.join('\n'),
     latencyMs: Date.now() - startedAt,
-    inputTokens: Math.ceil(inputChars / 4),
-    outputTokens: Math.ceil(outputChars / 4),
+    inputTokens: allUsageReported ? reportedInputTokens : Math.ceil(inputChars / 4),
+    outputTokens: allUsageReported ? reportedOutputTokens : Math.ceil(outputChars / 4),
+    usageBasis: allUsageReported ? 'provider-reported' : 'estimated',
     simulated: false
   };
 }
