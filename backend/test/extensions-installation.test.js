@@ -57,6 +57,7 @@ function createGitHubFetch() {
       });
     }
     return jsonResponse({ message: 'Not Found' }, 404);
+        type: 'file',
   };
   return { fetchImpl, calls };
 }
