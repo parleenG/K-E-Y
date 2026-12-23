@@ -123,3 +123,15 @@ test('compound agent team stops before starting another role after cancellation'
   }), { code: 'TASK_CANCELLED' });
   assert.deepEqual(calls, ['planner']);
 });
+
+test('majority consensus can accept non-blocking critique while preserving objections', () => {
+  const result = evaluateAgentConsensus([
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'revise', blocking: false, objections: ['Consider a clearer explanation.'], evidenceGaps: [] }
+  ]);
+  assert.equal(result.reached, true);
+  assert.equal(result.acceptedVotes, 2);
+  assert.equal(result.blockingReviews, 0);
+  assert.deepEqual(result.objections, ['Consider a clearer explanation.']);
+});
