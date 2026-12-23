@@ -303,6 +303,17 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
                   {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p></div>)}
                 </div>
+                {(teamResult.rounds || []).map((round) => (
+                  <div key={round.round} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-slate-800">Review round {round.round + 1}</h3><span className="text-[10px] text-slate-500">{round.consensus?.acceptedVotes || 0}/{round.consensus?.totalReviews || 0} accepted · {round.consensus?.blockingReviews || 0} blocking</span></div>
+                    {(round.reviews || []).map((review, index) => (
+                      <div key={index} className="text-[11px] text-slate-600">
+                        <span className="font-semibold text-slate-700">Critic {index + 1}: </span>{review.verdict === 'accept' && !review.blocking ? 'Accepted' : 'Requested revision'}
+                        {[...(review.objections || []), ...(review.evidenceGaps || []).map((gap) => 'Evidence gap: ' + gap)].map((item, itemIndex) => <p key={itemIndex} className="ml-3 mt-1 text-slate-500">• {item}</p>)}
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </>
             )}
             {runTask?.result?.text && <div className="space-y-2"><h3 className="text-xs font-semibold text-slate-800">Final synthesized output</h3><pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-800">{runTask.result.text}</pre></div>}
