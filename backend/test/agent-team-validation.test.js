@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeAgentTeamConfig } from '../src/routes/runs.js';
+import { normalizeAgentTeamConfig, normalizeTasks } from '../src/routes/runs.js';
 
 const providerId = '11111111-1111-4111-8111-111111111111';
 const member = (role) => ({
@@ -87,7 +87,6 @@ test('rejects credential-like values in role instructions and shared context', (
 });
 
 test('run task normalization persists only the allowlisted agent-team payload', async () => {
-  const { normalizeTasks } = await import('../src/routes/runs.js');
   const [task] = normalizeTasks([{
     key: 'team',
     title: 'Prepare a verified report',
