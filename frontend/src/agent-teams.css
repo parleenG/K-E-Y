@@ -15,11 +15,9 @@
 .key-team-builder [class~="text-slate-600"] {
   color: #4B5850 !important;
 }
-.key-team-builder [class~="border-slate-100"],
+.key-team-builder [class~="border-slate-100"] { border-color: #C8CDC4 !important; }
 .key-team-builder [class~="border-slate-200"],
-.key-team-builder [class~="border-slate-300"] {
-  border-color: #C8CDC4 !important;
-}
+.key-team-builder [class~="border-slate-300"] { border-color: #7D897F !important; }
 .key-team-builder :focus-visible {
   outline: 2px solid #3F5748;
   outline-offset: 2px;
@@ -40,7 +38,7 @@
 .key-team-builder select,
 .key-team-builder textarea {
   color: #18221C;
-  border-color: #C8CDC4;
+  border-color: #7D897F;
 }
 .key-team-builder textarea::placeholder {
   color: #59645D;
