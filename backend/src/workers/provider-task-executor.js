@@ -81,7 +81,12 @@ export function createProviderTaskExecutor({
                 'INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',
                 [workspaceId,runId,task.id,'agent_team.stage',
                   'Agent team '+String(event.stage||'stage')+' '+String(event.status||'updated')+'.',
-                  {stage:event.stage,status:event.status,round:event.round,acceptedVotes:event.acceptedVotes,totalReviews:event.totalReviews}]
+                  {
+                    stage:event.stage,status:event.status,round:event.round,
+                    callIndex:event.callIndex,providerConnectionId:event.providerConnectionId,modelId:event.modelId,
+                    latencyMs:event.latencyMs,inputTokens:event.inputTokens,outputTokens:event.outputTokens,
+                    failureCode:event.failureCode,acceptedVotes:event.acceptedVotes,totalReviews:event.totalReviews
+                  }]
               );
             });
           } catch {
