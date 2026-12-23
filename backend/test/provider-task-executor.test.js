@@ -314,7 +314,7 @@ test('provider executor runs a compound agent team and records each member call 
       const content = role.startsWith('critic-')
         ? JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] })
         : role === 'synthesizer'
-          ? 'Final synthesized deliverable.\\n<KEY_HANDOFF>Summarize the validated deliverable and remaining caveats.</KEY_HANDOFF>'
+          ? 'Final synthesized deliverable.\n<KEY_HANDOFF>Summarize the validated deliverable and remaining caveats.</KEY_HANDOFF>'
           : role + ' completed.';
       return new Response(JSON.stringify({
         choices: [{ message: { content } }],
