@@ -71,7 +71,8 @@ import {
   Volume2,
   VolumeX,
   CircleHelp,
-  Puzzle
+  Puzzle,
+  ListChecks
 } from 'lucide-react';
 
 // ============================================================================
@@ -1788,7 +1789,7 @@ function TaskQueueWorkspace({ activeRun, providers = [], onInspectTask }) {
 
       {!activeRun ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-2">
-          <div className="mx-auto w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center"><Network size={20} className="text-slate-600" /></div>
+          <div className="mx-auto w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center"><ListChecks size={20} className="text-slate-600" /></div>
           <h3 className="text-sm font-semibold text-slate-900">No run to inspect</h3>
           <p className="text-xs text-slate-600 max-w-md mx-auto">Start a task in Orchestrator or Agent Teams. Its real DAG task states and execution details will appear here.</p>
         </div>
@@ -6579,9 +6580,9 @@ Return ONLY valid JSON matching this schema:
   const navItems = [
     { id: 'orchestrator', label: 'Orchestrator', icon: Command },
     { id: 'my-builds', label: 'My Builds', icon: Box, count: projectBuilds.length },
-    { id: 'tasks', label: 'Task Queue', icon: Network, count: activeRun?.tasks?.length || 0 },
+    { id: 'tasks', label: 'Task Queue', icon: ListChecks, count: activeRun?.tasks?.length || 0 },
     { id: 'agents', label: 'Agents', icon: Bot, count: agents.filter((a) => a.enabled).length },
-    { id: 'teams', label: 'Agent Teams', icon: Network },
+    { id: 'teams', label: 'Agent Teams', icon: Users },
     {
       id: 'providers',
       label: 'Providers & Models',
@@ -7023,14 +7024,7 @@ Return ONLY valid JSON matching this schema:
                 />
               )}
 
-              {activeTab === 'tasks' && (
-                <TasksAndTopologyWorkspace
-                  activeRun={activeRun}
-                  agents={agents}
-                  providers={providers}
-                  onInspectTask={setInspectedTask}
-                />
-              )}
+              {activeTab === 'tasks' && <TaskQueueWorkspace activeRun={activeRun} providers={providers} onInspectTask={setInspectedTask} />}
 
               {activeTab === 'agents' && (
                 <AgentsManagementWorkspace
