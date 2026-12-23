@@ -314,7 +314,7 @@ test('provider executor runs a compound agent team and records each member call 
       const content = role.startsWith('critic-')
         ? JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] })
         : role === 'synthesizer'
-          ? 'Final synthesized deliverable.'
+          ? 'Final synthesized deliverable.\\n<KEY_HANDOFF>Summarize the validated deliverable and remaining caveats.</KEY_HANDOFF>'
           : role + ' completed.';
       return new Response(JSON.stringify({
         choices: [{ message: { content } }],
@@ -351,6 +351,7 @@ test('provider executor runs a compound agent team and records each member call 
   });
   assert.equal(result.provider, 'agent_team');
   assert.equal(result.text, 'Final synthesized deliverable.');
+  assert.equal(result.handoff, 'Summarize the validated deliverable and remaining caveats.');
   assert.equal(result.inputTokens, 50);
   assert.equal(result.outputTokens, 25);
   assert.equal(result.agentTeam.consensus.reached, true);
