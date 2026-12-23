@@ -44,7 +44,7 @@ The Agent Teams sidebar page builds this payload and submits one compound task t
 
 ## Resource and security boundaries
 
-- 1–3 critics, 0–2 revision rounds, at most 16 provider calls per compound task.
+- 1–3 critics, 0–2 revision rounds, at most 16 provider calls per compound task; task instructions are limited to 8 KB.
 - Role instructions are limited to 4,000 characters; shared context is limited to 16 KB; team configuration is limited to 24 KB.
 - The executor validates every provider connection against the workspace and obtains credentials through the existing server-side credential broker for each call.
 - No plaintext provider credentials are accepted in the request or stored in run input.
