@@ -1850,7 +1850,7 @@ function TaskQueueWorkspace({ activeRun, providers = [], onInspectTask }) {
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-slate-600">
                         <span><span className="font-semibold text-slate-700">Agent:</span> {agentName}</span>
-                        <span><span className="font-semibold text-slate-700">Provider:</span> {provider?.name || task.providerId || 'Auto route'}</span>
+                        <span><span className="font-semibold text-slate-700">Provider:</span> {task.providerId === 'agent_team' ? 'Compound team' : provider?.name || task.providerId || 'Auto route'}</span>
                         <span><span className="font-semibold text-slate-700">Model:</span> <span className="font-mono">{task.modelId || 'Pending'}</span></span>
                         <span>{dependencyCount} dependencies</span>
                         <span>{task.retries || 0} retries</span>
