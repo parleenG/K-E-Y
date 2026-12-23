@@ -52,9 +52,10 @@ function RoleCard({ role, label, description, providers, value, onChange }) {
   );
 }
 
-export default function AgentTeamsWorkspace({ workspaceId, authUser, providers = [], showToast = () => {} }) {
+export default function AgentTeamsWorkspace({ workspaceId, projectId = null, authUser, providers = [], agents = [], showToast = () => {} }) {
   const [objective, setObjective] = useState('');
   const [sharedContext, setSharedContext] = useState('');
+  const [assignedAgentId, setAssignedAgentId] = useState('');
   const [maxRounds, setMaxRounds] = useState(1);
   const [criticCount, setCriticCount] = useState(2);
   const [roles, setRoles] = useState({
@@ -183,11 +184,13 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           workspaceId,
+          projectId: /^[0-9a-f-]{36}$/i.test(projectId || '') ? projectId : null,
           objective: objective.trim(),
           concurrency: 1,
           idempotencyKey,
           tasks: [{
             key: 'agent_team',
+            assignedAgentId: assignedAgentId || null,
             title: objective.trim().slice(0, 200),
             instructions: objective.trim(),
             providerConnectionId: agentTeam.planner.providerConnectionId,
@@ -257,6 +260,8 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
           <div><h2 className="text-sm font-semibold text-slate-900">Objective and shared context</h2><p className="text-xs text-slate-500 mt-1">Shared context is bounded task context. It is not a separate persistent team-memory database.</p></div>
           <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">What should the team accomplish?</span><textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={3} maxLength={8000} placeholder="Describe the task, desired output and acceptance criteria…" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm leading-relaxed" /></label>
           <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Additional shared context (optional)</span><textarea value={sharedContext} onChange={(event) => setSharedContext(event.target.value)} rows={2} maxLength={12000} placeholder="Constraints, project facts, reference notes…" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm leading-relaxed" /></label>
+          <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Shared Agent Skill profile (optional)</span><select value={assignedAgentId} onChange={(event) => setAssignedAgentId(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="">No assigned skill profile</option>{agents.filter((agent) => agent.enabled && agent.id).map((agent) => <option key={agent.id} value={agent.id}>{agent.name || agent.role || 'Workspace agent'}</option>)}</select><span className="text-[10px] text-slate-500">The selected agent’s active workspace skills are shared with all team roles.</span></label>
+          <p className="text-[10px] text-slate-500">{/^[0-9a-f-]{36}$/i.test(projectId || '') ? 'Project memory and previous safe handoffs will be retrieved for this run.' : 'Select a project in the workspace to enable project memory retrieval and handoff persistence.'}</p>
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-xs text-slate-700"><span className="font-semibold">Critics</span><select value={criticCount} onChange={(event) => setCriticCount(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-2"><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option></select></label>
             <label className="flex items-center gap-2 text-xs text-slate-700"><span className="font-semibold">Revision rounds</span><select value={maxRounds} onChange={(event) => setMaxRounds(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-2"><option value={0}>0</option><option value={1}>1</option><option value={2}>2</option></select></label>
