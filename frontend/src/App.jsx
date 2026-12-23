@@ -6628,7 +6628,7 @@ Return ONLY valid JSON matching this schema:
   const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
 
   return (
-    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
+    <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"
