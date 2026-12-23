@@ -162,7 +162,7 @@ test('parallel critic failure is isolated, recorded, and cannot silently accept 
     task: { id: 'task-1', title: 'Review resilient execution' },
     input: { agentTeam: config({ maxRounds: 0 }) }
   });
-  assert.equal(calls.includes('critic-1'), false);
+  assert.equal(calls.some((call) => call.role === 'critic-1'), true);
   assert.equal(calls.some((call) => call.role === 'critic-2'), true);
   assert.equal(result.team.consensus.reached, false);
   assert.equal(result.team.arbitrationUsed, true);
