@@ -73,25 +73,26 @@ export function createProviderUsageLedger({ databaseContext } = {}) {
 
   return {
     async beginAttempt({
-      userId, workspaceId, runId, taskId, attemptNumber, routeIndex,
+      userId, workspaceId, runId, taskId, attemptNumber, callIndex = 0, routeIndex,
       providerConnectionId, provider, modelId
     }) {
       if (!Number.isInteger(attemptNumber) || attemptNumber < 1) throw new TypeError('attemptNumber must be a positive integer.');
       if (!Number.isInteger(routeIndex) || routeIndex < 0 || routeIndex > 3) throw new TypeError('routeIndex must be between 0 and 3.');
+      if (!Number.isInteger(callIndex) || callIndex < 0 || callIndex > 15) throw new TypeError('callIndex must be between 0 and 15.');
       return databaseContext.withWorkspaceTransaction(userId, workspaceId, async (db) => {
         const inserted = await db.query(
           `INSERT INTO provider_usage_events
-            (workspace_id,run_id,task_id,attempt_number,route_index,provider_connection_id,provider,model_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-           ON CONFLICT (workspace_id,task_id,attempt_number,route_index) DO NOTHING
+            (workspace_id,run_id,task_id,attempt_number,call_index,route_index,provider_connection_id,provider,model_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           ON CONFLICT (workspace_id,task_id,attempt_number,call_index,route_index) DO NOTHING
            RETURNING id,outcome`,
-          [workspaceId,runId,taskId,attemptNumber,routeIndex,providerConnectionId,provider,modelId]
+          [workspaceId,runId,taskId,attemptNumber,callIndex,routeIndex,providerConnectionId,provider,modelId]
         );
         if (inserted.rowCount === 1) return inserted.rows[0];
         const existing = await db.query(
           `SELECT id,outcome FROM provider_usage_events
-           WHERE workspace_id=$1 AND task_id=$2 AND attempt_number=$3 AND route_index=$4 LIMIT 1`,
-          [workspaceId,taskId,attemptNumber,routeIndex]
+           WHERE workspace_id=$1 AND task_id=$2 AND attempt_number=$3 AND call_index=$4 AND route_index=$5 LIMIT 1`,
+          [workspaceId,taskId,attemptNumber,callIndex,routeIndex]
         );
         if (existing.rowCount !== 1) throw new Error('Provider usage attempt could not be recovered after an idempotent insert.');
         return { ...existing.rows[0], reused: true };

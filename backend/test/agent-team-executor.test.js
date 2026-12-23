@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createAgentTeamExecutor,
+  evaluateAgentConsensus,
+  normalizeAgentCritique
+} from '../src/workers/agent-team-executor.js';
+
+const member = (role) => ({
+  providerConnectionId: 'provider-' + role,
+  modelId: 'model-' + role,
+  instructions: 'Follow the assigned role.'
+});
+
+const config = (overrides = {}) => ({
+  planner: member('planner'),
+  executor: member('executor'),
+  critics: [member('critic-a'), member('critic-b')],
+  synthesizer: member('synthesizer'),
+  arbiter: member('arbiter'),
+  maxRounds: 1,
+  ...overrides
+});
+
+test('consensus requires a strict majority and no blocking objections', () => {
+  const result = evaluateAgentConsensus([
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'revise', blocking: true, objections: ['Missing validation'], evidenceGaps: [] }
+  ]);
+  assert.equal(result.reached, false);
+  assert.equal(result.acceptedVotes, 2);
+  assert.equal(result.blockingReviews, 1);
+  assert.deepEqual(result.objections, ['Missing validation']);
+});
+
+test('invalid critic output fails closed as a blocking review', () => {
+  const review = normalizeAgentCritique({ text: 'I think it looks good.' });
+  assert.equal(review.valid, false);
+  assert.equal(review.blocking, true);
+  assert.equal(evaluateAgentConsensus([review]).reached, false);
+});
+
+test('agent team runs planner, executor, parallel critics and synthesizer without arbitration on consensus', async () => {
+  const calls = [];
+  const executeMember = async ({ role, callIndex }) => {
+    calls.push({ role, callIndex });
+    if (role.startsWith('critic-')) {
+      return { text: JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] }), provider: 'openai', model: role };
+    }
+    return { text: role + ' result', provider: 'openai', model: role, latencyMs: 12 };
+  };
+  const execute = createAgentTeamExecutor({ executeMember });
+  const result = await execute({
+    userId: 'user-1',
+    workspaceId: 'workspace-1',
+    runId: 'run-1',
+    task: { id: 'task-1', title: 'Build a report', instructions: 'Use the source material.', dependencyResults: [{ text: 'source' }] },
+    input: { agentTeam: config(), sharedContext: 'Project constraints' }
+  });
+  assert.equal(result.provider, 'agent_team');
+  assert.equal(result.team.consensus.reached, true);
+  assert.equal(result.team.arbitrationUsed, false);
+  assert.equal(result.text, 'synthesizer result');
+  assert.deepEqual(calls.map((call) => call.role), ['planner', 'executor', 'critic-1', 'critic-2', 'synthesizer']);
+  assert.equal(new Set(calls.map((call) => call.callIndex)).size, calls.length);
+});
+
+test('agent team revises work and invokes arbiter when critics do not reach consensus', async () => {
+  const calls = [];
+  let criticRound = 0;
+  const executeMember = async ({ role, callIndex }) => {
+    calls.push({ role, callIndex });
+    if (role.startsWith('critic-')) {
+      const verdict = role === 'critic-2' || criticRound === 0 ? 'revise' : 'accept';
+      if (role === 'critic-2') criticRound += 1;
+      return { text: JSON.stringify({
+        verdict,
+        blocking: verdict === 'revise',
+        objections: verdict === 'revise' ? ['Add an explicit validation result.'] : [],
+        evidenceGaps: []
+      }) };
+    }
+    return { text: role + ' result', provider: 'anthropic', model: role };
+  };
+  const execute = createAgentTeamExecutor({ executeMember });
+  const result = await execute({
+    userId: 'user-1',
+    workspaceId: 'workspace-1',
+    runId: 'run-1',
+    task: { id: 'task-1', title: 'Validate a build', instructions: 'Verify the output.' },
+    input: { agentTeam: config({ maxRounds: 1 }) }
+  });
+  assert.equal(result.team.arbitrationUsed, true);
+  assert.equal(calls.some((call) => call.role === 'executor-revision'), true);
+  assert.equal(calls.some((call) => call.role === 'arbiter'), true);
+  assert.equal(calls.at(-1).role, 'synthesizer');
+  assert.equal(new Set(calls.map((call) => call.callIndex)).size, calls.length);
+});
+
+test('agent team enforces shared context and call bounds', async () => {
+  const execute = createAgentTeamExecutor({ executeMember: async () => ({ text: 'ok' }) });
+  await assert.rejects(() => execute({
+    task: { id: 'task-1', title: 'Bounded task' },
+    input: { sharedContext: 'x'.repeat(40001), agentTeam: config() }
+  }), { code: 'AGENT_TEAM_CONTEXT_TOO_LARGE' });
+});

@@ -4,8 +4,10 @@ import './my-builds-polish.css';
 import './app-shell-polish.css';
 import './workspace-management-polish.css';
 import './integrations-workspace.css';
+import './agent-teams.css';
 import HelpCenter from './HelpCenter.jsx';
 import ExtensionsMarketplace from './components/ExtensionsMarketplace.jsx';
+import AgentTeamsWorkspace from './components/AgentTeamsWorkspace.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -6604,6 +6606,7 @@ Return ONLY valid JSON matching this schema:
     { id: 'my-builds', label: 'My Builds', icon: Box, count: projectBuilds.length },
     { id: 'tasks', label: 'Tasks & Topology', icon: Network, count: activeRun?.tasks?.length || 0 },
     { id: 'agents', label: 'Agents', icon: Bot, count: agents.filter((a) => a.enabled).length },
+    { id: 'teams', label: 'Agent Teams', icon: Network },
     {
       id: 'providers',
       label: 'Providers & Models',
@@ -6625,7 +6628,7 @@ Return ONLY valid JSON matching this schema:
   const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
 
   return (
-    <div className="h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
+    <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"
@@ -7130,6 +7133,8 @@ Return ONLY valid JSON matching this schema:
               )}
 
               {activeTab === 'extensions' && <ExtensionsMarketplace workspaceId={workspaceId} authUser={authUser} />}
+
+              {activeTab === 'teams' && <AgentTeamsWorkspace workspaceId={workspaceId} authUser={authUser} providers={providers} showToast={showToast} />}
 
               {activeTab === 'memory' && (
                 <MemoryContextWorkspace

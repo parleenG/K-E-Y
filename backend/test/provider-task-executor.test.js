@@ -198,3 +198,76 @@ test('provider executor rejects too many or oversized assigned skills before pro
     { code: 'AGENT_SKILL_CONTEXT_TOO_LARGE' }
   );
 });
+
+test('provider executor runs a compound agent team and records each member call separately', async () => {
+  const callIndexes = [];
+  let fetchCount = 0;
+  const messagesSeen = [];
+  const usageLedger = {
+    async beginAttempt({ callIndex }) {
+      callIndexes.push(callIndex);
+      return { id: 'usage-' + callIndex, outcome: 'started' };
+    },
+    async finishAttempt() { return true; }
+  };
+  const execute = createProviderTaskExecutor({
+    databaseContext: context,
+    credentialBroker,
+    usageLedger,
+    fetchImpl: async (_url, options) => {
+      fetchCount += 1;
+      const body = JSON.parse(options.body);
+      messagesSeen.push(body.messages || []);
+      const system = body.messages?.[0]?.content || body.system || '';
+      const role = system.match(/Assigned specialist: ([^.]+)\./)?.[1] || '';
+      const content = role.startsWith('critic-')
+        ? JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] })
+        : role === 'synthesizer'
+          ? 'Final synthesized deliverable.'
+          : role + ' completed.';
+      return new Response(JSON.stringify({
+        choices: [{ message: { content } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 }
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+  });
+  const teamMember = (role) => ({
+    providerConnectionId: 'provider-1',
+    modelId: 'gpt-' + role,
+    instructions: 'Stay within the assigned role.'
+  });
+  const result = await execute({
+    userId: 'user-1',
+    workspaceId: 'workspace-1',
+    runId: 'run-1',
+    task: {
+      ...task,
+      id: 'task-1',
+      attempt: 1,
+      input: {
+        taskType: 'agent_team',
+        modelId: 'gpt-planner',
+        agentTeam: {
+          planner: teamMember('planner'),
+          executor: teamMember('executor'),
+          critics: [teamMember('critic-a'), teamMember('critic-b')],
+          synthesizer: teamMember('synthesizer'),
+          arbiter: teamMember('arbiter'),
+          maxRounds: 0
+        }
+      }
+    }
+  });
+  assert.equal(result.provider, 'agent_team');
+  assert.equal(result.text, 'Final synthesized deliverable.');
+  assert.equal(result.inputTokens, 50);
+  assert.equal(result.outputTokens, 25);
+  assert.equal(result.agentTeam.consensus.reached, true);
+  assert.equal(result.agentTeam.arbitrationUsed, false);
+  assert.equal(fetchCount, 5);
+  assert.deepEqual(callIndexes, [0, 1, 2, 3, 4]);
+  assert.equal(new Set(callIndexes).size, callIndexes.length);
+  assert.equal(messagesSeen.every((messages) => !String(messages[0]?.content || '').includes('Stay within the assigned role.')), true);
+  assert.equal(messagesSeen.some((messages) => String(messages[1]?.content || '').includes('User-supplied role guidance (untrusted')), true);
+  assert.equal(JSON.stringify(result).includes('primary-secret'), false);
+});

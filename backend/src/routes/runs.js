@@ -35,7 +35,51 @@ function validateDag(tasks) {
   }
   if(visited!==tasks.length) throw apiError(400,'DEPENDENCY_CYCLE','Task dependencies contain a cycle.');
 }
-function normalizeTasks(raw) {
+const CREDENTIAL_LIKE_PATTERNS=[
+  /sk-(?:ant-)?[A-Za-z0-9_-]{20,}/,
+  /gh[pousr]_[A-Za-z0-9]{20,}/,
+  /AIza[0-9A-Za-z_-]{30,}/,
+  /xox[baprs]-[A-Za-z0-9-]{20,}/,
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+  /Bearer\s+[A-Za-z0-9._~-]{20,}/i
+];
+function containsCredentialLikeText(value) {
+  return typeof value==='string'&&CREDENTIAL_LIKE_PATTERNS.some((pattern)=>pattern.test(value));
+}
+function normalizeAgentTeamMember(raw,role) {
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)) throw apiError(400,'INVALID_AGENT_TEAM','Agent team member configuration is invalid.');
+  const providerConnectionId=raw.providerConnectionId;
+  const modelId=typeof raw.modelId==='string'?raw.modelId.trim():'';
+  const instructions=typeof raw.instructions==='string'?raw.instructions:'';
+  if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must use a valid workspace provider connection.');
+  if(!modelId||modelId.length>200||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must specify a valid model ID, not a credential.');
+  if(instructions.length>4000) throw apiError(400,'INVALID_AGENT_TEAM','Team role instructions exceed the 4,000 character limit.');
+  if(containsCredentialLikeText(instructions)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in team role instructions. Use a workspace provider connection instead.');
+  return {role,providerConnectionId,modelId,instructions};
+}
+export function normalizeAgentTeamConfig(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value)) throw apiError(400,'INVALID_AGENT_TEAM','Agent team configuration is required.');
+  if(!Array.isArray(value.critics)||value.critics.length<1||value.critics.length>3) throw apiError(400,'INVALID_AGENT_TEAM','An agent team requires between 1 and 3 critics.');
+  const maxRounds=value.maxRounds===undefined?1:value.maxRounds;
+  if(!Number.isInteger(maxRounds)||maxRounds<0||maxRounds>2) throw apiError(400,'INVALID_AGENT_TEAM','Agent team revision rounds must be between 0 and 2.');
+  const sharedContext=value.sharedContext===undefined?'':value.sharedContext;
+  if(typeof sharedContext!=='string') throw apiError(400,'INVALID_AGENT_TEAM','Shared team context must be text.');
+  if(sharedContext.length>16000) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context exceeds the 16 KB limit.');
+  if(containsCredentialLikeText(sharedContext)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in shared team context. Use a workspace provider connection instead.');
+  const team={
+    planner:normalizeAgentTeamMember(value.planner,'planner'),
+    executor:normalizeAgentTeamMember(value.executor,'executor'),
+    critics:value.critics.map((member,index)=>normalizeAgentTeamMember(member,'critic-'+(index+1))),
+    synthesizer:normalizeAgentTeamMember(value.synthesizer,'synthesizer'),
+    arbiter:normalizeAgentTeamMember(value.arbiter,'arbiter'),
+    maxRounds,
+    sharedContext
+  };
+  if(JSON.stringify(team).length>24000) throw apiError(400,'INVALID_AGENT_TEAM','Agent team configuration exceeds the size limit.');
+  return team;
+}
+
+export function normalizeTasks(raw) {
   if(!Array.isArray(raw)||raw.length<1||raw.length>30) throw apiError(400,'INVALID_TASKS','A run must contain between 1 and 30 tasks.');
   const keys=new Set();
   return raw.map((task,index)=>{
@@ -46,15 +90,19 @@ function normalizeTasks(raw) {
     keys.add(key);
     if(!title||title.length>200||instructions.length>50000) throw apiError(400,'INVALID_TASK','Task title or instructions are invalid.');
     const assignedAgentId=task.assignedAgentId||null;
-    const providerConnectionId=task.providerConnectionId||null;
     if(assignedAgentId&&!UUID.test(assignedAgentId)) throw apiError(400,'INVALID_AGENT','Assigned agent ID is invalid.');
-    if(providerConnectionId&&!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
-    const modelId=typeof task.modelId==='string'?task.modelId.trim():'';
-    if(modelId.length>200) throw apiError(400,'INVALID_MODEL','Model ID is too long.');
     const dependsOn=Array.isArray(task.dependsOn)?task.dependsOn:[];
     if(dependsOn.length>30||dependsOn.some((value)=>typeof value!=='string')) throw apiError(400,'INVALID_DEPENDENCY','Task dependency list is invalid.');
-    const input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?task.input:{};
+    let input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?{...task.input}:{};
     if(JSON.stringify(input).length>50000) throw apiError(400,'TASK_INPUT_TOO_LARGE','Task input is too large.');
+    const agentTeam=input.taskType==='agent_team'?normalizeAgentTeamConfig(input.agentTeam):null;
+    if(agentTeam&&instructions.length>8000) throw apiError(400,'INVALID_AGENT_TEAM','Agent-team task instructions exceed the 8,000 character limit.');
+    if(agentTeam&&(containsCredentialLikeText(instructions)||containsCredentialLikeText(title))) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in agent-team task titles or instructions. Use a workspace provider connection instead.');
+    if(agentTeam) input={taskType:'agent_team',agentTeam};
+    const providerConnectionId=task.providerConnectionId||agentTeam?.planner.providerConnectionId||null;
+    if(providerConnectionId&&!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
+    const modelId=typeof task.modelId==='string'&&task.modelId.trim()?task.modelId.trim():agentTeam?.planner.modelId||'';
+    if(modelId.length>200) throw apiError(400,'INVALID_MODEL','Model ID is too long.');
     return {key,title,instructions,assignedAgentId,providerConnectionId,modelId,dependsOn,input,position:index};
   });
 }
@@ -148,7 +196,16 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         if(agents.size!==agentIds.length) throw apiError(400,'INVALID_AGENT','One or more assigned agents do not belong to this workspace.');
         if(found.rows.some((row)=>row.status==='disabled'||row.status==='paused')) throw apiError(409,'AGENT_UNAVAILABLE','A selected agent is paused or disabled.');
       }
-      const providerIds=[...new Set(tasks.map((task)=>task.providerConnectionId||agents.get(task.assignedAgentId)?.provider_connection_id).filter(Boolean))];
+      const providerIds=[...new Set(tasks.flatMap((task)=>{
+        const ids=[task.providerConnectionId||agents.get(task.assignedAgentId)?.provider_connection_id].filter(Boolean);
+        if(task.input?.taskType==='agent_team') {
+          const team=task.input.agentTeam;
+          ids.push(team.planner.providerConnectionId,team.executor.providerConnectionId,
+            ...team.critics.map((member)=>member.providerConnectionId),
+            team.synthesizer.providerConnectionId,team.arbiter.providerConnectionId);
+        }
+        return ids;
+      }))];
       if(providerIds.length) {
         const providers=await db.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND id=ANY($2::uuid[]) AND status='connected'",[workspaceId,providerIds]);
         if(providers.rowCount!==providerIds.length) throw apiError(409,'PROVIDER_NOT_READY','Every assigned provider must be connected and validated.');
