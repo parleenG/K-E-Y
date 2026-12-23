@@ -260,6 +260,8 @@ test('provider executor runs a compound agent team and records each member call 
   });
   assert.equal(result.provider, 'agent_team');
   assert.equal(result.text, 'Final synthesized deliverable.');
+  assert.equal(result.inputTokens, 50);
+  assert.equal(result.outputTokens, 25);
   assert.equal(result.agentTeam.consensus.reached, true);
   assert.equal(result.agentTeam.arbitrationUsed, false);
   assert.equal(fetchCount, 5);
