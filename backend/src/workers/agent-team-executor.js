@@ -54,7 +54,7 @@ export function evaluateAgentConsensus(reviews) {
   const count = normalized.length;
   const threshold = Math.floor(count / 2) + 1;
   const acceptedVotes = normalized.filter((review) => review.valid && review.verdict === 'accept').length;
-  const blockingReviews = normalized.filter((review) => !review.valid || review.blocking || review.verdict !== 'accept').length;
+  const blockingReviews = normalized.filter((review) => !review.valid || review.blocking).length;
   const objections = normalized.flatMap((review) => review.objections || []).slice(0, 24);
   const evidenceGaps = normalized.flatMap((review) => review.evidenceGaps || []).slice(0, 24);
   return {
