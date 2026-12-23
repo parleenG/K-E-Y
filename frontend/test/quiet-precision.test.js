@@ -32,3 +32,26 @@ test('orchestration uses the steel-blue accent without decorative gradient treat
   assert.doesNotMatch(orchestration, /gradient\(/i);
   assert.match(orchestration, /prefers-reduced-motion/);
 });
+
+function relativeLuminance(hex) {
+  const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+  const linear = channels.map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+function contrastRatio(first, second) {
+  const [lighter, darker] = [relativeLuminance(first), relativeLuminance(second)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+test('text and component-boundary tokens meet WCAG AA contrast thresholds', async () => {
+  const tokens = await readFile(tokensUrl, 'utf8');
+  const value = (name) => tokens.match(new RegExp('--' + name + ':\\s*(#[0-9A-Fa-f]{6})'))?.[1];
+  const canvas = value('key-canvas');
+  const surface = value('key-surface');
+  const ink = value('key-ink');
+  const muted = value('key-muted');
+  const border = value('key-border-strong');
+  assert.ok(contrastRatio(ink, surface) >= 4.5);
+  assert.ok(contrastRatio(muted, canvas) >= 4.5);
+  assert.ok(contrastRatio(border, canvas) >= 3);
+});
