@@ -89,6 +89,8 @@ export function createProviderTaskExecutor({
         providerConnectionId:task.providerConnectionId,
         model:'compound-agent-team',
         text:teamResult.text,
+        inputTokens:teamResult.inputTokens,
+        outputTokens:teamResult.outputTokens,
         latencyMs:Date.now()-teamStartedAt,
         fallbackUsed:Boolean(teamResult.team?.calls?.some((call)=>call.fallbackUsed)),
         agentTeam:teamResult.team
