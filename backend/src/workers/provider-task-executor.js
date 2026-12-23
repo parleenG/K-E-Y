@@ -64,6 +64,8 @@ export function createProviderTaskExecutor({
             instructions:prompt,
             input:{
               modelId:member.modelId,
+              taskType:'agent_team_member',
+              maxSharedContextTokens:3000,
               maxOutputTokens:2048,
               agentName:role,
               agentInstructions:''
