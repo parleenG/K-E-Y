@@ -2053,7 +2053,12 @@ function MemoryContextWorkspace({ memories, activeProjectId, onAddMemory, onUpda
                   <h3 className="text-xs font-semibold text-slate-900">{memory.title}</h3>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">{memory.summary}</p>
-                <p className="text-[10px] text-slate-400">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</p>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className={`rounded-full px-2 py-0.5 font-semibold ${memory.authority === 'agent_generated' ? 'bg-violet-50 text-violet-800' : 'bg-slate-100 text-slate-700'}`}>{memory.authority === 'agent_generated' ? 'Agent-generated' : 'User-curated'}</span>
+                  <span className={`rounded-full px-2 py-0.5 font-semibold ${memory.verificationStatus === 'unverified' ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-800'}`}>{memory.verificationStatus === 'unverified' ? 'Unverified' : memory.verificationStatus === 'verified' ? 'Verified' : 'Curated'}</span>
+                  <span className="text-slate-500">{memory.source || 'Project context'}{memory.createdAt ? ` · ${new Date(memory.createdAt).toLocaleDateString()}` : ''}</span>
+                  {memory.sourceRunId && <span className="font-mono text-slate-500">Run {String(memory.sourceRunId).slice(0, 8)}</span>}
+                </div>
               </div>
               <div className="flex shrink-0 gap-1.5">
                 <button type="button" onClick={() => beginEdit(memory)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50" aria-label={`Edit ${memory.title}`}>Edit</button>
