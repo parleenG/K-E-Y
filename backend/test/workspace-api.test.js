@@ -141,6 +141,8 @@ test('project memory API persists, updates, lists and deletes tenant-scoped cont
     assert.equal(generatedMemory.verificationStatus,'unverified');
     assert.equal(generatedMemory.sourceRunId,'run-12345678');
     assert.equal(generatedMemory.sourceTaskId,'task-12345678');
+    const generatedDelete=await fetch(base+'/memory/'+generatedId+'?workspaceId='+fx.workspaceId+'&projectId='+project.id,{method:'DELETE',headers});
+    assert.equal(generatedDelete.status,200);
 
     const deleted=await fetch(base+'/memory/'+memory.id+'?workspaceId='+fx.workspaceId+'&projectId='+project.id,{method:'DELETE',headers});
     assert.equal(deleted.status,200);
