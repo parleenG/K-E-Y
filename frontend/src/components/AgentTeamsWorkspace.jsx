@@ -301,7 +301,7 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
                   <span className="text-[10px] text-slate-500">{teamResult.calls?.length || 0} provider calls</span>
                 </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p></div>)}
+                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p></div>)}
                 </div>
               </>
             )}
