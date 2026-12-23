@@ -85,3 +85,22 @@ test('rejects credential-like values in role instructions and shared context', (
   contextSecret.sharedContext = 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789';
   assert.throws(() => normalizeAgentTeamConfig(contextSecret), { code: 'INVALID_AGENT_TEAM' });
 });
+
+test('run task normalization persists only the allowlisted agent-team payload', async () => {
+  const { normalizeTasks } = await import('../src/routes/runs.js');
+  const [task] = normalizeTasks([{
+    key: 'team',
+    title: 'Prepare a verified report',
+    instructions: 'Use the attached project context and cite uncertainties.',
+    input: {
+      taskType: 'agent_team',
+      agentTeam: validTeam(),
+      apiKey: 'must-not-be-persisted',
+      secret: 'must-not-be-persisted'
+    }
+  }]);
+  assert.deepEqual(Object.keys(task.input).sort(), ['agentTeam', 'taskType']);
+  assert.equal(task.providerConnectionId, providerId);
+  assert.equal(task.modelId, 'model-planner');
+  assert.equal(JSON.stringify(task.input).includes('must-not-be-persisted'), false);
+});
