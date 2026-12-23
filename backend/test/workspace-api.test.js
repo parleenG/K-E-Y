@@ -115,7 +115,10 @@ test('project memory API persists, updates, lists and deletes tenant-scoped cont
 
     const listed=await fetch(base+'/memory?workspaceId='+fx.workspaceId+'&projectId='+project.id,{headers});
     assert.equal(listed.status,200);
-    assert.equal((await listed.json()).memories.length,1);
+    const listedMemories=(await listed.json()).memories;
+    assert.equal(listedMemories.length,1);
+    assert.equal(listedMemories[0].authority,'user_curated');
+    assert.equal(listedMemories[0].verificationStatus,'user_curated');
 
     const updated=await fetch(base+'/memory/'+memory.id,{method:'PATCH',headers,body:JSON.stringify({...payload,title:'Updated decision',summary:'Updated context summary.',category:'discovery'})});
     assert.equal(updated.status,200);
@@ -162,6 +165,11 @@ test('project memory API rejects credential-like content',async()=>{
     })});
     assert.equal(response.status,400);
     assert.equal((await response.json()).error.code,'SECRET_LIKE_MEMORY');
+    const bearer=await fetch(base+'/memory',{method:'POST',headers,body:JSON.stringify({
+      workspaceId:fx.workspaceId,projectId:project.id,title:'Authorization',summary:'Bearer abcdefghijklmnopqrstuvwxyz0123456789',category:'decision'
+    })});
+    assert.equal(bearer.status,400);
+    assert.equal((await bearer.json()).error.code,'SECRET_LIKE_MEMORY');
     assert.equal(fx.memories.length,0);
   });
 });
