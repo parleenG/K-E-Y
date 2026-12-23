@@ -139,3 +139,8 @@
 .key-app :focus-visible {
   outline-color: var(--key-primary);
 }
+
+/* Keep subtle separators quiet while making component boundaries discernible. */
+.key-app [class~="border-slate-100"] { border-color: var(--key-border) !important; }
+.key-app [class~="border-slate-200"],
+.key-app [class~="border-slate-300"] { border-color: var(--key-border-strong) !important; }
