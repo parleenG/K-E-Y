@@ -15,7 +15,7 @@ const validTeam = () => ({
   synthesizer: member('synthesizer'),
   arbiter: member('arbiter'),
   maxRounds: 2,
-  sharedContext: { project: 'K.E.Y', constraints: ['workspace scoped'] }
+  sharedContext: 'Project K.E.Y; workspace-scoped context.'
 });
 
 test('normalizes the required planner, executor, critics, synthesizer and arbiter roles', () => {
@@ -74,4 +74,14 @@ test('normalization discards unknown fields so credentials cannot enter persiste
   assert.equal(Object.hasOwn(result.planner, 'apiKey'), false);
   assert.equal(Object.hasOwn(result.executor, 'secret'), false);
   assert.equal(JSON.stringify(result).includes('must-not-be-persisted'), false);
+});
+
+test('rejects credential-like values in role instructions and shared context', () => {
+  const roleSecret = validTeam();
+  roleSecret.planner.instructions = 'Use this token sk-abcdefghijklmnopqrstuvwxyz1234567890';
+  assert.throws(() => normalizeAgentTeamConfig(roleSecret), { code: 'INVALID_AGENT_TEAM' });
+
+  const contextSecret = validTeam();
+  contextSecret.sharedContext = 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789';
+  assert.throws(() => normalizeAgentTeamConfig(contextSecret), { code: 'INVALID_AGENT_TEAM' });
 });
