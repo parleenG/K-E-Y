@@ -50,7 +50,8 @@ The Agent Teams sidebar page builds this payload and submits one compound task t
 - No plaintext provider credentials are accepted in the request or stored in run input.
 - Each provider call is written to the existing usage ledger. `call_index` distinguishes team member calls; `route_index` continues to represent fallback route position (0–3).
 - Progress events contain role/stage metadata only, not prompts, outputs or credentials.
-- The team shares bounded task context, dependency outputs and the task's assigned Agent Skill context. A persistent episodic-memory store or separate team-memory database is not implemented by this feature.
+- The team shares bounded task context, relevance-ranked dependency outputs, relevant project memories and the selected agent's active Agent Skill context. The existing workspace-scoped project-memory table is reused; there is no separate per-team memory database.
+- A safe final handoff from the Synthesizer is stored as an agent-generated, unverified project-memory item with run/task provenance and a 90-day retention period. Users can review, edit or delete it in Shared Project Memory; editing preserves its agent-generated/unverified provenance until explicitly verified by a future review workflow.
 - Existing non-team DAG tasks retain their current behavior and use `call_index = 0`.
 
 ## Operational notes
