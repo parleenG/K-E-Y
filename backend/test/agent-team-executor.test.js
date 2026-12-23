@@ -135,3 +135,44 @@ test('majority consensus can accept non-blocking critique while preserving objec
   assert.equal(result.blockingReviews, 0);
   assert.deepEqual(result.objections, ['Consider a clearer explanation.']);
 });
+
+
+test('parallel critic failure is isolated, recorded, and cannot silently accept consensus', async () => {
+  const calls = [];
+  const progress = [];
+  const execute = createAgentTeamExecutor({
+    emitProgress: async (event) => progress.push(event),
+    executeMember: async ({ role, callIndex }) => {
+      calls.push({ role, callIndex });
+      if (role === 'critic-1') {
+        const error = new Error('provider unavailable');
+        error.code = 'PROVIDER_UPSTREAM_ERROR';
+        throw error;
+      }
+      if (role === 'critic-2') {
+        return { text: JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] }) };
+      }
+      return { text: role + ' result' };
+    }
+  });
+  const result = await execute({
+    userId: 'user-1',
+    workspaceId: 'workspace-1',
+    runId: 'run-1',
+    task: { id: 'task-1', title: 'Review resilient execution' },
+    input: { agentTeam: config({ maxRounds: 0 }) }
+  });
+  assert.equal(calls.some((call) => call.role === 'critic-1'), true);
+  assert.equal(calls.some((call) => call.role === 'critic-2'), true);
+  assert.equal(result.team.consensus.reached, false);
+  assert.equal(result.team.arbitrationUsed, true);
+  assert.equal(result.team.calls.find((call) => call.role === 'critic-1').failed, true);
+  assert.equal(result.team.calls.find((call) => call.role === 'critic-1').failureCode, 'PROVIDER_UPSTREAM_ERROR');
+  assert.equal(progress.some((event) => event.stage === 'critic-1' && event.status === 'failed'), true);
+  const failedStage = progress.find((event) => event.stage === 'critic-1' && event.status === 'failed');
+  assert.equal(failedStage.callIndex, 2);
+  assert.equal(failedStage.providerConnectionId, 'provider-critic-a');
+  assert.equal(failedStage.modelId, 'model-critic-a');
+  assert.equal(Object.hasOwn(failedStage, 'prompt'), false);
+  assert.equal(calls.at(-1).role, 'synthesizer');
+});

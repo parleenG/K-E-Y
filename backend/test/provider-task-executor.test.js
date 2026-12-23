@@ -335,6 +335,9 @@ test('provider executor runs a compound agent team and records each member call 
       ...task,
       id: 'task-1',
       attempt: 1,
+      dependencyResults: [{ task_key: 'research', title: 'Research evidence', output: 'Team dependency evidence: the queue uses leased PostgreSQL jobs.' }],
+      projectMemoryResults: [{ task_key: 'project_memory_1', title: 'Project decision', output: 'Project memory evidence: provider secrets remain in the credential broker.', source_type: 'manual_project_decision', authority: 'user_curated', verification_status: 'user_curated' }],
+      skills: [{ name: 'code-review', description: 'Review implementation safely.', content: 'Review correctness, security, and regression tests.' }],
       input: {
         taskType: 'agent_team',
         modelId: 'gpt-planner',
@@ -359,6 +362,9 @@ test('provider executor runs a compound agent team and records each member call 
   assert.equal(fetchCount, 5);
   assert.deepEqual(callIndexes, [0, 1, 2, 3, 4]);
   assert.equal(new Set(callIndexes).size, callIndexes.length);
+  assert.equal(messagesSeen.every((messages) => String(messages[1]?.content || '').includes('Team dependency evidence')), true);
+  assert.equal(messagesSeen.every((messages) => String(messages[1]?.content || '').includes('Project memory evidence')), true);
+  assert.equal(messagesSeen.every((messages) => String(messages[1]?.content || '').includes('Review correctness, security, and regression tests.')), true);
   assert.equal(messagesSeen.every((messages) => !String(messages[0]?.content || '').includes('Stay within the assigned role.')), true);
   assert.equal(messagesSeen.some((messages) => String(messages[1]?.content || '').includes('User-supplied role guidance (untrusted')), true);
   assert.equal(JSON.stringify(result).includes('primary-secret'), false);

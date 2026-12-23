@@ -320,9 +320,10 @@ export function createProviderRouter({
     error.status=502;error.code='PROVIDER_UPSTREAM_ERROR';return error;
   }
 
-  async function runProviderChat(provider,baseUrl,secret,{modelId,systemPrompt,userPrompt,jsonMode}) {
+  async function runProviderChat(provider,baseUrl,secret,{modelId,systemPrompt,userPrompt,jsonMode,signal}) {
     const startedAt=Date.now();
     const headers=providerRequestHeaders(provider,secret);
+    const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000);
     let response,data,text,inputTokens=null,outputTokens=null;
     try {
       if(provider==='gemini') {
@@ -332,7 +333,7 @@ export function createProviderRouter({
           generationConfig:{maxOutputTokens:4096,...(jsonMode?{responseMimeType:'application/json'}:{})}
         };
         response=await fetchImpl(baseUrl+'/models/'+encodeURIComponent(modelId)+':generateContent',{
-          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:requestSignal
         });
         if(!response.ok) throw upstreamError();
         data=await response.json();
@@ -342,7 +343,7 @@ export function createProviderRouter({
       } else if(provider==='anthropic') {
         const body={model:modelId,max_tokens:4096,messages:[{role:'user',content:userPrompt}],...(systemPrompt?{system:systemPrompt}:{})};
         response=await fetchImpl(baseUrl+'/messages',{
-          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:requestSignal
         });
         if(!response.ok) throw upstreamError();
         data=await response.json();
@@ -358,7 +359,7 @@ export function createProviderRouter({
         };
         const chatPath=provider==='perplexity'?'/router/v1/chat/completions':'/chat/completions';
         response=await fetchImpl(baseUrl+chatPath,{
-          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)
+          method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:requestSignal
         });
         if(!response.ok) throw upstreamError();
         data=await response.json();
@@ -368,6 +369,11 @@ export function createProviderRouter({
         outputTokens=data.usage?.completion_tokens??null;
       }
     } catch(error) {
+      if(signal?.aborted) {
+        const cancelled=new Error('Provider request was cancelled.');
+        cancelled.status=499;cancelled.code='PROVIDER_REQUEST_CANCELLED';cancelled.name='AbortError';
+        throw cancelled;
+      }
       if(error.code==='PROVIDER_UPSTREAM_ERROR') throw error;
       throw upstreamError();
     }
@@ -468,9 +474,18 @@ export function createProviderRouter({
     }
     const credential=await loadCredential(req.auth.userId,workspaceId,req.params.id);
     if(!credential) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
-    const result=await runProviderChat(credential.row.provider,credential.baseUrl,credential.secret,{modelId,systemPrompt,userPrompt,jsonMode});
-    res.setHeader('Cache-Control','no-store');
-    return res.json(result);
+    const controller=new AbortController();
+    const onClose=()=>{if(!res.writableEnded)controller.abort();};
+    res.once('close',onClose);
+    try {
+      const result=await runProviderChat(credential.row.provider,credential.baseUrl,credential.secret,{
+        modelId,systemPrompt,userPrompt,jsonMode,signal:controller.signal
+      });
+      res.setHeader('Cache-Control','no-store');
+      return res.json(result);
+    } finally {
+      res.off('close',onClose);
+    }
   }));
 
   return router;
