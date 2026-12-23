@@ -79,7 +79,7 @@ export function normalizeAgentTeamConfig(value) {
   return team;
 }
 
-function normalizeTasks(raw) {
+export function normalizeTasks(raw) {
   if(!Array.isArray(raw)||raw.length<1||raw.length>30) throw apiError(400,'INVALID_TASKS','A run must contain between 1 and 30 tasks.');
   const keys=new Set();
   return raw.map((task,index)=>{
@@ -93,11 +93,11 @@ function normalizeTasks(raw) {
     if(assignedAgentId&&!UUID.test(assignedAgentId)) throw apiError(400,'INVALID_AGENT','Assigned agent ID is invalid.');
     const dependsOn=Array.isArray(task.dependsOn)?task.dependsOn:[];
     if(dependsOn.length>30||dependsOn.some((value)=>typeof value!=='string')) throw apiError(400,'INVALID_DEPENDENCY','Task dependency list is invalid.');
-    const input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?{...task.input}:{};
+    let input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?{...task.input}:{};
     if(JSON.stringify(input).length>50000) throw apiError(400,'TASK_INPUT_TOO_LARGE','Task input is too large.');
     const agentTeam=input.taskType==='agent_team'?normalizeAgentTeamConfig(input.agentTeam):null;
-    if(agentTeam&&containsCredentialLikeText(instructions)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in agent-team task instructions. Use a workspace provider connection instead.');
-    if(agentTeam) input.agentTeam=agentTeam;
+    if(agentTeam&&(containsCredentialLikeText(instructions)||containsCredentialLikeText(title))) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in agent-team task titles or instructions. Use a workspace provider connection instead.');
+    if(agentTeam) input={taskType:'agent_team',agentTeam};
     const providerConnectionId=task.providerConnectionId||agentTeam?.planner.providerConnectionId||null;
     if(providerConnectionId&&!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Provider connection ID is invalid.');
     const modelId=typeof task.modelId==='string'&&task.modelId.trim()?task.modelId.trim():agentTeam?.planner.modelId||'';
