@@ -128,7 +128,7 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
   }, [runId, workspaceId, pollRun]);
 
   useEffect(() => {
-    if (!runId || !workspaceId || typeof EventSource === 'undefined') return undefined;
+    if (!runId || !workspaceId || ['completed', 'failed', 'cancelled'].includes(runStatus) || typeof EventSource === 'undefined') return undefined;
     const url = '/api/v1/runs/' + encodeURIComponent(runId) + '/events?workspaceId=' + encodeURIComponent(workspaceId);
     const source = new EventSource(url, { withCredentials: true });
     source.addEventListener('run_event', (event) => {
@@ -139,7 +139,7 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
     });
     source.onerror = () => source.close();
     return () => source.close();
-  }, [runId, workspaceId]);
+  }, [runId, workspaceId, runStatus]);
 
   const startTeamRun = async () => {
     if (!authUser || !/^[0-9a-f-]{36}$/i.test(workspaceId || '')) {
