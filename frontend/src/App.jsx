@@ -7134,7 +7134,7 @@ Return ONLY valid JSON matching this schema:
 
               {activeTab === 'extensions' && <ExtensionsMarketplace workspaceId={workspaceId} authUser={authUser} />}
 
-              {activeTab === 'teams' && <AgentTeamsWorkspace workspaceId={workspaceId} authUser={authUser} providers={providers} showToast={showToast} />}
+              {activeTab === 'teams' && <AgentTeamsWorkspace workspaceId={workspaceId} projectId={activeProjectId} authUser={authUser} providers={providers} agents={agents} showToast={showToast} />}
 
               {activeTab === 'memory' && (
                 <MemoryContextWorkspace
