@@ -96,6 +96,7 @@ export function normalizeTasks(raw) {
     let input=task.input&&typeof task.input==='object'&&!Array.isArray(task.input)?{...task.input}:{};
     if(JSON.stringify(input).length>50000) throw apiError(400,'TASK_INPUT_TOO_LARGE','Task input is too large.');
     const agentTeam=input.taskType==='agent_team'?normalizeAgentTeamConfig(input.agentTeam):null;
+    if(agentTeam&&instructions.length>8000) throw apiError(400,'INVALID_AGENT_TEAM','Agent-team task instructions exceed the 8,000 character limit.');
     if(agentTeam&&(containsCredentialLikeText(instructions)||containsCredentialLikeText(title))) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in agent-team task titles or instructions. Use a workspace provider connection instead.');
     if(agentTeam) input={taskType:'agent_team',agentTeam};
     const providerConnectionId=task.providerConnectionId||agentTeam?.planner.providerConnectionId||null;
