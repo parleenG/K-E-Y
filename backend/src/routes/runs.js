@@ -52,7 +52,7 @@ function normalizeAgentTeamMember(raw,role) {
   const modelId=typeof raw.modelId==='string'?raw.modelId.trim():'';
   const instructions=typeof raw.instructions==='string'?raw.instructions:'';
   if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must use a valid workspace provider connection.');
-  if(!modelId||modelId.length>200) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must specify a valid model ID.');
+  if(!modelId||modelId.length>200||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_AGENT_TEAM','Every team role must specify a valid model ID, not a credential.');
   if(instructions.length>4000) throw apiError(400,'INVALID_AGENT_TEAM','Team role instructions exceed the 4,000 character limit.');
   if(containsCredentialLikeText(instructions)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in team role instructions. Use a workspace provider connection instead.');
   return {role,providerConnectionId,modelId,instructions};
