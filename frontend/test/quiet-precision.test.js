@@ -44,7 +44,6 @@ function contrastRatio(first, second) {
 }
 
 test('text and component-boundary tokens meet WCAG AA contrast thresholds', async () => {
-  const tokens = await readFile(tokensUrl, 'utf8');
   const value = (name) => tokens.match(new RegExp('--' + name + ':\\s*(#[0-9A-Fa-f]{6})'))?.[1];
   const canvas = value('key-canvas');
   const surface = value('key-surface');
