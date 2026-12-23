@@ -57,3 +57,13 @@ The Agent Teams sidebar page builds this payload and submits one compound task t
 ## Operational notes
 
 The parent task's final result includes the synthesized text and a bounded audit summary containing consensus, review rounds, arbitration use and provider/model call metadata. Downstream DAG tasks should consume the parent result rather than the internal review conversation.
+
+## Shared context layers
+
+| Diagram layer | K.E.Y implementation | Lifecycle |
+|---|---|---|
+| Working Memory | Completed DAG dependency outputs, compiled and relevance-ranked per task | Run-scoped; bounded by a token budget |
+| Episodic Memory | Existing workspace-scoped `memory_items` project records and safe agent handoffs | Project-scoped; agent handoffs expire after 90 days |
+| Skill Registry | Saved workspace Agent Skills attached through `agent_skill_assignments` | Workspace-scoped; assignment and uninstall rules remain authoritative |
+
+The compound node reuses these existing K.E.Y systems. It does not create a second memory database or copy provider credentials into context.
