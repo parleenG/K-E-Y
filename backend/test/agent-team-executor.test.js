@@ -169,5 +169,10 @@ test('parallel critic failure is isolated, recorded, and cannot silently accept 
   assert.equal(result.team.calls.find((call) => call.role === 'critic-1').failed, true);
   assert.equal(result.team.calls.find((call) => call.role === 'critic-1').failureCode, 'PROVIDER_UPSTREAM_ERROR');
   assert.equal(progress.some((event) => event.stage === 'critic-1' && event.status === 'failed'), true);
+  const failedStage = progress.find((event) => event.stage === 'critic-1' && event.status === 'failed');
+  assert.equal(failedStage.callIndex, 2);
+  assert.equal(failedStage.providerConnectionId, 'provider-critic-a');
+  assert.equal(failedStage.modelId, 'model-critic-a');
+  assert.equal(Object.hasOwn(failedStage, 'prompt'), false);
   assert.equal(calls.at(-1).role, 'synthesizer');
 });
