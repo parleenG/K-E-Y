@@ -52,9 +52,10 @@ function RoleCard({ role, label, description, providers, value, onChange }) {
   );
 }
 
-export default function AgentTeamsWorkspace({ workspaceId, authUser, providers = [], showToast = () => {} }) {
+export default function AgentTeamsWorkspace({ workspaceId, projectId = null, authUser, providers = [], agents = [], showToast = () => {} }) {
   const [objective, setObjective] = useState('');
   const [sharedContext, setSharedContext] = useState('');
+  const [assignedAgentId, setAssignedAgentId] = useState('');
   const [maxRounds, setMaxRounds] = useState(1);
   const [criticCount, setCriticCount] = useState(2);
   const [roles, setRoles] = useState({
@@ -105,7 +106,7 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
     const task = (data.tasks || []).find((item) => item.task_key === 'agent_team') || data.tasks?.[0] || null;
     setRunStatus(data.run?.status || '');
     setRunTask(task);
-    setTeamResult(task?.result?.agentTeam || null);
+    setTeamResult(task?.result?.agentTeam ? { ...task.result.agentTeam, context: task.result.context || null, handoff: task.result.handoff || null } : null);
     return data.run?.status || '';
   }, [workspaceId]);
 
@@ -183,11 +184,13 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
           workspaceId,
+          projectId: /^[0-9a-f-]{36}$/i.test(projectId || '') ? projectId : null,
           objective: objective.trim(),
           concurrency: 1,
           idempotencyKey,
           tasks: [{
             key: 'agent_team',
+            assignedAgentId: assignedAgentId || null,
             title: objective.trim().slice(0, 200),
             instructions: objective.trim(),
             providerConnectionId: agentTeam.planner.providerConnectionId,
@@ -254,9 +257,11 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
         {!connectedProviders.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />Connect a provider and enable at least one model in Providers & Models before configuring a team.</div>}
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-          <div><h2 className="text-sm font-semibold text-slate-900">Objective and shared context</h2><p className="text-xs text-slate-500 mt-1">Shared context is bounded task context. It is not a separate persistent team-memory database.</p></div>
+          <div><h2 className="text-sm font-semibold text-slate-900">Objective and shared context</h2><p className="text-xs text-slate-500 mt-1">Relevant project memories and the selected agent's active skills are retrieved automatically; this field adds bounded per-run context.</p></div>
           <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">What should the team accomplish?</span><textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={3} maxLength={8000} placeholder="Describe the task, desired output and acceptance criteria…" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm leading-relaxed" /></label>
-          <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Additional shared context (optional)</span><textarea value={sharedContext} onChange={(event) => setSharedContext(event.target.value)} rows={2} maxLength={12000} placeholder="Constraints, project facts, reference notes…" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm leading-relaxed" /></label>
+          <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Additional shared context (optional)</span><textarea value={sharedContext} onChange={(event) => setSharedContext(event.target.value)} rows={2} maxLength={8000} placeholder="Constraints, project facts, reference notes…" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm leading-relaxed" /></label>
+          <label className="block space-y-1"><span className="text-xs font-semibold text-slate-700">Shared Agent Skill profile (optional)</span><select value={assignedAgentId} onChange={(event) => setAssignedAgentId(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="">No assigned skill profile</option>{agents.filter((agent) => agent.enabled && /^[0-9a-f-]{36}$/i.test(agent.id || '')).map((agent) => <option key={agent.id} value={agent.id}>{agent.name || agent.role || 'Workspace agent'}</option>)}</select><span className="text-[10px] text-slate-500">The selected agent’s active workspace skills are shared with all team roles.</span></label>
+          <p className="text-[10px] text-slate-500">{/^[0-9a-f-]{36}$/i.test(projectId || '') ? 'Project memory and previous safe handoffs will be retrieved for this run.' : 'Select a project in the workspace to enable project memory retrieval and handoff persistence.'}</p>
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-xs text-slate-700"><span className="font-semibold">Critics</span><select value={criticCount} onChange={(event) => setCriticCount(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-2"><option value={1}>1</option><option value={2}>2</option><option value={3}>3</option></select></label>
             <label className="flex items-center gap-2 text-xs text-slate-700"><span className="font-semibold">Revision rounds</span><select value={maxRounds} onChange={(event) => setMaxRounds(Number(event.target.value))} className="rounded-lg border border-slate-200 bg-white px-2 py-2"><option value={0}>0</option><option value={1}>1</option><option value={2}>2</option></select></label>
@@ -295,13 +300,14 @@ export default function AgentTeamsWorkspace({ workspaceId, authUser, providers =
             {runTask?.status === 'failed' && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">The team task failed. Check the run details and provider configuration before retrying.</div>}
             {teamResult && (
               <>
+                {teamResult.context && <p className="text-[10px] text-slate-500">Final synthesis context: {teamResult.context.includedItems} included · {teamResult.context.omittedItems} omitted · {teamResult.context.truncatedItems} partial · ~{teamResult.context.estimatedTokens} tokens.</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-slate-700">Consensus</span>
                   <span className={'rounded-full px-2 py-1 text-[10px] font-semibold ' + (consensus?.reached ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900')}>{consensus?.reached ? 'Reached' : 'Unresolved — arbitrated'}</span>
                   <span className="text-[10px] text-slate-500">{teamResult.calls?.length || 0} provider calls</span>
                 </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p></div>)}
+                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p><p className="text-[10px] text-slate-500 mt-1">Context: {call.context?.includedItems ?? 0} included · {call.context?.omittedItems ?? 0} omitted</p></div>)}
                 </div>
                 {(teamResult.rounds || []).map((round) => (
                   <div key={round.round} className="rounded-xl border border-slate-200 p-3 space-y-2">

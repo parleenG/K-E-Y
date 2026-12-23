@@ -105,3 +105,33 @@ test('agent team enforces shared context and call bounds', async () => {
     input: { sharedContext: 'x'.repeat(40001), agentTeam: config() }
   }), { code: 'AGENT_TEAM_CONTEXT_TOO_LARGE' });
 });
+
+test('compound agent team stops before starting another role after cancellation', async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const execute = createAgentTeamExecutor({
+    executeMember: async ({ role }) => {
+      calls.push(role);
+      if (role === 'planner') controller.abort();
+      return { text: role + ' result' };
+    }
+  });
+  await assert.rejects(() => execute({
+    task: { id: 'task-1', title: 'Cancelled team task' },
+    input: { agentTeam: config() },
+    signal: controller.signal
+  }), { code: 'TASK_CANCELLED' });
+  assert.deepEqual(calls, ['planner']);
+});
+
+test('majority consensus can accept non-blocking critique while preserving objections', () => {
+  const result = evaluateAgentConsensus([
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] },
+    { valid: true, verdict: 'revise', blocking: false, objections: ['Consider a clearer explanation.'], evidenceGaps: [] }
+  ]);
+  assert.equal(result.reached, true);
+  assert.equal(result.acceptedVotes, 2);
+  assert.equal(result.blockingReviews, 0);
+  assert.deepEqual(result.objections, ['Consider a clearer explanation.']);
+});

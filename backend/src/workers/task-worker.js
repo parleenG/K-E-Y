@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
+import { isSafeProjectHandoff } from './context-memory.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
+const MEMORY_SEARCH_STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','but','can','could','does','for','from','have','into','its','may','more','most','not','only','other','our','same','should','some','such','than','that','the','their','them','then','there','these','they','this','those','through','use','using','was','were','what','when','where','which','while','with','would']);
+function memorySearchQuery(value) {
+  return [...new Set((String(value||'').toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)||[])
+    .filter(word=>!MEMORY_SEARCH_STOP_WORDS.has(word)))].slice(0,16).join(' | ');
+}
 function failure(error) {
   const code=typeof error?.code==='string'&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'TASK_EXECUTION_FAILED';
   const message=code==='CREDENTIAL_SESSION_EXPIRED'
@@ -21,17 +27,19 @@ export function createTaskWorker({
   concurrency=2,
   leaseDurationMs=90000,
   heartbeatIntervalMs=30000,
+  cancellationPollIntervalMs=1000,
   logger={error(){}}
 }={}) {
   if(typeof executeTask!=='function') throw new TypeError('executeTask adapter is required.');
   if(typeof findCandidates!=='function') throw new TypeError('findCandidates service query is required.');
   const leaseMs=Math.max(10,Math.min(900000,Number(leaseDurationMs)||90000));
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
+  const cancellationPollMs=Math.max(10,Math.min(30000,Number(cancellationPollIntervalMs)||1000));
   let stopped=false;
 
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-      const run=await db.query('SELECT status,input FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      const run=await db.query('SELECT status,input,project_id FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return null;
       const runConcurrency=Math.max(1,Math.min(8,Number(run.rows[0].input?.concurrency)||2));
       const active=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND status='running' AND lease_until>now()",[candidate.workspaceId,candidate.runId]);
@@ -74,51 +82,118 @@ export function createTaskWorker({
       const task=selected.rows[0];
       const dependencies=await db.query(
         `SELECT p.task_key,p.title,
-                LEFT(COALESCE(p.result->>'text',p.result->>'output',''),
-                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output,
-                (LENGTH(COALESCE(p.result->>'text',p.result->>'output',''))>
-                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 3000 ELSE 5000 END) AS output_truncated
+                LEFT(COALESCE(p.result->>'handoff',p.result->>'text',p.result->>'output',''),
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 6000 ELSE 20000 END) AS output,
+                (LENGTH(COALESCE(p.result->>'handoff',p.result->>'text',p.result->>'output',''))>
+                  CASE WHEN (SELECT task_key FROM run_tasks WHERE workspace_id=$1 AND id=$3)='final_verification' THEN 6000 ELSE 20000 END) AS output_truncated
          FROM run_task_dependencies d
          JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
          WHERE d.workspace_id=$1 AND d.run_id=$2 AND d.task_id=$3
          ORDER BY p.created_at,p.id`,
         [candidate.workspaceId,candidate.runId,task.id]
       );
-      const agentSkills = task.assigned_agent_id
-        ? await db.query(
-          "SELECT e.name,e.description,e.manifest_content FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id LIMIT 4",
-          [candidate.workspaceId, task.assigned_agent_id]
-        )
-        : { rows: [] };
+      const memoryQuery=memorySearchQuery(task.title+' '+task.instructions);
+      const projectMemories=run.rows[0].project_id&&memoryQuery?await db.query(
+        `SELECT id,source_type,content,metadata,created_at
+         FROM memory_items
+         WHERE workspace_id=$1 AND project_id=$2 AND scope='project'
+           AND (retention_expires_at IS NULL OR retention_expires_at>now())
+           AND COALESCE(metadata->>'status','active') IN ('active','accepted')
+           AND to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title',''))
+             @@ to_tsquery('simple',$3)
+         ORDER BY ts_rank_cd(
+           to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title','')),
+           to_tsquery('simple',$3)
+         ) DESC,updated_at DESC,id
+         LIMIT 12`,
+        [candidate.workspaceId,run.rows[0].project_id,memoryQuery]
+      ): {rows:[]};
+      const projectMemoryResults=projectMemories.rows.map(memory=>({
+        task_key:'project_memory_'+memory.id,
+        title:memory.metadata?.title||'Project memory',
+        output:memory.content,
+        source_type:memory.source_type,
+        authority:memory.metadata?.authority||'user_curated',
+        verification_status:memory.metadata?.verificationStatus||'user_curated',
+        source_run_id:memory.metadata?.runId||null,
+        source_task_id:memory.metadata?.taskId||null
+      }));
+      const agentSkills=task.assigned_agent_id?await db.query(
+        "SELECT e.name,e.description,e.manifest_content FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id LIMIT 4",
+        [candidate.workspaceId,task.assigned_agent_id]
+      ): {rows:[]};
       const leaseToken=randomUUID();
       const updated=await db.query("UPDATE run_tasks SET status='running',attempt_count=attempt_count+1,lease_until=now()+($3::int * interval '1 millisecond'),lease_token=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING attempt_count,max_attempts,lease_token",[candidate.workspaceId,task.id,leaseMs,leaseToken]);
       if(!updated.rowCount) return null;
       await db.query("UPDATE runs SET status='running',started_at=COALESCE(started_at,now()),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status IN ('queued','planning','running')",[candidate.workspaceId,candidate.runId]);
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.started','Task started: '+task.title,{workerId,attempt:updated.rows[0].attempt_count}]);
-      return {...task,dependencyResults:dependencies.rows,agentSkills:agentSkills.rows,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
+      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
     });
   }
 
   async function renewLease(candidate,task) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const result=await db.query(
-        "UPDATE run_tasks SET lease_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='running' AND lease_token=$3 RETURNING id",
+        "UPDATE run_tasks SET lease_until=now()+($4::int * interval '1 millisecond'),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='running' AND lease_token=$3 AND lease_until>now() RETURNING id",
         [candidate.workspaceId,task.id,task.leaseToken,leaseMs]
       );
       return result.rowCount===1;
     });
   }
 
+  async function saveProjectHandoff(db,candidate,task,result,projectId) {
+    const handoff=typeof result?.handoff==='string'?result.handoff.trim():'';
+    if(!projectId||!isSafeProjectHandoff(handoff)) return;
+    await db.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('key:project-memory:'||$1||':'||$2||':'||md5($3),0))",
+      [candidate.workspaceId,projectId,handoff]
+    );
+    const duplicate=await db.query(
+      "SELECT id FROM memory_items WHERE workspace_id=$1 AND project_id=$2 AND scope='project' AND source_type='agent_handoff' AND content=$3 AND (retention_expires_at IS NULL OR retention_expires_at>now()) LIMIT 1",
+      [candidate.workspaceId,projectId,handoff]
+    );
+    if(duplicate.rowCount) return;
+    const metadata={
+      title:String(task.title||'Agent handoff').slice(0,160),
+      category:'discovery',
+      source:'Agent handoff',
+      status:'active',
+      authority:'agent_generated',
+      verificationStatus:'unverified',
+      runId:candidate.runId,
+      taskId:task.id,
+      taskKey:task.task_key,
+      agentId:task.assigned_agent_id||null,
+      provider:result.provider||null,
+      model:result.model||null
+    };
+    await db.query(
+      "INSERT INTO memory_items (id,workspace_id,project_id,owner_user_id,scope,source_type,content,metadata,retention_expires_at) VALUES ($1,$2,$3,$4,'project','agent_handoff',$5,$6,now()+interval '90 days')",
+      [randomUUID(),candidate.workspaceId,projectId,candidate.userId,handoff,metadata]
+    );
+  }
+
   async function settle(candidate,task,outcome) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-      const run=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      const run=await db.query('SELECT status,project_id FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return false;
-      const locked=await db.query('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,task.id]);
+      const locked=await db.query('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2 AND lease_until>now() FOR UPDATE',[candidate.workspaceId,task.id]);
       if(!locked.rowCount||locked.rows[0].status!=='running'||locked.rows[0].lease_token!==task.leaseToken) return false;
       if(outcome.ok) {
         const result=outcome.result&&typeof outcome.result==='object'?outcome.result:{output:String(outcome.result??'')};
         if(JSON.stringify(result).length>200000) throw new Error('Task result exceeds storage limit.');
         await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
+        if(run.rows[0].project_id) {
+          await db.query('SAVEPOINT project_memory_handoff');
+          try {
+            await saveProjectHandoff(db,candidate,task,result,run.rows[0].project_id);
+            await db.query('RELEASE SAVEPOINT project_memory_handoff');
+          } catch(error) {
+            await db.query('ROLLBACK TO SAVEPOINT project_memory_handoff');
+            await db.query('RELEASE SAVEPOINT project_memory_handoff');
+            logger.error('KEY worker project memory write failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+          }
+        }
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.completed','Task completed: '+task.title,{attempt:locked.rows[0].attempt_count}]);
         await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
           AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
@@ -201,6 +276,13 @@ export function createTaskWorker({
     });
   }
 
+  async function runIsActive(candidate) {
+    return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
+      const result=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
+      return result.rowCount===1&&['queued','running'].includes(result.rows[0].status);
+    });
+  }
+
   async function processCandidate(candidate) {
     const currentRun=await databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
       const result=await db.query('SELECT status FROM runs WHERE workspace_id=$1 AND id=$2',[candidate.workspaceId,candidate.runId]);
@@ -221,6 +303,23 @@ export function createTaskWorker({
     await releaseCandidate(candidate);
     if(!task) return false;
     let outcome;
+    const controller=new AbortController();
+    let cancellationCheckInFlight=null;
+    const checkCancellation=async()=>{
+      if(controller.signal.aborted||cancellationCheckInFlight) return cancellationCheckInFlight;
+      cancellationCheckInFlight=(async()=>{
+        try {
+          if(!await runIsActive(candidate)) controller.abort();
+        } catch(error) {
+          logger.error('KEY worker cancellation check failed',{runId:candidate.runId,code:failure(error).code});
+        }
+      })().finally(()=>{cancellationCheckInFlight=null;});
+      return cancellationCheckInFlight;
+    };
+    await checkCancellation();
+    if(controller.signal.aborted) return true;
+    const cancellationTimer=setInterval(()=>{void checkCancellation();},cancellationPollMs);
+    cancellationTimer.unref?.();
     let heartbeatInFlight=null;
     const heartbeat=async()=>{
       if(heartbeatInFlight) return heartbeatInFlight;
@@ -237,15 +336,18 @@ export function createTaskWorker({
     const timer=setInterval(()=>{void heartbeat();},heartbeatMs);
     timer.unref?.();
     try {
-      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,skills:task.agentSkills||[],agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
+      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,projectMemoryResults:task.projectMemoryResults,skills:task.agentSkills,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
       outcome={ok:true,result};
     } catch(error) {
       logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
       outcome={ok:false,error};
     } finally {
       clearInterval(timer);
+      clearInterval(cancellationTimer);
       if(heartbeatInFlight) await heartbeatInFlight;
+      if(cancellationCheckInFlight) await cancellationCheckInFlight;
     }
+    if(controller.signal.aborted) return true;
     await settle(candidate,task,outcome);
     return true;
   }

@@ -62,7 +62,7 @@ test('bounds role instructions and shared context', () => {
   assert.throws(() => normalizeAgentTeamConfig(longInstructions), { code: 'INVALID_AGENT_TEAM' });
 
   const longContext = validTeam();
-  longContext.sharedContext = 'x'.repeat(16001);
+  longContext.sharedContext = 'x'.repeat(8001);
   assert.throws(() => normalizeAgentTeamConfig(longContext), { code: 'INVALID_AGENT_TEAM' });
 });
 

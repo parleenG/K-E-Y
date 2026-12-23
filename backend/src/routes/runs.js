@@ -64,7 +64,7 @@ export function normalizeAgentTeamConfig(value) {
   if(!Number.isInteger(maxRounds)||maxRounds<0||maxRounds>2) throw apiError(400,'INVALID_AGENT_TEAM','Agent team revision rounds must be between 0 and 2.');
   const sharedContext=value.sharedContext===undefined?'':value.sharedContext;
   if(typeof sharedContext!=='string') throw apiError(400,'INVALID_AGENT_TEAM','Shared team context must be text.');
-  if(sharedContext.length>16000) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context exceeds the 16 KB limit.');
+  if(sharedContext.length>8000) throw apiError(400,'INVALID_AGENT_TEAM','Shared team context exceeds the 8 KB limit.');
   if(containsCredentialLikeText(sharedContext)) throw apiError(400,'INVALID_AGENT_TEAM','Credential-like text is not allowed in shared team context. Use a workspace provider connection instead.');
   const team={
     planner:normalizeAgentTeamMember(value.planner,'planner'),
