@@ -123,6 +123,8 @@ export function createProviderTaskExecutor({
     delete executionInput.agentName;
     delete executionInput.agentInstructions;
     delete executionInput.fallbackRoutes;
+    delete executionInput.taskType;
+    delete executionInput.maxOutputTokens;
     const candidateRoutes = [
       { providerConnectionId: task.providerConnectionId, modelId },
       ...(Array.isArray(taskInput.fallbackRoutes) ? taskInput.fallbackRoutes.slice(0, 3) : [])
