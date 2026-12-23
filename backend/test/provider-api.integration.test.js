@@ -26,9 +26,21 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
   };
   const providerCalls=[];
   let forcedOpenAiModelStatus=0;
+  let blockChatUntilAbort=false;
+  let resolveChatStarted;
+  const chatStarted=new Promise((resolve)=>{resolveChatStarted=resolve;});
+  let chatAbortObserved=false;
   const fetchImpl=async(url,options)=>{
     const address=String(url);
     providerCalls.push({url:address,method:options.method,authorization:options.headers?.Authorization||options.headers?.['x-api-key']||options.headers?.['x-goog-api-key']});
+    if(blockChatUntilAbort&&address.includes('/chat/completions')) {
+      resolveChatStarted();
+      return new Promise((_resolve,reject)=>{
+        const abort=()=>{chatAbortObserved=true;reject(Object.assign(new Error('Aborted'),{name:'AbortError'}));};
+        if(options.signal.aborted) abort();
+        else options.signal.addEventListener('abort',abort,{once:true});
+      });
+    }
     if(address.includes('api.openai.com')&&options.method==='GET'&&forcedOpenAiModelStatus) return new Response('provider unavailable',{status:forcedOpenAiModelStatus});
     if(address.includes('generativelanguage.googleapis.com')) {
       if(options.method==='GET')return new Response(JSON.stringify({models:[{name:'models/gemini-2.0-flash',displayName:'Gemini 2.0 Flash',supportedGenerationMethods:['generateContent'],inputTokenLimit:100000}]}),{status:200});
@@ -104,6 +116,19 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(chatBody.text,'Mocked provider response');
     assert.equal(chatBody.inputTokens,12);
     assert.equal(chatBody.outputTokens,5);
+
+    blockChatUntilAbort=true;
+    const chatController=new AbortController();
+    const pendingChat=fetch(base+'/'+connectionId+'/chat',{
+      method:'POST',headers,signal:chatController.signal,
+      body:JSON.stringify({workspaceId,modelId:'gpt-4.1-mini',userPrompt:'This request should be cancelled.'})
+    });
+    await chatStarted;
+    chatController.abort();
+    await assert.rejects(pendingChat,{name:'AbortError'});
+    await new Promise((resolve)=>setTimeout(resolve,25));
+    assert.equal(chatAbortObserved,true,'client cancellation must abort the upstream provider request');
+    blockChatUntilAbort=false;
 
     const renewed=await fetch(base+'/'+connectionId+'/session/renew',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(renewed.status,200);
