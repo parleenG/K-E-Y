@@ -92,3 +92,14 @@
   .key-integrations button:not(:disabled):active,
   .key-agents button:not(:disabled):active { transform: none; }
 }
+
+/* WCAG 2.2 non-text contrast for interactive boundaries. */
+.key-integrations [class~="border-slate-100"],
+.key-agents [class~="border-slate-100"] { border-color: #C8CDC4 !important; }
+.key-integrations [class~="border-slate-200"],
+.key-integrations [class~="border-slate-300"],
+.key-agents [class~="border-slate-200"],
+.key-agents [class~="border-slate-300"] { border-color: #7D897F !important; }
+.key-integrations input,
+.key-integrations select,
+.key-integrations textarea { border-color: #7D897F; }
