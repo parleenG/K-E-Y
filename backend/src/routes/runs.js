@@ -41,7 +41,7 @@ const CREDENTIAL_LIKE_PATTERNS=[
   /AIza[0-9A-Za-z_-]{30,}/,
   /xox[baprs]-[A-Za-z0-9-]{20,}/,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
-  /Bearer\\s+[A-Za-z0-9._~-]{20,}/i
+  /Bearer\s+[A-Za-z0-9._~-]{20,}/i
 ];
 function containsCredentialLikeText(value) {
   return typeof value==='string'&&CREDENTIAL_LIKE_PATTERNS.some((pattern)=>pattern.test(value));
