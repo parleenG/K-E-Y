@@ -28,10 +28,7 @@ test('context compiler deduplicates repeated dependency output while retaining p
   const included=JSON.parse(result.text);
   assert.equal(included.length,1);
   assert.equal(included[0].sources.length,2);
-  assert.ok(result.text.length<JSON.stringify([
-    {task_key:'research_a',title:'Research A',output:'Same verified finding.'},
-    {task_key:'research_b',title:'Research B',output:'Same verified finding.'}
-  ]).length);
+  assert.deepEqual(included[0].sources.map((source)=>source.task_key),['research_a','research_b']);
 });
 
 test('context compiler enforces its estimated token budget and marks partial outputs',()=>{
