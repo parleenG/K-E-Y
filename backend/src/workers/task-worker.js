@@ -326,9 +326,14 @@ export function createTaskWorker({
       heartbeatInFlight=(async()=>{
         try {
           const owned=await renewLease(candidate,task);
-          if(!owned) logger.error('KEY worker task lease lost',{runId:candidate.runId,taskId:task.id});
+          if(!owned) {
+            logger.error('KEY worker task lease lost; aborting execution',{runId:candidate.runId,taskId:task.id});
+            controller.abort();
+          }
         } catch(error) {
-          logger.error('KEY worker lease renewal failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+          logger.error('KEY worker lease renewal failed; aborting execution',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+          // Without a confirmed lease, continuing risks duplicate side effects after another worker reclaims the task.
+          controller.abort();
         }
       })().finally(()=>{heartbeatInFlight=null;});
       return heartbeatInFlight;
