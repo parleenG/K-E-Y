@@ -103,3 +103,12 @@ test('run task normalization persists only the allowlisted agent-team payload', 
   assert.equal(task.modelId, 'model-planner');
   assert.equal(JSON.stringify(task.input).includes('must-not-be-persisted'), false);
 });
+
+test('agent-team task instructions stay within the shared prompt budget', () => {
+  assert.throws(() => normalizeTasks([{
+    key: 'team',
+    title: 'Large team objective',
+    instructions: 'x'.repeat(8001),
+    input: { taskType: 'agent_team', agentTeam: validTeam() }
+  }]), { code: 'INVALID_AGENT_TEAM' });
+});
