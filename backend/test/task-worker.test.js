@@ -61,3 +61,49 @@ test('worker loads active skill assignments by workspace and agent before execut
  assert.match(skillQuery.sql,/a.status='active'/);
  assert.match(skillQuery.sql,/e.status='saved'/);
 });
+
+
+test('worker aborts provider execution when lease ownership is lost', async () => {
+ const statements=[];
+ const taskRow={
+  id:'task-lease-loss',task_key:'research',title:'Research',instructions:'Research safely.',
+  input:{},assigned_agent_id:null,assigned_provider_connection_id:'provider-1',status:'ready'
+ };
+ const db={
+  async query(sql,params){
+   statements.push({sql,params});
+   if(sql.startsWith('SELECT status FROM runs')) return {rows:[{status:'queued'}],rowCount:1};
+   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
+   if(sql.includes('SELECT COUNT(*)::int AS count FROM run_tasks')) return {rows:[{count:0}],rowCount:1};
+   if(sql.startsWith('UPDATE run_tasks SET status=CASE')) return {rows:[],rowCount:0};
+   if(sql.includes('SELECT t.* FROM run_tasks t')) return {rows:[taskRow],rowCount:1};
+   if(sql.includes('SELECT p.task_key,p.title')) return {rows:[],rowCount:0};
+   if(sql.startsWith("UPDATE run_tasks SET status='running'")) return {rows:[{attempt_count:1,max_attempts:2,lease_token:'lease-lost'}],rowCount:1};
+   if(sql.startsWith('UPDATE run_tasks SET lease_until=')) return {rows:[],rowCount:0};
+   return {rows:[],rowCount:1};
+  }
+ };
+ let providerAborted=false;
+ let settled=false;
+ const worker=createTaskWorker({
+  databaseContext:{withWorkspaceTransaction:async(_user,_workspace,operation)=>operation(db)},
+  executeTask:({signal})=>new Promise((_resolve,reject)=>{
+   signal.addEventListener('abort',()=>{
+    providerAborted=true;
+    reject(Object.assign(new Error('Cancelled after lease loss.'),{name:'AbortError',code:'TASK_CANCELLED'}));
+   },{once:true});
+  }),
+  findCandidates:async()=>[],
+  releaseCandidate:async()=>{},
+  leaseDurationMs:100,
+  heartbeatIntervalMs:5,
+  cancellationPollIntervalMs:1000,
+  logger:{error(){}}
+ });
+ const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
+ settled=statements.some(({sql})=>sql.includes("UPDATE run_tasks SET status=$3,result=$4"));
+ assert.equal(processed,true);
+ assert.equal(providerAborted,true);
+ assert.equal(settled,false,'a worker that lost its lease must not settle the task');
+ assert.equal(statements.some(({sql})=>sql.startsWith('UPDATE run_tasks SET lease_until=')),true);
+});
