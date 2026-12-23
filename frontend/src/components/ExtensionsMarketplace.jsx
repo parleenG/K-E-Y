@@ -351,7 +351,7 @@ export default function ExtensionsMarketplace({ workspaceId, authUser }) {
   };
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto bg-slate-50">
+    <div className="key-integrations key-extensions h-full min-h-0 overflow-y-auto bg-slate-50">
       {assigningSkill && (
         <div className="fixed inset-0 z-[96] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Assign skill to agent">
           <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 space-y-4">
