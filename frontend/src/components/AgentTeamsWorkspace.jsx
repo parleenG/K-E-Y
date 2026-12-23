@@ -106,7 +106,7 @@ export default function AgentTeamsWorkspace({ workspaceId, projectId = null, aut
     const task = (data.tasks || []).find((item) => item.task_key === 'agent_team') || data.tasks?.[0] || null;
     setRunStatus(data.run?.status || '');
     setRunTask(task);
-    setTeamResult(task?.result?.agentTeam || null);
+    setTeamResult(task?.result?.agentTeam ? { ...task.result.agentTeam, context: task.result.context || null, handoff: task.result.handoff || null } : null);
     return data.run?.status || '';
   }, [workspaceId]);
 
@@ -300,13 +300,14 @@ export default function AgentTeamsWorkspace({ workspaceId, projectId = null, aut
             {runTask?.status === 'failed' && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">The team task failed. Check the run details and provider configuration before retrying.</div>}
             {teamResult && (
               <>
+                {teamResult.context && <p className="text-[10px] text-slate-500">Final synthesis context: {teamResult.context.includedItems} included · {teamResult.context.omittedItems} omitted · {teamResult.context.truncatedItems} partial · ~{teamResult.context.estimatedTokens} tokens.</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-slate-700">Consensus</span>
                   <span className={'rounded-full px-2 py-1 text-[10px] font-semibold ' + (consensus?.reached ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900')}>{consensus?.reached ? 'Reached' : 'Unresolved — arbitrated'}</span>
                   <span className="text-[10px] text-slate-500">{teamResult.calls?.length || 0} provider calls</span>
                 </div>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p></div>)}
+                  {(teamResult.calls || []).map((call) => <div key={call.callIndex} className="rounded-lg border border-slate-200 bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-800">{call.role}</p><p className="text-[10px] text-slate-500">{call.provider || 'Provider'} · {call.model || 'Model'}</p><p className="text-[10px] font-mono text-slate-500 mt-1">{Number.isFinite(call.inputTokens) ? call.inputTokens.toLocaleString() : '—'} in · {Number.isFinite(call.outputTokens) ? call.outputTokens.toLocaleString() : '—'} out</p><p className="text-[10px] text-slate-500 mt-1">Context: {call.context?.includedItems ?? 0} included · {call.context?.omittedItems ?? 0} omitted</p></div>)}
                 </div>
                 {(teamResult.rounds || []).map((round) => (
                   <div key={round.round} className="rounded-xl border border-slate-200 p-3 space-y-2">
