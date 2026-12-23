@@ -105,3 +105,21 @@ test('agent team enforces shared context and call bounds', async () => {
     input: { sharedContext: 'x'.repeat(40001), agentTeam: config() }
   }), { code: 'AGENT_TEAM_CONTEXT_TOO_LARGE' });
 });
+
+test('compound agent team stops before starting another role after cancellation', async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const execute = createAgentTeamExecutor({
+    executeMember: async ({ role }) => {
+      calls.push(role);
+      if (role === 'planner') controller.abort();
+      return { text: role + ' result' };
+    }
+  });
+  await assert.rejects(() => execute({
+    task: { id: 'task-1', title: 'Cancelled team task' },
+    input: { agentTeam: config() },
+    signal: controller.signal
+  }), { code: 'TASK_CANCELLED' });
+  assert.deepEqual(calls, ['planner']);
+});
