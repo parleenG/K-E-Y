@@ -21,6 +21,9 @@ import {
   Server,
   Database,
   Activity,
+  CheckCircle2,
+  Clock3,
+  AlertTriangle,
   TrendingUp,
   Network,
   Settings,
@@ -68,7 +71,8 @@ import {
   Volume2,
   VolumeX,
   CircleHelp,
-  Puzzle
+  Puzzle,
+  ListChecks
 } from 'lucide-react';
 
 // ============================================================================
@@ -1765,138 +1769,105 @@ function OrchestratorWorkspace({
 // 7. TASKS, AGENTS, MEMORY, HISTORY, USAGE, PROJECTS & SETTINGS WORKSPACES
 // ============================================================================
 
-function TasksAndTopologyWorkspace({ activeRun, agents, providers, onInspectTask }) {
-  const [viewMode, setViewMode] = useState('topology');
+function TaskQueueWorkspace({ activeRun, providers = [], onInspectTask }) {
   const tasks = activeRun?.tasks || [];
+  const completed = tasks.filter((task) => task.status === 'completed').length;
+  const failed = tasks.filter((task) => task.status === 'failed').length;
+  const running = tasks.filter((task) => task.status === 'running').length;
+  const waiting = tasks.filter((task) => ['pending', 'ready', 'blocked', 'queued'].includes(task.status)).length;
+  const terminal = completed + failed + tasks.filter((task) => task.status === 'cancelled').length;
+  const progress = tasks.length ? Math.round((terminal / tasks.length) * 100) : 0;
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className="space-y-5 min-w-0">
       <SectionHeader
-        title="Tasks & Live Agent Topology"
-        subtitle={
-          activeRun
-            ? `Active Run: ${activeRun.objective.slice(0, 72)}`
-            : 'Submit an objective in Orchestrator to inspect live agent routing and task dependencies.'
-        }
-        action={
-          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/70 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode('topology')}
-              className={`px-3 py-1 rounded-md font-medium transition ${
-                viewMode === 'topology' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-              }`}
-            >
-              Topology Graph
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`px-3 py-1 rounded-md font-medium transition ${
-                viewMode === 'list' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-              }`}
-            >
-              Task Queue ({tasks.length})
-            </button>
-          </div>
-        }
+        title="Task Queue & Execution"
+        subtitle={activeRun
+          ? `Run ${String(activeRun.id || '').slice(0, 8)} · ${activeRun.objective || 'Execution details'}`
+          : 'Task-level execution status, dependencies and provider activity for your latest run.'}
       />
 
-      {viewMode === 'topology' ? (
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-900 text-white">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-mono text-xs font-bold">
-                SUP
-              </div>
-              <div>
-                <div className="text-xs font-semibold">Supervisor Core & Context Router</div>
-                <div className="text-[11px] text-slate-400">
-                  Coordinates {agents.filter((a) => a.enabled).length} active agents across{' '}
-                  {providers.filter((p) => p.enabled).length} providers
-                </div>
-              </div>
-            </div>
-            {activeRun && <RunStatusBadge status={activeRun.status} />}
-          </div>
-
-          {tasks.length === 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {agents.map((ag) => (
-                <div
-                  key={ag.id}
-                  className={`p-3.5 rounded-xl border transition ${
-                    ag.enabled
-                      ? 'bg-slate-50/70 border-slate-200/80'
-                      : 'bg-slate-50/40 border-slate-200/50 opacity-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900">{ag.name}</span>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
-                      {ag.role}
-                    </span>
-                  </div>
-                  <p className="text-[11.5px] text-slate-500 mt-1.5">{ag.description}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {tasks.map((task) => (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => onInspectTask(task)}
-                  className="text-left p-4 rounded-xl bg-slate-50/70 hover:bg-white border border-slate-200/80 hover:border-blue-300 transition space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-blue-700">{task.id}</span>
-                    <TaskStatusBadge status={task.status} />
-                  </div>
-                  <div className="text-xs font-semibold text-slate-900">{task.title}</div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
-                    <span>Agent: {task.assignedAgentName}</span>
-                    <span className="font-mono">{task.modelId || 'auto-route'}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
+      {!activeRun ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-2">
+          <div className="mx-auto w-11 h-11 rounded-xl bg-slate-100 flex items-center justify-center"><ListChecks size={20} className="text-slate-600" /></div>
+          <h3 className="text-sm font-semibold text-slate-900">No run to inspect</h3>
+          <p className="text-xs text-slate-600 max-w-md mx-auto">Start a task in Orchestrator or Agent Teams. Its real DAG task states and execution details will appear here.</p>
         </div>
       ) : (
-        <div className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden">
-          {tasks.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-500">No tasks in the active run yet.</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {tasks.map((task) => (
-                <div
-                  key={task.id}
-                  onClick={() => onInspectTask(task)}
-                  className="p-4 hover:bg-slate-50 cursor-pointer flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-700">{task.id}</span>
-                      <span className="text-xs font-semibold text-slate-900 truncate">{task.title}</span>
-                    </div>
-                    <p className="text-xs text-slate-500 truncate">{task.description}</p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] text-slate-500">{task.modelId || 'pending'}</span>
-                    <TaskStatusBadge status={task.status} />
-                  </div>
+        <>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            {[
+              { label: 'Completed', value: completed, icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50' },
+              { label: 'Running', value: running, icon: Activity, tone: 'text-blue-700 bg-blue-50' },
+              { label: 'Waiting', value: waiting, icon: Clock3, tone: 'text-amber-800 bg-amber-50' },
+              { label: 'Failed', value: failed, icon: AlertTriangle, tone: 'text-rose-700 bg-rose-50' }
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-3.5 flex items-center gap-3">
+                  <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${item.tone}`}><Icon size={17} /></span>
+                  <span className="min-w-0"><span className="block text-lg font-bold tabular-nums text-slate-900">{item.value}</span><span className="block text-[11px] font-medium text-slate-600">{item.label}</span></span>
                 </div>
-              ))}
+              );
+            })}
+          </div>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div><h3 className="text-sm font-semibold text-slate-900">Run progress</h3><p className="text-xs text-slate-600">{terminal} of {tasks.length} tasks reached a terminal state</p></div>
+              <RunStatusBadge status={activeRun.status} />
             </div>
-          )}
-        </div>
+            <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-label="Run task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+              <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-300 ease-out" style={{ width: `${progress}%` }} />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-500"><span>{tasks.length} DAG tasks</span><span className="font-mono tabular-nums">{progress}%</span></div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div><h3 className="text-sm font-semibold text-slate-900">Execution queue</h3><p className="text-[11px] text-slate-600">Select a task to inspect its result and diagnostics.</p></div>
+              <span className="text-xs font-mono text-slate-600">{tasks.length} tasks</span>
+            </div>
+            {tasks.length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-600">The run has not created any tasks yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {tasks.map((task, index) => {
+                  const provider = providers.find((item) => item.id === task.providerId || item.serverConnectionId === task.providerConnectionId);
+                  const dependencyCount = Array.isArray(task.dependsOn) ? task.dependsOn.length : Array.isArray(task.dependencies) ? task.dependencies.length : 0;
+                  const agentName = task.assignedAgentName || task.agentName || (task.providerId === 'agent_team' ? 'Agent Team' : 'Orchestrator');
+                  return (
+                    <button key={task.id || task.backendTaskId || index} type="button" onClick={() => onInspectTask(task)} className="w-full text-left px-4 py-3.5 hover:bg-slate-50 focus-visible:bg-slate-50 transition-colors">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-mono font-semibold text-slate-600">{task.id || task.backendTaskId || `task-${index + 1}`}</span>
+                            <span className="text-xs font-semibold text-slate-900">{task.title || task.description || 'Untitled task'}</span>
+                          </div>
+                          {task.description && <p className="text-[11px] text-slate-600 line-clamp-2">{task.description}</p>}
+                        </div>
+                        <TaskStatusBadge status={task.status} />
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-slate-600">
+                        <span><span className="font-semibold text-slate-700">Agent:</span> {agentName}</span>
+                        <span><span className="font-semibold text-slate-700">Provider:</span> {task.providerId === 'agent_team' ? 'Compound team' : provider?.name || task.providerId || 'Auto route'}</span>
+                        <span><span className="font-semibold text-slate-700">Model:</span> <span className="font-mono">{task.modelId || 'Pending'}</span></span>
+                        <span>{dependencyCount} dependencies</span>
+                        <span>{task.retries || 0} retries</span>
+                        {task.usageReported && <span className="font-mono">{(task.inputTokens + task.outputTokens).toLocaleString()} tokens</span>}
+                        {task.fallbackUsed && <span className="font-semibold text-amber-800">Fallback used</span>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
       )}
     </div>
   );
 }
-
 function AgentsManagementWorkspace({ agents, onAgentsChange, providers, showToast }) {
   const [newName, setNewName] = useState('');
   const [newRole, setNewRole] = useState('specialist');
@@ -6609,9 +6580,9 @@ Return ONLY valid JSON matching this schema:
   const navItems = [
     { id: 'orchestrator', label: 'Orchestrator', icon: Command },
     { id: 'my-builds', label: 'My Builds', icon: Box, count: projectBuilds.length },
-    { id: 'tasks', label: 'Tasks & Topology', icon: Network, count: activeRun?.tasks?.length || 0 },
+    { id: 'tasks', label: 'Task Queue', icon: ListChecks, count: activeRun?.tasks?.length || 0 },
     { id: 'agents', label: 'Agents', icon: Bot, count: agents.filter((a) => a.enabled).length },
-    { id: 'teams', label: 'Agent Teams', icon: Network },
+    { id: 'teams', label: 'Agent Teams', icon: Users },
     {
       id: 'providers',
       label: 'Providers & Models',
@@ -7053,14 +7024,7 @@ Return ONLY valid JSON matching this schema:
                 />
               )}
 
-              {activeTab === 'tasks' && (
-                <TasksAndTopologyWorkspace
-                  activeRun={activeRun}
-                  agents={agents}
-                  providers={providers}
-                  onInspectTask={setInspectedTask}
-                />
-              )}
+              {activeTab === 'tasks' && <TaskQueueWorkspace activeRun={activeRun} providers={providers} onInspectTask={setInspectedTask} />}
 
               {activeTab === 'agents' && (
                 <AgentsManagementWorkspace
