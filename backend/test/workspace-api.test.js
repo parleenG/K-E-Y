@@ -18,7 +18,7 @@ function fixture(){
     if(sql.includes('SELECT id FROM provider_connections'))return{rowCount:0,rows:[]};
     if(sql.includes('SELECT id,workspace_id,project_id,owner_user_id,source_type,content,metadata,created_at,updated_at FROM memory_items'))return{rowCount:memories.filter(m=>m.workspace_id===values[0]&&m.project_id===values[1]).length,rows:memories.filter(m=>m.workspace_id===values[0]&&m.project_id===values[1])};
     if(sql.includes('INSERT INTO memory_items')){const row={id:values[0],workspace_id:values[1],project_id:values[2],owner_user_id:values[3],source_type:'manual_project_decision',content:values[4],metadata:values[5],created_at:new Date(),updated_at:new Date()};memories.push(row);return{rowCount:1,rows:[row]};}
-    if(sql.startsWith('UPDATE memory_items')){const row=memories.find(m=>m.workspace_id===values[0]&&m.project_id===values[1]&&m.id===values[2]);if(!row)return{rowCount:0,rows:[]};row.content=values[3];row.metadata=values[4];row.updated_at=new Date();return{rowCount:1,rows:[row]};}
+    if(sql.startsWith('UPDATE memory_items')){const row=memories.find(m=>m.workspace_id===values[0]&&m.project_id===values[1]&&m.id===values[2]);if(!row)return{rowCount:0,rows:[]};row.content=values[3];row.metadata={...(row.metadata||{}),...values[4]};row.updated_at=new Date();return{rowCount:1,rows:[row]};}
     if(sql.startsWith('DELETE FROM memory_items')){const index=memories.findIndex(m=>m.workspace_id===values[0]&&m.project_id===values[1]&&m.id===values[2]);if(index<0)return{rowCount:0,rows:[]};const [row]=memories.splice(index,1);return{rowCount:1,rows:[row]};}
     if(sql.includes('INSERT INTO agents')){const row={id:values[0],workspace_id:values[1],project_id:values[2],provider_connection_id:values[3],name:values[4],role:values[5],model_id:values[6],capability_tags:values[7],configuration:values[8],status:values[9],created_at:new Date(),updated_at:new Date()};agents.push(row);return{rowCount:1,rows:[row]};}
     if(sql.includes('SELECT id,workspace_id,project_id,provider_connection_id,name,role,model_id,capability_tags,configuration,status,created_at,updated_at FROM agents WHERE workspace_id=$1 ORDER BY'))return{rowCount:agents.length,rows:agents.filter(a=>a.workspace_id===values[0])};
@@ -110,6 +110,8 @@ test('project memory API persists, updates, lists and deletes tenant-scoped cont
     assert.equal(memory.title,payload.title);
     assert.equal(memory.summary,payload.summary);
     assert.equal(memory.category,'decision');
+    assert.equal(memory.authority,'user_curated');
+    assert.equal(memory.verificationStatus,'user_curated');
 
     const listed=await fetch(base+'/memory?workspaceId='+fx.workspaceId+'&projectId='+project.id,{headers});
     assert.equal(listed.status,200);
@@ -120,6 +122,25 @@ test('project memory API persists, updates, lists and deletes tenant-scoped cont
     const updatedMemory=(await updated.json()).memory;
     assert.equal(updatedMemory.title,'Updated decision');
     assert.equal(updatedMemory.category,'discovery');
+    assert.equal(updatedMemory.authority,'user_curated');
+    assert.equal(updatedMemory.verificationStatus,'user_curated');
+
+    const generatedId=randomUUID();
+    fx.memories.push({
+      id:generatedId,workspace_id:fx.workspaceId,project_id:project.id,owner_user_id:fx.userId,
+      source_type:'agent_handoff',content:'Unverified agent observation.',
+      metadata:{title:'Agent handoff',category:'discovery',source:'Agent handoff',authority:'agent_generated',verificationStatus:'unverified',runId:'run-12345678',taskId:'task-12345678'},
+      created_at:new Date(),updated_at:new Date()
+    });
+    const generatedUpdate=await fetch(base+'/memory/'+generatedId,{method:'PATCH',headers,body:JSON.stringify({
+      workspaceId:fx.workspaceId,projectId:project.id,title:'Reviewed handoff',summary:'Edited but still unverified.',category:'discovery',source:'Agent handoff'
+    })});
+    assert.equal(generatedUpdate.status,200);
+    const generatedMemory=(await generatedUpdate.json()).memory;
+    assert.equal(generatedMemory.authority,'agent_generated');
+    assert.equal(generatedMemory.verificationStatus,'unverified');
+    assert.equal(generatedMemory.sourceRunId,'run-12345678');
+    assert.equal(generatedMemory.sourceTaskId,'task-12345678');
 
     const deleted=await fetch(base+'/memory/'+memory.id+'?workspaceId='+fx.workspaceId+'&projectId='+project.id,{method:'DELETE',headers});
     assert.equal(deleted.status,200);
