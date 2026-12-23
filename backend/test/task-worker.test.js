@@ -23,7 +23,8 @@ test('worker loads active skill assignments by workspace and agent before execut
  const db={
   async query(sql,params){
    statements.push({sql,params});
-   if(sql.startsWith('SELECT status,input FROM runs')) return {rows:[{status:'queued',input:{concurrency:1}}],rowCount:1};
+   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,project_id FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status FROM runs')) {
     runStatusReads+=1;
     return {rows:[{status:runStatusReads===1?'queued':'running'}],rowCount:1};
