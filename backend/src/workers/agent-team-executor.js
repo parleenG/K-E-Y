@@ -125,6 +125,8 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         model: result?.model || member.modelId,
         latencyMs: Number.isFinite(result?.latencyMs) ? result.latencyMs : null,
         fallbackUsed: Boolean(result?.fallbackUsed),
+        inputTokens: Number.isFinite(result?.inputTokens) ? result.inputTokens : null,
+        outputTokens: Number.isFinite(result?.outputTokens) ? result.outputTokens : null,
         callIndex: currentCallIndex,
         text: asText(result?.text, 8000)
       };
@@ -213,16 +215,21 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
       'Task: ' + task.title
     ].join('\n\n'));
 
+    const usageComplete = callHistory.length > 0 && callHistory.every((call) => Number.isFinite(call.inputTokens) && Number.isFinite(call.outputTokens));
+    const inputTokens = usageComplete ? callHistory.reduce((sum, call) => sum + call.inputTokens, 0) : null;
+    const outputTokens = usageComplete ? callHistory.reduce((sum, call) => sum + call.outputTokens, 0) : null;
     return {
       text: synthesis.text,
       provider: 'agent_team',
       model: 'compound-agent-team',
+      inputTokens,
+      outputTokens,
       team: {
         consensus,
         arbitrationUsed: Boolean(arbitration),
         rounds,
         calls: callHistory.map(({ role, provider, providerConnectionId, model, latencyMs, fallbackUsed, callIndex }) => ({
-          role, provider, providerConnectionId, model, latencyMs, fallbackUsed, callIndex
+          role, provider, providerConnectionId, model, latencyMs, fallbackUsed, inputTokens, outputTokens, callIndex
         })),
         planner: planner.text,
         executor: work.text,
