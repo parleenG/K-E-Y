@@ -76,7 +76,7 @@ export function createProviderTaskExecutor({
         emitProgress:async(event)=>{
           if(!runId||!task?.id) return;
           try {
-            await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
+            await withWorkspaceTransaction(userId,workspaceId,async(db)=>{
               await db.query(
                 'INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',
                 [workspaceId,runId,task.id,'agent_team.stage',
@@ -125,6 +125,8 @@ export function createProviderTaskExecutor({
     delete executionInput.fallbackRoutes;
     delete executionInput.taskType;
     delete executionInput.maxOutputTokens;
+    delete executionInput.maxSharedContextTokens;
+    delete executionInput.maxContextTokens;
     const candidateRoutes = [
       { providerConnectionId: task.providerConnectionId, modelId },
       ...(Array.isArray(taskInput.fallbackRoutes) ? taskInput.fallbackRoutes.slice(0, 3) : [])
