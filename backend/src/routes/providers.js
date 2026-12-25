@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction, withWorkspaceTransaction } from '../db/pool.js';
-import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { encryptProviderSecret, decryptProviderSecret } from '../security/provider-credentials.js';
 import { normalizeProviderModels, providerModelsUrl } from '../providers/model-catalogue.js';
 
 export const PROVIDER_INTEGRATION_LIMITS = Object.freeze({free:2,plus:4,pro:7,team:15,ultimate:null});
@@ -27,8 +27,8 @@ function safeConnection(row, session = null) {
   return {
     id:row.id,workspaceId:row.workspace_id,provider:row.provider,
     displayName:row.display_name,baseUrl:row.base_url,organizationId:row.organization_id,
-    status:session ? row.status : (row.status === 'connected' ? 'needs_reconnect' : row.status),
-    credentialExpiresAt:session?.expiresAt || null,
+    status:row.status,
+    hasApiKey:row.has_api_key ?? Boolean(row.secret_ciphertext),
     lastValidatedAt:row.last_validated_at,
     createdAt:row.created_at,updatedAt:row.updated_at
   };
@@ -39,7 +39,6 @@ export function createProviderRouter({
   production=false,
   webOrigin='http://localhost:5173',
   databaseContext={withUserTransaction,withWorkspaceTransaction},
-  credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch,
   rateLimitFactory
 }={}) {
@@ -73,7 +72,7 @@ export function createProviderRouter({
   }
   async function findConnection(db,workspaceId,id) {
     const result=await db.query(
-      'SELECT id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
+      'SELECT id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at,secret_ciphertext,secret_nonce,secret_tag,encryption_key_version,(secret_ciphertext IS NOT NULL) AS has_api_key FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
       [workspaceId,id]
     );
     return result.rows[0]||null;
@@ -89,20 +88,12 @@ export function createProviderRouter({
       const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1',[workspaceId]);
       if(!workspace.rowCount) { const error=new Error('Workspace not found.');error.status=404;error.code='WORKSPACE_NOT_FOUND';throw error; }
       const result=await db.query(
-        'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at FROM provider_connections WHERE workspace_id=$1 ORDER BY created_at ASC',
+        'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at,(secret_ciphertext IS NOT NULL) AS has_api_key FROM provider_connections WHERE workspace_id=$1 ORDER BY created_at ASC',
         [workspaceId]
       );
       return {rows:result.rows,planCode:String(workspace.rows[0].plan_code||'free').toLowerCase()};
     });
-    const connections=await Promise.all(workspaceData.rows.map(async(row)=>{
-      const session=await credentialBroker.inspect({workspaceId,connectionId:row.id});
-      if(!session&&row.status==='connected') {
-        await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-          await db.query("UPDATE provider_connections SET status='needs_reconnect',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='connected'",[workspaceId,row.id]);
-        });
-      }
-      return safeConnection(row,session);
-    }));
+    const connections=workspaceData.rows.map(safeConnection);
     res.setHeader('Cache-Control','no-store');
     const integrationLimit=getProviderIntegrationLimit(workspaceData.planCode);
     return res.json({connections,entitlements:{planCode:workspaceData.planCode,integrationLimit,connectedIntegrations:connections.length,unlimitedIntegrations:integrationLimit===null}});
@@ -123,6 +114,7 @@ export function createProviderRouter({
       return res.status(400).json({error:{code:'INVALID_ORGANIZATION',message:'Organization ID is invalid.'}});
     }
     const connectionId=randomUUID();
+    const encrypted=encryptProviderSecret(apiKey.trim());
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       // Lock the workspace row so simultaneous connection requests cannot oversubscribe its plan.
       const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
@@ -140,22 +132,14 @@ export function createProviderRouter({
         }
       }
       const result=await db.query(
-        'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at',
-        [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,'needs_reconnect']
+        'INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,organization_id,status,secret_ciphertext,secret_nonce,secret_tag,encryption_key_version) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at,(secret_ciphertext IS NOT NULL) AS has_api_key',
+        [connectionId,workspaceId,req.auth.userId,provider,label,template.baseUrl,organizationId||null,'needs_reconnect',encrypted.secret_ciphertext,encrypted.secret_nonce,encrypted.secret_tag,encrypted.encryption_key_version]
       );
       await audit(db,req.auth.userId,workspaceId,'provider.session_created',connectionId,{provider});
       return result.rows[0];
     });
-    try {
-      await credentialBroker.put({workspaceId,connectionId},apiKey.trim());
-    } catch(error) {
-      await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-        await db.query('DELETE FROM provider_connections WHERE workspace_id=$1 AND id=$2',[workspaceId,connectionId]);
-      }).catch(()=>{});
-      throw error;
-    }
     res.setHeader('Cache-Control','no-store');
-    return res.status(201).json({connection:safeConnection(row,await credentialBroker.inspect({workspaceId,connectionId}))});
+    return res.status(201).json({connection:safeConnection(row)});
   }));
 
   router.post('/:id/reconnect',authenticate,credentialLimiter,asyncRoute(async(req,res)=>{
@@ -174,17 +158,17 @@ export function createProviderRouter({
       return connection;
     });
     if(!existing) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
-    await credentialBroker.put({workspaceId,connectionId:existing.id},apiKey.trim());
+    const encrypted=encryptProviderSecret(apiKey.trim());
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
-        "UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at",
-        [workspaceId,req.params.id]
+        "UPDATE provider_connections SET secret_ciphertext=$3,secret_nonce=$4,secret_tag=$5,encryption_key_version=$6,status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at,true AS has_api_key",
+        [workspaceId,req.params.id,encrypted.secret_ciphertext,encrypted.secret_nonce,encrypted.secret_tag,encrypted.encryption_key_version]
       );
       await audit(db,req.auth.userId,workspaceId,'provider.session_replaced',req.params.id,{provider:existing.provider});
       return result.rows[0];
     });
     res.setHeader('Cache-Control','no-store');
-    return res.json({connection:safeConnection(row,await credentialBroker.inspect({workspaceId,connectionId:existing.id}))});
+    return res.json({connection:safeConnection(row)});
   }));
 
   router.post('/:id/disable',authenticate,asyncRoute(async(req,res)=>{
@@ -197,7 +181,6 @@ export function createProviderRouter({
       if(!canManage(existing,req.auth.userId,membership.role)) {
         const error=new Error('You do not have permission to manage this provider connection.');error.status=403;error.code='FORBIDDEN';throw error;
       }
-      await credentialBroker.remove({workspaceId,connectionId:existing.id});
       const result=await db.query(
         "UPDATE provider_connections SET status='disabled',updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at",
         [workspaceId,req.params.id]
@@ -263,7 +246,7 @@ export function createProviderRouter({
   async function loadCredential(userId,workspaceId,connectionId,{allowUnvalidated=false}={}) {
     const row=await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
       const result=await db.query(
-        'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,owner_user_id FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
+        'SELECT id,workspace_id,provider,display_name,base_url,organization_id,status,owner_user_id,secret_ciphertext,secret_nonce,secret_tag,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1',
         [workspaceId,connectionId]
       );
       return result.rows[0]||null;
@@ -277,15 +260,8 @@ export function createProviderRouter({
       const error=new Error('Reconnect and validate this provider before using it.');
       error.status=409;error.code='PROVIDER_NOT_VALIDATED';throw error;
     }
-    const session=await credentialBroker.get({workspaceId,connectionId});
-    if(!session) {
-      await databaseContext.withWorkspaceTransaction(userId,workspaceId,async(db)=>{
-        await db.query("UPDATE provider_connections SET status='needs_reconnect',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status<>'disabled'",[workspaceId,connectionId]);
-      });
-      const error=new Error('This provider session expired. Reconnect the provider to continue.');
-      error.status=409;error.code='CREDENTIAL_SESSION_EXPIRED';throw error;
-    }
-    return {row,secret:session.secret,expiresAt:session.expiresAt,baseUrl:providerUrl(row)};
+    const secret=decryptProviderSecret(row);
+    return {row,secret,baseUrl:providerUrl(row)};
   }
 
   function providerRequestHeaders(provider,secret) {
@@ -423,30 +399,6 @@ export function createProviderRouter({
     });
     res.setHeader('Cache-Control','no-store');
     return res.json({connection:safeConnection(updated,{expiresAt:credential.expiresAt}),modelCount:models.length,latencyMs:Date.now()-validationStartedAt});
-  }));
-
-  router.post('/:id/session/renew',authenticate,validateLimiter,asyncRoute(async(req,res)=>{
-    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
-    checkOrigin(req);
-    const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
-    const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-      const result=await db.query(
-        "SELECT id,status FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
-        [workspaceId,req.params.id]
-      );
-      return result.rows[0]||null;
-    });
-    if(!row) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
-    if(row.status!=='connected') return res.status(409).json({error:{code:'PROVIDER_NOT_VALIDATED',message:'Reconnect and validate this provider before renewing its session.'}});
-    const session=await credentialBroker.renew({workspaceId,connectionId:req.params.id});
-    if(!session) {
-      await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
-        await db.query("UPDATE provider_connections SET status='needs_reconnect',updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='connected'",[workspaceId,req.params.id]);
-      });
-      return res.status(409).json({error:{code:'CREDENTIAL_SESSION_EXPIRED',message:'This provider session expired. Reconnect to continue.'}});
-    }
-    res.setHeader('Cache-Control','no-store');
-    return res.json({credentialExpiresAt:session.expiresAt,ttlSeconds:session.ttlSeconds});
   }));
 
   router.get('/:id/models',authenticate,asyncRoute(async(req,res)=>{
