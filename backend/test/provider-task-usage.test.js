@@ -14,11 +14,6 @@ const databaseContext = {
     return operation({ async query(_sql,params) { return { rows: rows[params?.[1]] ? [rows[params[1]]] : [] }; } });
   }
 };
-const credentialBroker = {
-  async get({connectionId}) {
-    return { secret: connectionId === 'provider-1' ? 'primary-secret' : 'fallback-secret' };
-  }
-};
 const baseTask = {
   id:'task-1',attempt:1,providerConnectionId:'provider-1',title:'Summarize source',
   instructions:'Be concise.',input:{modelId:'gpt-test',source:'example'}
@@ -66,7 +61,7 @@ test('provider executor records failed primary and successful fallback attempts 
   const events=[];
   let calls=0;
   const execute=createProviderTaskExecutor({
-    databaseContext,credentialBroker,usageLedger:fakeLedger(events),
+    databaseContext,usageLedger:fakeLedger(events),
     fetchImpl:async()=>{
       calls++;
       if(calls===1) return new Response('rate limited',{status:429});
