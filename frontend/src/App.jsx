@@ -3802,7 +3802,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         showToast(`${selectedTemplate.name} validated and activated.`, 'success');
       } catch (validationError) {
         setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
-        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
+        showToast(`Provider connection saved, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to save provider credential.', 'error');
@@ -4123,7 +4123,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
         showToast(`${activeTpl.name} validated and activated.`, 'success');
       } catch (validationError) {
         setProviders((previous) => upsertServerProvider(previous, validationError.data?.connection || saved.connection));
-        showToast(`Provider session created, but validation failed: ${validationError.message}`, 'error');
+        showToast(`Provider connection saved, but validation failed: ${validationError.message}`, 'error');
       }
     } catch (err) {
       showToast(err.message || 'Unable to store provider credential.', 'error');
