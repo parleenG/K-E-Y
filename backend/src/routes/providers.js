@@ -53,7 +53,7 @@ export function createProviderRouter({
   const chatLimiter=limiter('provider-chat',30);
   function checkOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) {
+    if((production&&!origin)||(origin&&!(Array.isArray(webOrigin)?webOrigin.includes(origin):origin===webOrigin))) {
       const error=new Error('Request origin is not allowed.');
       error.status=403;error.code='ORIGIN_NOT_ALLOWED';throw error;
     }
