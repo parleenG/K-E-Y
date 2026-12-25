@@ -4,6 +4,10 @@ import { isSafeProjectHandoff } from './context-memory.js';
 import { parseObjectivePlan } from './objective-planner.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
+const MAX_ACTIVE_TASKS_PER_WORKSPACE=(()=>{
+  const value=Number(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE||100);
+  return Number.isInteger(value)&&value>=1&&value<=10000?value:100;
+})();
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
 const MEMORY_SEARCH_STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','but','can','could','does','for','from','have','into','its','may','more','most','not','only','other','our','same','should','some','such','than','that','the','their','them','then','there','these','they','this','those','through','use','using','was','were','what','when','where','which','while','with','would']);
 function memorySearchQuery(value) {
