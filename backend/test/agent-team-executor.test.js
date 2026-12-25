@@ -198,8 +198,8 @@ test('agent team passes structured handoffs between planner, executor, critics a
   const executor=prompts.find(item=>item.role==='executor');
   const critic=prompts.find(item=>item.role==='critic-1');
   const synthesizer=prompts.find(item=>item.role==='synthesizer');
-  assert.match(executor.prompt,/Planner handoff: \\{"version":1,"summary":"planner note"\\}/);
-  assert.match(critic.prompt,/Executor handoff: \\{"version":1,"summary":"executor note"\\}/);
+  assert.ok(executor.prompt.includes('Planner handoff: {"version":1,"summary":"planner note"}'));
+  assert.ok(critic.prompt.includes('Executor handoff: {"version":1,"summary":"executor note"}'));
   assert.match(synthesizer.prompt,/Planner handoff:/);
   assert.match(synthesizer.prompt,/Executor handoff:/);
 });
