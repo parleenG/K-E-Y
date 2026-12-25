@@ -32,5 +32,5 @@ test('accepts fenced JSON but rejects cycles, unknown dependencies and unsupport
 
 test('rejects malformed and oversized plans',()=>{
  assert.throws(()=>parseObjectivePlan('not json'),{code:'PLAN_INVALID_JSON'});
- assert.throws(()=>parseObjectivePlan(JSON.stringify({version:1,tasks:[]})),{code:'PLAN_INVALID_SHAPE'});\n assert.throws(()=>parseObjectivePlan(JSON.stringify({version:1,tasks:[{key:'one',title:'One',instructions:'Do work.',dependsOn:[]}]})),{code:'PLAN_MISSING_SYNTHESIS'});
+ assert.throws(()=>parseObjectivePlan(JSON.stringify({version:1,tasks:[]})),{code:'PLAN_INVALID_SHAPE'});\n assert.throws(()=>parseObjectivePlan(JSON.stringify({version:1,tasks:[{key:'one',title:'One',instructions:'Do work.',dependsOn:[]}]})),{code:'PLAN_MISSING_SYNTHESIS'});\n assert.throws(()=>parseObjectivePlan(JSON.stringify({version:1,tasks:[{key:'one',title:'One',instructions:'Do work.',dependsOn:'bad'},{key:'final_synthesis',title:'Final',instructions:'Deliver.',dependsOn:['one']}]})),{code:'PLAN_INVALID_DEPENDENCY'});
 });
