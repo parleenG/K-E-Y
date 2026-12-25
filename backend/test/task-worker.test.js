@@ -315,6 +315,9 @@ test('worker refuses to expand an objective plan with a dependency cycle',async(
   ]})}),
   findCandidates:async()=>[],leaseDurationMs:60000,heartbeatIntervalMs:30000
  });
- await assert.rejects(worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'}),{code:'PLAN_DEPENDENCY_CYCLE'});
+ const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
+ assert.equal(processed,true);
  assert.equal(statements.some(entry=>entry.sql.startsWith('INSERT INTO run_tasks')),false);
+ assert.ok(statements.some(entry=>entry.sql.includes("'run.plan_rejected'")));
+ assert.ok(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")));
 });
