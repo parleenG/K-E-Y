@@ -20,14 +20,19 @@ function masterKey() {
   }
   return key;
 }
-export function encryptProviderSecret(secret) {
+function associatedData({ workspaceId, connectionId }) {
+  if (typeof workspaceId !== 'string' || !workspaceId || typeof connectionId !== 'string' || !connectionId) throw new TypeError('Workspace and provider connection IDs are required for credential encryption.');
+  return Buffer.from(JSON.stringify([workspaceId, connectionId]), 'utf8');
+}
+export function encryptProviderSecret(secret, scope) {
   if (typeof secret !== 'string' || !secret.trim()) throw new TypeError('A provider API key is required.');
   const nonce = randomBytes(12);
   const cipher = createCipheriv(ALGORITHM, masterKey(), nonce);
+  cipher.setAAD(associatedData(scope));
   const ciphertext = Buffer.concat([cipher.update(secret.trim(), 'utf8'), cipher.final()]);
   return { secret_ciphertext: ciphertext.toString('base64url'), secret_nonce: nonce.toString('base64url'), secret_tag: cipher.getAuthTag().toString('base64url'), encryption_key_version: 1 };
 }
-export function decryptProviderSecret(row) {
+export function decryptProviderSecret(row, scope) {
   if (!row?.secret_ciphertext || !row?.secret_nonce || !row?.secret_tag) {
     const error = new Error('This provider has no saved API key. Reconnect it to continue.');
     error.code = 'PROVIDER_CREDENTIAL_MISSING';
@@ -36,6 +41,7 @@ export function decryptProviderSecret(row) {
   }
   try {
     const decipher = createDecipheriv(ALGORITHM, masterKey(), Buffer.from(row.secret_nonce, 'base64url'));
+    decipher.setAAD(associatedData(scope));
     decipher.setAuthTag(Buffer.from(row.secret_tag, 'base64url'));
     return Buffer.concat([decipher.update(Buffer.from(row.secret_ciphertext, 'base64url')), decipher.final()]).toString('utf8');
   } catch {
