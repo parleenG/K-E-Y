@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createAuthMiddleware } from './auth.js';
 import { withUserTransaction,withWorkspaceTransaction } from '../db/pool.js';
+import { objectivePlanPrompt } from '../workers/objective-planner.js';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ACTIVE_RUNS=['queued','planning','running','waiting_approval','verifying'];
@@ -135,6 +136,59 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     });
     res.setHeader('Cache-Control','no-store');
     return res.json({runs:runs.map(runSummary)});
+  }));
+
+  // Create a run whose DAG is generated and validated by the backend worker.
+  router.post('/auto',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId,projectId=null,objective,providerConnectionId,modelId,idempotencyKey=null}=req.body||{};
+    const concurrency=Number(req.body?.concurrency??2);
+    validateWorkspace(workspaceId);
+    if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
+    if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Choose a connected workspace provider for objective planning.');
+    if(typeof modelId!=='string'||!modelId.trim()||modelId.length>200||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_MODEL','Choose a valid planner model ID.');
+    if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8) throw apiError(400,'INVALID_CONCURRENCY','Concurrency must be an integer between 1 and 8.');
+    if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
+    const headerKey=req.get('idempotency-key');
+    const idem=typeof (headerKey||idempotencyKey)==='string'?(headerKey||idempotencyKey).trim():null;
+    if(idem&&(!/^[a-zA-Z0-9._:-]{8,128}$/.test(idem))) throw apiError(400,'INVALID_IDEMPOTENCY_KEY','Idempotency key must be 8–128 safe characters.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended('key:workspace-run-quota:' || $1,0))",[workspaceId]);
+      if(idem) {
+        const prior=await db.query('SELECT id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at FROM runs WHERE workspace_id=$1 AND idempotency_key=$2 LIMIT 1',[workspaceId,idem]);
+        if(prior.rowCount) {
+          const taskRows=await db.query('SELECT id,task_key,title,status,assigned_agent_id,assigned_provider_connection_id,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at ASC',[workspaceId,prior.rows[0].id]);
+          return {run:prior.rows[0],tasks:taskRows.rows,reused:true};
+        }
+      }
+      if(projectId) {
+        const project=await db.query('SELECT id FROM projects WHERE workspace_id=$1 AND id=$2',[workspaceId,projectId]);
+        if(!project.rowCount) throw apiError(404,'PROJECT_NOT_FOUND','Project not found in this workspace.');
+      }
+      const provider=await db.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND id=$2 AND status='connected'",[workspaceId,providerConnectionId]);
+      if(!provider.rowCount) throw apiError(409,'PROVIDER_NOT_READY','The objective planner provider must be connected and validated in this workspace.');
+      const activeRunCount=await db.query("SELECT COUNT(*)::int AS count FROM runs WHERE workspace_id=$1 AND status=ANY($2::text[])",[workspaceId,ACTIVE_RUNS]);
+      if(activeRunCount.rows[0].count>=activeRunLimit) throw apiError(429,'WORKSPACE_ACTIVE_RUN_LIMIT','This workspace has reached its active run limit.');
+      const activeTaskCount=await db.query("SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",[workspaceId,ACTIVE_RUNS,['pending','ready','running','waiting_approval','verifying']]);
+      if(activeTaskCount.rows[0].count+1>activeTaskLimit) throw apiError(429,'WORKSPACE_ACTIVE_TASK_LIMIT','This workspace has reached its active task limit.');
+      const runId=randomUUID(),taskId=randomUUID();
+      const run=await db.query(
+        'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at',
+        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:0,source:'server_planner',concurrency,planner:{providerConnectionId,modelId}}]
+      );
+      await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
+      await db.query(
+        'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        [taskId,workspaceId,runId,'__objective_plan__','Plan objective',objectivePlanPrompt(objective),'ready',providerConnectionId,{taskType:'objective_planner',modelId,maxOutputTokens:4096,maxSharedContextTokens:1000},2]
+      );
+      await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,runId,taskId,'run.planning_started','K.E.Y is interpreting the objective and constructing a dependency-aware execution plan.',{plannerModel:modelId}]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.planning_started','run',runId,{plannerModel:modelId}]);
+      const tasks=await db.query('SELECT id,task_key,title,status,assigned_agent_id,assigned_provider_connection_id,attempt_count,max_attempts FROM run_tasks WHERE workspace_id=$1 AND run_id=$2',[workspaceId,runId]);
+      return {run:run.rows[0],tasks:tasks.rows,reused:false};
+    });
+    res.setHeader('Cache-Control','no-store');
+    return res.status(result.reused?200:201).json({run:runSummary(result.run),tasks:result.tasks,reused:result.reused,planning:true});
   }));
 
   router.post('/',authenticate,asyncRoute(async(req,res)=>{
