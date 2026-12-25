@@ -6196,10 +6196,10 @@ function KEYOSApp() {
           buildTarget: targetBuild ? {
             title: targetBuild.title,
             currentVersion: targetBuild.currentVersion || 1,
-            htmlDoc: String(targetBuild.htmlDoc || '').slice(0, 30000),
-            sourceFiles: (targetBuild.sourceFiles || []).slice(0, 8).map((file) => ({
+            htmlDoc: String(targetBuild.htmlDoc || '').slice(0, 25000),
+            sourceFiles: (targetBuild.sourceFiles || []).slice(0, 5).map((file) => ({
               path: String(file.path || '').slice(0, 180),
-              content: String(file.content || '').slice(0, 3000)
+              content: String(file.content || '').slice(0, 2000)
             }))
           } : null
         }
