@@ -213,12 +213,12 @@ export function createTaskWorker({
         }
         await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
         if(task.task_key==='__objective_plan__') {
-          const plan=parseObjectivePlan(result);
+          const plan=objectivePlan;
           const plannerModel=typeof task.input?.modelId==='string'?task.input.modelId:'';
           const plannerProviderConnectionId=task.assigned_provider_connection_id;
           const availableAgents=await db.query(
-            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY a.updated_at DESC,a.id",
-            [candidate.workspaceId]
+            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND (a.project_id IS NULL OR a.project_id=$2) AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY (a.project_id=$2) DESC,a.updated_at DESC,a.id",
+            [candidate.workspaceId,run.rows[0].project_id]
           );
           const taskIds=new Map();
           const planned=[];
