@@ -10,7 +10,7 @@ export function createAccountRouter({production=false,webOrigin='http://localhos
     try {
       if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
       const origin=req.get('origin');
-      if((production&&!origin)||(origin&&origin!==webOrigin)) return res.status(403).json({error:{code:'ORIGIN_NOT_ALLOWED',message:'Request origin is not allowed.'}});
+      if((production&&!origin)||(origin&&!(Array.isArray(webOrigin)?webOrigin.includes(origin):origin===webOrigin))) return res.status(403).json({error:{code:'ORIGIN_NOT_ALLOWED',message:'Request origin is not allowed.'}});
       const {documentType,granted,lawfulBasis}=req.body||{};
       if(!['terms_and_privacy_bundle','marketing_communications'].includes(documentType)
         ||typeof granted!=='boolean'
