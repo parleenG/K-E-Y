@@ -58,7 +58,7 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const idempotencyKey='run-ci-'+randomUUID();
 
   const autoIdempotencyKey='auto-run-ci-'+randomUUID();
-  const autoPayload={workspaceId,objective:'Research and synthesize a verified comparison.',providerConnectionId:plannerConnectionId,modelId:'planner-model',concurrency:3};
+  const autoPayload={workspaceId,objective:'Research and synthesize a verified comparison.',providerConnectionId:plannerConnectionId,modelId:'openai/gpt-4o-mini',concurrency:3};
   const autoCreated=await fetch(base+'/auto',{method:'POST',headers:{...headers,'idempotency-key':autoIdempotencyKey},body:JSON.stringify(autoPayload)});
   assert.equal(autoCreated.status,201);
   const autoBody=await autoCreated.json();
