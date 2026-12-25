@@ -42,7 +42,7 @@ test('structured handoffs normalize to a bounded versioned contract',()=>{
     artifacts:['backend/src/workers/task-worker.js'],
     openQuestions:['Should the next phase add tool approval UX?']
   };
-  const result=extractAgentHandoff('Visible result.\\n<KEY_HANDOFF>'+JSON.stringify(payload)+'</KEY_HANDOFF>');
+  const result=extractAgentHandoff('Visible result. <KEY_HANDOFF>'+JSON.stringify(payload)+'</KEY_HANDOFF>');
   assert.equal(result.text,'Visible result.');
   const handoff=JSON.parse(result.handoff);
   assert.equal(handoff.version,1);
