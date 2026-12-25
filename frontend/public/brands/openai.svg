@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 48" role="img" aria-labelledby="title">
+  <title id="title">OpenAI</title>
+  <g fill="none" stroke="#111827" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M23 7.5a10 10 0 0 1 9.7 7.6 10 10 0 0 1 8.8 12.8 10 10 0 0 1-7.2 12.4 10 10 0 0 1-15.5-3.1 10 10 0 0 1-8.8-12.8 10 10 0 0 1 7.2-12.4A10 10 0 0 1 23 7.5Z"/>
+    <path d="m17.2 14.7 11.4 6.6v13.2M34.2 15.1l-11.4 6.5-11.4-6.5M11.5 24.4l11.3 6.5 11.4-6.5M17.2 37.2V24l11.4-6.6"/>
+  </g>
+  <text x="52" y="31" fill="#111827" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="600" letter-spacing="-0.7">OpenAI</text>
+</svg>
