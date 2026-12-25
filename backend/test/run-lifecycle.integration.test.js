@@ -39,7 +39,7 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
    [userId,createHash('sha256').update(secret).digest()]
   );
   await admin.query(
-   "INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version,base_url,status) VALUES ($1,$2,$3,'openai','Planner',decode(repeat('00',32),'hex'),decode(repeat('00',12),'hex'),decode(repeat('00',32),'hex'),'ci-v1','https://api.openai.com/v1','connected')",
+   "INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,base_url,status) VALUES ($1,$2,$3,'openai','Planner','https://api.openai.com/v1','connected')",
    [plannerConnectionId,workspaceId,userId]
   );
   const runtimeUrl=new URL(process.env.DATABASE_URL);runtimeUrl.username=role;runtimeUrl.password=rolePassword;
