@@ -5,6 +5,7 @@ import { parseObjectivePlan } from './objective-planner.js';
 import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
+const MAX_AUTOMATIC_TEAMS_PER_RUN=3;
 const MAX_ACTIVE_TASKS_PER_WORKSPACE=(()=>{
   const value=Number(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE||100);
   return Number.isInteger(value)&&value>=1&&value<=10000?value:100;
@@ -229,6 +230,7 @@ export function createTaskWorker({
           const agentTelemetry=buildAgentTelemetry(usageEvents.rows);
           const taskIds=new Map();
           const planned=[];
+          let automaticTeamCount=0;
           for(const item of plan.tasks) {
             const routeRanking=rankSpecialistAgents(availableAgents.rows,{
               requiredCapabilities:item.requiredCapabilities,
@@ -242,7 +244,7 @@ export function createTaskWorker({
               &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
             );
             let agentTeam=null;
-            if(item.teamRequired) {
+            if(item.teamRequired&&automaticTeamCount<MAX_AUTOMATIC_TEAMS_PER_RUN) {
               const planner=teamRole('planner'),executor=teamRole('executor');
               const synthesizer=teamRole('synthesizer'),arbiter=teamRole('arbiter');
               const critics=availableAgents.rows.filter(agent=>
@@ -263,6 +265,7 @@ export function createTaskWorker({
                   arbiter:member(arbiter,'arbiter'),
                   maxRounds:1,sharedContext:''
                 };
+                automaticTeamCount++;
               }
             }
             const hasSpecialistRoute=Boolean(selectedAgent?.provider_connection_id&&selectedAgent?.model_id);
