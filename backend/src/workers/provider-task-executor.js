@@ -17,6 +17,30 @@ const PROVIDER_ENDPOINTS = Object.freeze({
   perplexity:'https://api.perplexity.ai'
 });
 const MAX_RESPONSE_BYTES=1024*1024;
+function compactExecutionContext(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value)) return null;
+  return {
+    buildRequested:value.buildRequested===true,
+    project:value.project&&typeof value.project==='object'?{
+      name:typeof value.project.name==='string'?value.project.name.slice(0,160):'',
+      description:typeof value.project.description==='string'?value.project.description.slice(0,2000):''
+    }:null,
+    attachments:Array.isArray(value.attachments)?value.attachments.slice(0,5).map(item=>({
+      name:typeof item?.name==='string'?item.name.slice(0,160):'Attachment',
+      content:typeof item?.content==='string'?item.content.slice(0,2000):''
+    })):[],
+    buildTarget:value.buildTarget&&typeof value.buildTarget==='object'?{
+      title:typeof value.buildTarget.title==='string'?value.buildTarget.title.slice(0,160):'',
+      currentVersion:Number.isInteger(value.buildTarget.currentVersion)?value.buildTarget.currentVersion:1,
+      htmlDoc:typeof value.buildTarget.htmlDoc==='string'?value.buildTarget.htmlDoc.slice(0,18000):'',
+      sourceFiles:Array.isArray(value.buildTarget.sourceFiles)?value.buildTarget.sourceFiles.slice(0,4).map(file=>({
+        path:typeof file?.path==='string'?file.path.slice(0,180):'',
+        content:typeof file?.content==='string'?file.content.slice(0,1500):''
+      })): []
+    }:null
+  };
+}
+
 
 function providerError(code='PROVIDER_UPSTREAM_ERROR') {
   const error=new Error('The configured AI provider could not complete this task.');
@@ -124,7 +148,7 @@ export function createProviderTaskExecutor({
       const error=new Error('Agent configuration exceeds the execution limit.');
       error.code='TASK_INPUT_TOO_LARGE';throw error;
     }
-    const executionInput={...taskInput};
+    const executionInput={...taskInput};\n    if(task.executionContext&&typeof task.executionContext==='object') executionInput.executionContext=compactExecutionContext(task.executionContext);
     delete executionInput.agentName;
     delete executionInput.agentInstructions;
     delete executionInput.fallbackRoutes;

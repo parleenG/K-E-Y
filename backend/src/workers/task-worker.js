@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { isSafeProjectHandoff } from './context-memory.js';
+import { parseObjectivePlan } from './objective-planner.js';
+import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
+const MAX_AUTOMATIC_TEAMS_PER_RUN=3;
+const MAX_ACTIVE_TASKS_PER_WORKSPACE=(()=>{
+  const value=Number(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE||100);
+  return Number.isInteger(value)&&value>=1&&value<=10000?value:100;
+})();
 export function retryDelayMs(attempt) { return Math.min(30000,500*(2**(Math.max(1,Math.min(Number(attempt)||1,8))-1))); }
 const MEMORY_SEARCH_STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','but','can','could','does','for','from','have','into','its','may','more','most','not','only','other','our','same','should','some','such','than','that','the','their','them','then','there','these','they','this','those','through','use','using','was','were','what','when','where','which','while','with','would']);
 function memorySearchQuery(value) {
@@ -128,7 +135,7 @@ export function createTaskWorker({
       if(!updated.rowCount) return null;
       await db.query("UPDATE runs SET status='running',started_at=COALESCE(started_at,now()),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status IN ('queued','planning','running')",[candidate.workspaceId,candidate.runId]);
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.started','Task started: '+task.title,{workerId,attempt:updated.rows[0].attempt_count}]);
-      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
+      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,executionContext:run.rows[0].input?.executionContext||null,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
     });
   }
 
@@ -176,14 +183,146 @@ export function createTaskWorker({
 
   async function settle(candidate,task,outcome) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
-      const run=await db.query('SELECT status,project_id FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
+      const run=await db.query('SELECT status,project_id,input FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[candidate.workspaceId,candidate.runId]);
       if(!run.rowCount||!['queued','running'].includes(run.rows[0].status)) return false;
       const locked=await db.query('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks WHERE workspace_id=$1 AND id=$2 AND lease_until>now() FOR UPDATE',[candidate.workspaceId,task.id]);
       if(!locked.rowCount||locked.rows[0].status!=='running'||locked.rows[0].lease_token!==task.leaseToken) return false;
       if(outcome.ok) {
         const result=outcome.result&&typeof outcome.result==='object'?outcome.result:{output:String(outcome.result??'')};
         if(JSON.stringify(result).length>200000) throw new Error('Task result exceeds storage limit.');
+        let objectivePlan=null;
+        if(task.task_key==='__objective_plan__') {
+          try {
+            objectivePlan=parseObjectivePlan(result);
+            const active=await db.query(
+              "SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",
+              [candidate.workspaceId,['queued','planning','running','waiting_approval','verifying'],['pending','ready','running','waiting_approval','verifying']]
+            );
+            if(Math.max(0,active.rows[0].count-1)+objectivePlan.tasks.length>MAX_ACTIVE_TASKS_PER_WORKSPACE) {
+              const quotaError=new Error('The generated plan exceeds the remaining workspace task capacity.');
+              quotaError.code='PLAN_TASK_QUOTA_EXCEEDED';
+              throw quotaError;
+            }
+          } catch(error) {
+            const err={code:typeof error?.code==='string'?error.code:'PLAN_INVALID',message:'The generated execution plan could not be accepted. Refine the objective or free workspace task capacity, then try again.'};
+            await db.query("UPDATE run_tasks SET status='failed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{error:err,retryable:false}]);
+            await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND id<>$3 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId,task.id]);
+            await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
+            await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'run.plan_rejected','K.E.Y rejected the generated plan before creating executable tasks.',{error:err}]);
+            await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+            return true;
+          }
+        }
         await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
+        if(task.task_key==='__objective_plan__') {
+          const plan=objectivePlan;
+          const plannerModel=typeof task.input?.modelId==='string'?task.input.modelId:'';
+          const plannerProviderConnectionId=task.assigned_provider_connection_id;
+          const availableAgents=await db.query(
+            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration,p.provider,pricing.input_usd_per_million::float8 AS input_usd_per_million,pricing.output_usd_per_million::float8 AS output_usd_per_million FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id LEFT JOIN LATERAL (SELECT CASE WHEN COUNT(*)=1 THEN MAX(input_usd_per_million) END AS input_usd_per_million,CASE WHEN COUNT(*)=1 THEN MAX(output_usd_per_million) END AS output_usd_per_million FROM provider_model_pricing rate WHERE rate.provider=p.provider AND rate.model_id=a.model_id AND rate.effective_from<=now() AND (rate.effective_to IS NULL OR rate.effective_to>now())) pricing ON true WHERE a.workspace_id=$1 AND (a.project_id IS NULL OR a.project_id=$2) AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY (a.project_id=$2) DESC,a.updated_at DESC,a.id",
+            [candidate.workspaceId,run.rows[0].project_id]
+          );
+          const providerConnectionIds=[...new Set(availableAgents.rows.map(agent=>agent.provider_connection_id).filter(Boolean))];
+          const usageEvents=providerConnectionIds.length?await db.query(
+            "SELECT provider_connection_id,model_id,outcome,latency_ms,error_code,started_at FROM (SELECT provider_connection_id,model_id,outcome,latency_ms,error_code,started_at,ROW_NUMBER() OVER (PARTITION BY provider_connection_id,model_id ORDER BY started_at DESC) AS sample_rank FROM provider_usage_events WHERE workspace_id=$1 AND provider_connection_id=ANY($2::uuid[]) AND outcome IN ('succeeded','failed') AND started_at>now()-interval '30 days') recent WHERE sample_rank<=12",
+            [candidate.workspaceId,providerConnectionIds]
+          ):{rows:[]};
+          const agentTelemetry=buildAgentTelemetry(usageEvents.rows);
+          const taskIds=new Map();
+          const planned=[];
+          let automaticTeamCount=0;
+          for(const item of plan.tasks) {
+            const routeRanking=rankSpecialistAgents(availableAgents.rows,{
+              requiredCapabilities:item.requiredCapabilities,
+              routingStrategy:run.rows[0].input?.routingStrategy||'balanced',
+              telemetry:agentTelemetry
+            });
+            const selectedAgent=routeRanking.selected?.agent||null;
+            const teamRole=(role)=>availableAgents.rows.find(agent=>
+              String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')===role
+              &&agent.provider_connection_id&&agent.model_id
+              &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
+            );
+            let agentTeam=null;
+            if(item.teamRequired&&automaticTeamCount<MAX_AUTOMATIC_TEAMS_PER_RUN) {
+              const planner=teamRole('planner'),executor=teamRole('executor');
+              const synthesizer=teamRole('synthesizer'),arbiter=teamRole('arbiter');
+              const critics=availableAgents.rows.filter(agent=>
+                String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')==='critic'
+                &&agent.provider_connection_id&&agent.model_id
+                &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
+              ).slice(0,3);
+              if(planner&&executor&&synthesizer&&arbiter&&critics.length) {
+                const member=(agent,role)=>({
+                  role,providerConnectionId:agent.provider_connection_id,modelId:agent.model_id,
+                  instructions:typeof agent.configuration?.systemPrompt==='string'?agent.configuration.systemPrompt.slice(0,4000):''
+                });
+                agentTeam={
+                  planner:member(planner,'planner'),
+                  executor:member(executor,'executor'),
+                  critics:critics.map((agent,index)=>member(agent,'critic-'+(index+1))),
+                  synthesizer:member(synthesizer,'synthesizer'),
+                  arbiter:member(arbiter,'arbiter'),
+                  maxRounds:1,sharedContext:''
+                };
+                automaticTeamCount++;
+              }
+            }
+            const hasSpecialistRoute=Boolean(selectedAgent?.provider_connection_id&&selectedAgent?.model_id);
+            const providerConnectionId=agentTeam?.planner.providerConnectionId||(hasSpecialistRoute?selectedAgent.provider_connection_id:plannerProviderConnectionId);
+            const modelId=agentTeam?.planner.modelId||(hasSpecialistRoute?selectedAgent.model_id:plannerModel);
+            const fallbackRoutes=agentTeam?[]:routeRanking.fallbackAgents
+              .filter(agent=>agent.provider_connection_id!==providerConnectionId)
+              .map(agent=>({providerConnectionId:agent.provider_connection_id,modelId:agent.model_id}))
+              .slice(0,3);
+            const id=randomUUID();
+            taskIds.set(item.key,id);
+            planned.push({item,id,agent:agentTeam?null:selectedAgent,providerConnectionId,modelId,agentTeam,fallbackRoutes});
+          }
+          for(const entry of planned) {
+            const {item,id,agent,providerConnectionId,modelId,agentTeam,fallbackRoutes}=entry;
+            const input={
+              modelId,
+              maxSharedContextTokens:item.key==='final_synthesis'?4000:2500,
+              agentRole:agent?.role||'worker',
+              agentName:typeof agent?.name==='string'?agent.name.slice(0,120):'Specialist',
+              agentInstructions:typeof agent?.configuration?.systemPrompt==='string'?agent.configuration.systemPrompt.slice(0,8000):'',
+              fallbackRoutes,
+              requiredCapabilities:item.requiredCapabilities,
+              complexity:item.complexity,
+              teamRecommended:item.teamRequired&&!agentTeam,
+              teamSelected:Boolean(agentTeam),
+              ...(agentTeam?{taskType:'agent_team',agentTeam}:{}),
+              autoRouted:true,
+              routingSource:agentTeam?'workspace_agent_team_roles':'workspace_agent_capabilities',
+              plannerProviderConnectionId,
+            };
+            await db.query(
+              'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_agent_id,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+              [id,candidate.workspaceId,candidate.runId,item.key,item.title,item.instructions,item.dependsOn.length?'pending':'ready',agent?.id||null,providerConnectionId,input,2]
+            );
+          }
+          for(const entry of planned) {
+            for(const dependency of entry.item.dependsOn) {
+              await db.query(
+                'INSERT INTO run_task_dependencies (workspace_id,run_id,task_id,depends_on_task_id) VALUES ($1,$2,$3,$4)',
+                [candidate.workspaceId,candidate.runId,entry.id,taskIds.get(dependency)]
+              );
+            }
+          }
+          await db.query("UPDATE runs SET input=input || jsonb_build_object('taskCount',$3,'plannerStatus','completed'),status='running',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,planned.length]);
+          await db.query(
+            'INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',
+            [candidate.workspaceId,candidate.runId,'run.plan_created','K.E.Y created and validated a '+planned.length+'-task execution DAG.',{
+              taskCount:planned.length,dependencyCount:planned.reduce((count,entry)=>count+entry.item.dependsOn.length,0),
+              parallelReadyCount:planned.filter(entry=>entry.item.dependsOn.length===0).length,
+              agentAssignments:planned.filter(entry=>entry.agent).length,
+              teamRecommendations:planned.filter(entry=>entry.item.teamRequired).length,
+              teamAssignments:planned.filter(entry=>entry.agentTeam).length,
+              plannerModel
+            }]
+          );
+        }
         if(run.rows[0].project_id) {
           await db.query('SAVEPOINT project_memory_handoff');
           try {

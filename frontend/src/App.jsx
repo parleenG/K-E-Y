@@ -1128,7 +1128,7 @@ function OrchestratorWorkspace({
   const bottomRef = useRef(null);
 
   const orderedRuns = useMemo(() => [...runs].reverse(), [runs]);
-  const isBusy = runs.some((r) => r.status === 'planning' || r.status === 'running');
+  const isBusy = runs.some((r) => ['queued', 'planning', 'running', 'verifying'].includes(r.status));
   const draftTokens = useMemo(() => {
     const attachChars = attachments.reduce((sum, a) => sum + (a.content?.length || 0), 0);
     return Math.ceil((prompt.length + attachChars) / 4);
@@ -5921,41 +5921,6 @@ function KEYOSApp() {
         throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
       }
 
-      const existingBuildContext = targetBuild
-        ? [
-            'Current standalone preview:\n' + String(targetBuild.htmlDoc || '').slice(0, 8000),
-            'Existing project source files:\n' + JSON.stringify(targetBuild.sourceFiles || []).slice(0, 22000)
-          ].join('\n\n')
-        : '';
-
-      const planPrompt = `Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks forming a valid DAG.
-Objective: "${objective}"
-${
-  targetBuild
-    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated project, not a patch. Keep unchanged source files and update only files required by the request. Existing project file paths: ${(targetBuild.sourceFiles || []).map((file) => file.path).join(', ') || 'single-file HTML artifact'}.`
-    : ''
-}
-${
-  buildRequested
-    ? 'IMPORTANT: The user is asking to BUILD or update an application. Include an engineer task that outputs a complete project file tree. Include a self-contained index.html preview, then emit each source file in its own fenced code block with a relative path in the opening line (example: language path=src/App.jsx). Include required package/config files and preserve existing files during updates. Never output absolute paths or parent-directory segments.'
-    : ''
-}
-
-Return ONLY valid JSON matching this schema:
-{
-  "tasks": [
-    {
-      "id": "T1",
-      "title": "Short task title",
-      "description": "Specific execution instructions",
-      "role": "researcher" | "engineer" | "verifier",
-      "complexity": "low" | "medium" | "high",
-      "requiredCapabilities": ["analysis" | "coding" | "architecture" | "reasoning" | "verification"],
-      "dependencies": []
-    }
-  ]
-}`;
-
       let plannedTasks = directResponse ? [{
         id: 'T1',
         title: 'Direct response',
@@ -5964,61 +5929,22 @@ Return ONLY valid JSON matching this schema:
           'Be concise by default, answer the exact question, and do not add an unnecessary plan, headings, or lengthy breakdown.',
           'Use available project context only when it is directly relevant.',
           'User request: ' + objective
-        ].join('\n'),
+        ].join('\\n'),
         role: 'responder',
         complexity: 'low',
         requiredCapabilities: ['reasoning'],
         dependencies: []
-      }] : [];
-      try {
-        if (directResponse) throw Object.assign(new Error('Direct response does not require a planning call.'), { code: 'DIRECT_RESPONSE' });
-        const planRes = await ProviderAdapter.generateCompletion({
-          provider: plannerRoute.provider,
-          model: plannerRoute.model,
-          systemPrompt: plannerAgent.systemPrompt,
-          userPrompt: planPrompt,
-          jsonMode: true,
-          signal: runController.signal
-        });
-        const cleanedJson = planRes.text.replace(/^```json\s*|\s*```$/g, '').trim();
-        const parsed = JSON.parse(cleanedJson);
-        if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0) {
-          plannedTasks = parsed.tasks.slice(0, 5);
-        }
-      } catch (planErr) {
-        if (runController.signal.aborted || planErr.name === 'AbortError') throw planErr;
-        if (directResponse) {
-          // The single responder task above is the complete plan; no planner model call is made.
-        } else plannedTasks = [
-          {
-            id: 'T1',
-            title: 'Requirements & Domain Analysis',
-            description: `Analyze requirements, constraints, and technical approach for: ${objective}`,
-            role: 'researcher',
-            complexity: 'medium',
-            requiredCapabilities: ['analysis', 'reasoning'],
-            dependencies: []
-          },
-          {
-            id: 'T2',
-            title: 'Core Architecture & Implementation',
-            description: `Produce the complete technical solution and deliverables for: ${objective}`,
-            role: 'engineer',
-            complexity: 'high',
-            requiredCapabilities: ['coding', 'architecture'],
-            dependencies: ['T1']
-          }
-        ];
-      }
+      }] : [{
+        id: 'T1',
+        title: 'Backend-owned objective planning',
+        description: 'The K.E.Y backend will generate, validate and persist the dependency-aware execution DAG for this objective.',
+        role: 'researcher',
+        complexity: 'medium',
+        requiredCapabilities: ['planning', 'reasoning'],
+        dependencies: []
+      }];
 
-      if (buildRequested) {
-        plannedTasks = plannedTasks.map((task) => task.role === 'engineer'
-          ? {
-              ...task,
-              description: String(task.description || '') + '\n\nBUILD OUTPUT CONTRACT: Return the complete project, not a patch. Include a self-contained index.html preview. Emit each project source file in its own fenced code block with a relative path in the opening line, for example: jsx path=src/App.jsx. Include all changed files and all required package/config files. During updates, preserve unchanged files and emit changed files with their complete contents. Never use absolute paths or parent-directory segments.' + (targetBuild ? '\n\nExisting build context:\n' + existingBuildContext : '')
-            }
-          : task);
-      }
+
 
       if (runController.signal.aborted) {
         throw Object.assign(new Error('Run cancelled by user.'), { name: 'AbortError' });
@@ -6080,12 +6006,12 @@ Return ONLY valid JSON matching this schema:
       });
 
       const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
+      const synthRoute = directResponse ? null : (selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
         routingStrategy
-      });
+      }) || plannerRoute);
       if (!directResponse && !synthRoute?.provider?.serverConnectionId) {
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
@@ -6247,22 +6173,47 @@ Return ONLY valid JSON matching this schema:
         });
       }
 
-      const createResponse = await fetch('/api/v1/runs', {
+      const autoRunPayload = {
+        workspaceId,
+        projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+        chatSessionId: targetSessionId,
+        objective,
+        providerConnectionId: plannerRoute?.provider?.serverConnectionId,
+        modelId: plannerRoute?.model?.id,
+        idempotencyKey: `key-${runId}`,
+        concurrency: maxConcurrency,
+        routingStrategy,
+        context: {
+          project: projectContext,
+          attachments: attachmentContext,
+          buildTarget: targetBuild ? {
+            title: targetBuild.title,
+            currentVersion: targetBuild.currentVersion || 1,
+            htmlDoc: String(targetBuild.htmlDoc || '').slice(0, 25000),
+            sourceFiles: (targetBuild.sourceFiles || []).slice(0, 5).map((file) => ({
+              path: String(file.path || '').slice(0, 180),
+              content: String(file.content || '').slice(0, 2000)
+            }))
+          } : null
+        }
+      };
+      const manualRunPayload = {
+        workspaceId,
+        projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+        chatSessionId: targetSessionId,
+        objective,
+        idempotencyKey: `key-${runId}`,
+        concurrency: maxConcurrency,
+        tasks: backendTasks
+      };
+      const createResponse = await fetch(directResponse ? '/api/v1/runs' : '/api/v1/runs/auto', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': `key-${runId}`
         },
-        body: JSON.stringify({
-          workspaceId,
-          projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
-          chatSessionId: targetSessionId,
-          objective,
-          idempotencyKey: `key-${runId}`,
-          concurrency: maxConcurrency,
-          tasks: backendTasks
-        })
+        body: JSON.stringify(directResponse ? manualRunPayload : autoRunPayload)
       });
       const created = await readProviderApiResponse(createResponse);
       const backendRunId = created.run.id;
@@ -6301,7 +6252,7 @@ Return ONLY valid JSON matching this schema:
         }]] : [])] )
       ]);
 
-      const mapBackendTask = (row) => {
+      const mapBackendTask = (row, taskKeyById = new Map()) => {
         const template = taskTemplates.get(row.task_key) || {};
         const result = row.result && typeof row.result === 'object' ? row.result : {};
         const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
@@ -6316,6 +6267,9 @@ Return ONLY valid JSON matching this schema:
           id: row.task_key,
           backendTaskId: row.id,
           title: row.title,
+          dependencies: (Array.isArray(row.dependencies) ? row.dependencies : []).map((dependencyId) => taskKeyById.get(dependencyId) || dependencyId),
+          requiredCapabilities: Array.isArray(row.input?.requiredCapabilities) ? row.input.requiredCapabilities : (template.requiredCapabilities || []),
+          complexity: row.input?.complexity || template.complexity || 'medium',
           providerId: provider?.id || result.provider || template.providerId || null,
           providerConnectionId: actualConnectionId || null,
           modelId: actualModelId || null,
@@ -6342,7 +6296,8 @@ Return ONLY valid JSON matching this schema:
           { credentials: 'include', signal: runController.signal }
         );
         const snapshot = await readProviderApiResponse(response);
-        const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
+        const taskKeyById = new Map((snapshot.tasks || []).map((row) => [row.id, row.task_key]));
+        const mappedTasks = (snapshot.tasks || []).map((row) => mapBackendTask(row, taskKeyById));
         const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const reportedTasks = mappedTasks.filter((task) => task.usageReported);
@@ -6374,7 +6329,7 @@ Return ONLY valid JSON matching this schema:
         title: 'Run accepted by KEY execution service',
         detail: directResponse
           ? 'One response task persisted; planning and synthesis were skipped.'
-          : `${backendTasks.length} tasks persisted for background execution.`
+          : 'Objective accepted; the backend planner is generating and validating the execution DAG.'
       });
 
       let latestSnapshot;
