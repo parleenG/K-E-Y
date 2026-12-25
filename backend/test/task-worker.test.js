@@ -169,3 +169,56 @@ test('worker aborts provider execution when lease renewal cannot be confirmed', 
  assert.equal(settled,false,'a worker without confirmed lease renewal must not settle the task');
  assert.equal(statements.some(({sql})=>sql.startsWith('UPDATE run_tasks SET lease_until=')),true);
 });
+
+
+test('worker shutdown aborts active provider execution without settling the task', async () => {
+ const statements=[];
+ const taskRow={
+  id:'task-shutdown',task_key:'research',title:'Research',instructions:'Research safely.',
+  input:{},assigned_agent_id:null,assigned_provider_connection_id:'provider-1',status:'ready'
+ };
+ const db={
+  async query(sql,params){
+   statements.push({sql,params});
+   if(sql.startsWith('SELECT status FROM runs')) return {rows:[{status:'queued'}],rowCount:1};
+   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
+   if(sql.includes('SELECT COUNT(*)::int AS count FROM run_tasks')) return {rows:[{count:0}],rowCount:1};
+   if(sql.startsWith('UPDATE run_tasks SET status=CASE')) return {rows:[],rowCount:0};
+   if(sql.includes('SELECT t.* FROM run_tasks t')) return {rows:[taskRow],rowCount:1};
+   if(sql.includes('SELECT p.task_key,p.title')) return {rows:[],rowCount:0};
+   if(sql.startsWith("UPDATE run_tasks SET status='running'")) return {rows:[{attempt_count:1,max_attempts:2,lease_token:'lease-shutdown'}],rowCount:1};
+   if(sql.startsWith('UPDATE run_tasks SET lease_until=')) return {rows:[{id:taskRow.id}],rowCount:1};
+   return {rows:[],rowCount:1};
+  }
+ };
+ let providerAborted=false;
+ let announceStarted;
+ const started=new Promise(resolve=>{announceStarted=resolve;});
+ const worker=createTaskWorker({
+  databaseContext:{withWorkspaceTransaction:async(_user,_workspace,operation)=>operation(db)},
+  executeTask:({signal})=>new Promise((_resolve,reject)=>{
+   const holdEventLoop=setTimeout(()=>reject(new Error('Shutdown did not abort active execution.')),100);
+   announceStarted();
+   const abort=()=>{
+    clearTimeout(holdEventLoop);
+    providerAborted=true;
+    reject(Object.assign(new Error('Worker is shutting down.'),{name:'AbortError',code:'TASK_CANCELLED'}));
+   };
+   signal.addEventListener('abort',abort,{once:true});
+   if(signal.aborted) abort();
+  }),
+  findCandidates:async()=>[],
+  releaseCandidate:async()=>{},
+  leaseDurationMs:1000,
+  heartbeatIntervalMs:500,
+  cancellationPollIntervalMs:1000,
+  logger:{error(){}}
+ });
+ const pending=worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
+ await started;
+ worker.stop();
+ const processed=await pending;
+ assert.equal(processed,true);
+ assert.equal(providerAborted,true);
+ assert.equal(statements.some(({sql})=>sql.includes("UPDATE run_tasks SET status=$3,result=$4")),false);
+});
