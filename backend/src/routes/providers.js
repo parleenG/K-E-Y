@@ -171,7 +171,7 @@ export function createProviderRouter({
     return res.json({connection:safeConnection(row)});
   }));
 
-  router.post('/:id/disable',authenticate,asyncRoute(async(req,res)=>{
+  router.post('/:id/disable',authenticate,mutationLimiter,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
@@ -192,7 +192,7 @@ export function createProviderRouter({
     return res.json({connection:safeConnection(row)});
   }));
 
-  router.post('/:id/enable',authenticate,asyncRoute(async(req,res)=>{
+  router.post('/:id/enable',authenticate,mutationLimiter,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
