@@ -1,5 +1,5 @@
 const MAX_HANDOFF_CHARS=1200;
-const SECRET_PATTERN=/(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16}|Bearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
+const SECRET_PATTERN=/(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
 const HANDOFF_LIST_FIELDS=['findings','decisions','evidence','constraints','artifacts','openQuestions'];
 
 function normalizeList(value) {
@@ -31,10 +31,10 @@ export function normalizeAgentHandoff(value) {
 
 export function extractAgentHandoff(value) {
   const raw=typeof value==='string'?value:'';
-  const matches=[...raw.matchAll(/<KEY_HANDOFF>([\\s\\S]*?)<\\/KEY_HANDOFF>/gi)];
+  const matches=[...raw.matchAll(/<KEY_HANDOFF>([\s\S]*?)<\/KEY_HANDOFF>/gi)];
   if(!matches.length) return {text:raw.trim(),handoff:null};
   const body=matches[matches.length-1][1].trim();
-  const text=raw.replace(/<KEY_HANDOFF>[\\s\\S]*?<\\/KEY_HANDOFF>/gi,'').trim();
+  const text=raw.replace(/<KEY_HANDOFF>[\s\S]*?<\/KEY_HANDOFF>/gi,'').trim();
   const handoff=body&&body.toUpperCase()!=='NONE'?normalizeAgentHandoff(body):null;
   return {text,handoff:handoff&&isSafeProjectHandoff(handoff)?handoff:null};
 }
