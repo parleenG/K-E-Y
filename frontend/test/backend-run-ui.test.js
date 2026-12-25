@@ -5,9 +5,11 @@ import {readFile} from 'node:fs/promises';
 const app=await readFile(new URL('../src/App.jsx',import.meta.url),'utf8');
 
 test('orchestration persists one backend run with an idempotency key',()=>{
-  assert.match(app,/fetch\('\/api\/v1\/runs',\s*\{\s*method: 'POST'/);
+  assert.match(app,/fetch\(directResponse \? '\/api\/v1\/runs' : '\/api\/v1\/runs\/auto',\s*\{\s*method: 'POST'/);
   assert.match(app,/Idempotency-Key/);
   assert.match(app,/tasks: backendTasks/);
+  assert.match(app,/const autoRunPayload = \{/);
+  assert.match(app,/context: \{/);
   assert.match(app,/concurrency: maxConcurrency/);
   assert.doesNotMatch(app,/syncRunToBackend/);
 });
@@ -20,6 +22,7 @@ test('orchestration monitors authoritative backend run state and task events',()
 });
 
 test('final synthesis is a real dependency-gated backend task',()=>{
+  assert.match(app,/if \(!directResponse\) backendTasks\.push\(\{/);
   assert.match(app,/key: 'final_synthesis'/);
   assert.match(app,/dependsOn: routedTasks\.map\(\(task\) => task\.id\)/);
   assert.match(app,/latestSnapshot\.finalOutput/);

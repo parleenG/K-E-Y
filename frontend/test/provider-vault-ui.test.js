@@ -21,7 +21,8 @@ test('provider UI validates credentials before marking them connected',()=>{
   assert.match(source,/const ProviderAdapter = Object\.freeze/);
   assert.match(source,/ProviderAdapter\.testConnection/);
   assert.match(source,/ProviderAdapter\.discoverModels/);
-  assert.match(source,/ProviderAdapter\.generateCompletion/);
+  assert.match(source,/async generateCompletion\(/);
+  assert.match(source,/\/api\/v1\/providers\/\$\{encodeURIComponent\(provider\.serverConnectionId\)\}\/chat/);
   assert.match(source,/validated and activated/);
   assert.match(source,/Provider session created, but validation failed/);
 });

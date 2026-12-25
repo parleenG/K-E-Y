@@ -5,6 +5,7 @@ import { parseObjectivePlan } from './objective-planner.js';
 import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
+const REPAIRABLE_PLAN_ERRORS=new Set(['PLAN_EMPTY','PLAN_INVALID_JSON','PLAN_INVALID_SHAPE','PLAN_INVALID_TASK','PLAN_INVALID_KEY','PLAN_INVALID_DEPENDENCY','PLAN_INVALID_CAPABILITY','PLAN_DEPENDENCY_CYCLE','PLAN_MISSING_SYNTHESIS','PLAN_INVALID_SYNTHESIS']);
 const MAX_AUTOMATIC_TEAMS_PER_RUN=3;
 const MAX_ACTIVE_TASKS_PER_WORKSPACE=(()=>{
   const value=Number(process.env.KEY_MAX_ACTIVE_TASKS_PER_WORKSPACE||100);
@@ -204,7 +205,16 @@ export function createTaskWorker({
               throw quotaError;
             }
           } catch(error) {
-            const err={code:typeof error?.code==='string'?error.code:'PLAN_INVALID',message:'The generated execution plan could not be accepted. Refine the objective or free workspace task capacity, then try again.'};
+            const errorCode=typeof error?.code==='string'?error.code:'PLAN_INVALID';
+            const canRepair=REPAIRABLE_PLAN_ERRORS.has(errorCode)&&locked.rows[0].attempt_count<locked.rows[0].max_attempts;
+            const err={code:errorCode,message:'The generated execution plan could not be accepted. K.E.Y will request one corrected plan before failing this run.'};
+            if(canRepair) {
+              const delay=retryDelayMs(locked.rows[0].attempt_count);
+              await db.query("UPDATE run_tasks SET status='ready',result=$3,next_attempt_at=now()+($4::int * interval '1 millisecond'),instructions=LEFT(instructions || E'\\n\\nPlanner correction required: return corrected JSON only. Previous validation error code: ' || $5,12000),lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{error:err,retryable:true,retryDelayMs:delay},delay,errorCode]);
+              await db.query("UPDATE run_queue SET available_at=now()+($3::int * interval '1 millisecond'),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[candidate.workspaceId,candidate.runId,delay]);
+              await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'run.plan_retry_scheduled','The planner returned an invalid DAG; K.E.Y scheduled one bounded correction attempt.',{errorCode,attempt:locked.rows[0].attempt_count,maxAttempts:locked.rows[0].max_attempts,delayMs:delay}]);
+              return true;
+            }
             await db.query("UPDATE run_tasks SET status='failed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{error:err,retryable:false}]);
             await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND id<>$3 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId,task.id]);
             await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
@@ -483,7 +493,7 @@ export function createTaskWorker({
     const timer=setInterval(()=>{void heartbeat();},heartbeatMs);
     timer.unref?.();
     try {
-      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,projectMemoryResults:task.projectMemoryResults,skills:task.agentSkills,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken}});
+      const result=await executeTask({userId:candidate.userId,workspaceId:candidate.workspaceId,runId:candidate.runId,signal:controller.signal,task:{id:task.id,key:task.task_key,title:task.title,instructions:task.instructions,input:task.input,dependencyResults:task.dependencyResults,projectMemoryResults:task.projectMemoryResults,skills:task.agentSkills,agentId:task.assigned_agent_id,providerConnectionId:task.assigned_provider_connection_id,attempt:task.attempt_count,maxAttempts:task.max_attempts,leaseToken:task.leaseToken,executionContext:task.executionContext}});
       outcome={ok:true,result};
     } catch(error) {
       logger.error('KEY worker task failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});

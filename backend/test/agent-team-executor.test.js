@@ -176,3 +176,30 @@ test('parallel critic failure is isolated, recorded, and cannot silently accept 
   assert.equal(Object.hasOwn(failedStage, 'prompt'), false);
   assert.equal(calls.at(-1).role, 'synthesizer');
 });
+
+
+test('agent team passes structured handoffs between planner, executor, critics and synthesizer',async()=>{
+  const prompts=[];
+  const execute=createAgentTeamExecutor({
+    executeMember:async({role,prompt})=>{
+      prompts.push({role,prompt});
+      if(role.startsWith('critic-')) return {text:JSON.stringify({verdict:'accept',blocking:false,objections:[],evidenceGaps:[]})};
+      return {
+        text:role+' result',
+        handoff:role==='planner'?'{"version":1,"summary":"planner note"}':role==='executor'?'{"version":1,"summary":"executor note"}':null
+      };
+    }
+  });
+  await execute({
+    userId:'user-1',workspaceId:'workspace-1',runId:'run-1',
+    task:{id:'task-handoff',title:'Handoff test',instructions:'Preserve reusable decisions.'},
+    input:{agentTeam:config(),sharedContext:'Bounded project context'}
+  });
+  const executor=prompts.find(item=>item.role==='executor');
+  const critic=prompts.find(item=>item.role==='critic-1');
+  const synthesizer=prompts.find(item=>item.role==='synthesizer');
+  assert.ok(executor.prompt.includes('Planner handoff: {"version":1,"summary":"planner note"}'));
+  assert.ok(critic.prompt.includes('Executor handoff: {"version":1,"summary":"executor note"}'));
+  assert.match(synthesizer.prompt,/Planner handoff:/);
+  assert.match(synthesizer.prompt,/Executor handoff:/);
+});

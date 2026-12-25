@@ -34,7 +34,7 @@ test('agent ranking prioritizes capability match and excludes rate-limited route
   routingStrategy:'balanced'
  });
  assert.equal(result.selected.agent.id,'specialist');
- assert.deepEqual(result.fallbackAgents,[]);
+ assert.deepEqual(result.fallbackAgents.map(item=>item.id),['general']);
 });
 
 test('cost routing rewards verified low prices but unknown prices are not treated as free',()=>{

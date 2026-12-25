@@ -6,10 +6,9 @@ const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 test('follow-up build requests target the existing build and pass its current source', () => {
   for (const fragment of [
-    'Update this build',
     'buildUpdateTarget?.id',
-    'UPDATE EXISTING APPLICATION (do not create a separate build)',
-    'Existing project file paths:',
+    'baseVersion: targetBuild.currentVersion || 1',
+    'sourceFiles: nextSourceFiles',
     '/versions'
   ]) assert.ok(app.includes(fragment), 'missing update workflow: ' + fragment);
 });

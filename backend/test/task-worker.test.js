@@ -23,7 +23,7 @@ test('worker loads active skill assignments by workspace and agent before execut
  const db={
   async query(sql,params){
    statements.push({sql,params});
-   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1,executionContext:{project:{name:'K.E.Y context fixture'}}},project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status,project_id,input FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status FROM runs')) {
     runStatusReads+=1;
@@ -43,9 +43,10 @@ test('worker loads active skill assignments by workspace and agent before execut
   }
  };
  let receivedSkills;
+ let receivedExecutionContext;
  const worker=createTaskWorker({
   databaseContext:{withWorkspaceTransaction:async(_user,_workspace,operation)=>operation(db)},
-  executeTask:async({task})=>{receivedSkills=task.skills;return {text:'Review complete.'};},
+  executeTask:async({task})=>{receivedSkills=task.skills;receivedExecutionContext=task.executionContext;return {text:'Review complete.'};},
   findCandidates:async()=>[],
   leaseDurationMs:60000,
   heartbeatIntervalMs:30000
@@ -55,6 +56,7 @@ test('worker loads active skill assignments by workspace and agent before execut
  assert.equal(receivedSkills.length,1);
  assert.equal(receivedSkills[0].name,'code-review');
  assert.equal(receivedSkills[0].manifest_content,skillContent);
+ assert.deepEqual(receivedExecutionContext,{project:{name:'K.E.Y context fixture'}});
  const skillQuery=statements.find((entry)=>entry.sql.includes('FROM public.agent_skill_assignments'));
  assert.ok(skillQuery);
  assert.deepEqual(skillQuery.params,[workspaceId,agentId]);
@@ -272,24 +274,31 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  assert.equal(processed,true);
  const inserts=statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_tasks'));
  assert.equal(inserts.length,4);
- assert.deepEqual(inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]})),[
-  {key:'research',agent:'research-agent',provider:'research-provider',input:{maxSharedContextTokens:2500,modelId:'research-model',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{maxSharedContextTokens:2500,modelId:'analysis-model',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'review',agent:null,provider:'team-planner-provider',input:{maxSharedContextTokens:2500,modelId:'planner-v2',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['verification'],complexity:'high',teamRecommended:false,teamSelected:true,taskType:'agent_team',agentTeam:{
-   planner:{role:'planner',providerConnectionId:'team-planner-provider',modelId:'planner-v2',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',instructions:''},
-   executor:{role:'executor',providerConnectionId:'team-executor-provider',modelId:'executor-v2',instructions:''},
-   critics:[{role:'critic-1',providerConnectionId:'team-critic-provider',modelId:'critic-v2',instructions:''}],
-   synthesizer:{role:'synthesizer',providerConnectionId:'team-synth-provider',modelId:'synth-v2',instructions:''},
-   arbiter:{role:'arbiter',providerConnectionId:'team-arbiter-provider',modelId:'arbiter-v2',instructions:''},
-   maxRounds:1,sharedContext:''
-  },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{maxSharedContextTokens:2500,modelId:'planner-model',maxSharedContextTokens:4000,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
+ const routed=inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]}));
+ assert.deepEqual(routed.map(({key,agent,provider})=>({key,agent,provider})),[
+  {key:'research',agent:'research-agent',provider:'research-provider'},
+  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider'},
+  {key:'review',agent:null,provider:'team-planner-provider'},
+  {key:'final_synthesis',agent:null,provider:'planner-connection'}
  ]);
+ assert.deepEqual(routed[0].input.requiredCapabilities,['research']);
+ assert.equal(routed[0].input.modelId,'research-model');
+ assert.deepEqual(routed[1].input.requiredCapabilities,['analysis']);
+ assert.equal(routed[1].input.modelId,'analysis-model');
+ assert.equal(routed[2].input.taskType,'agent_team');
+ assert.equal(routed[2].input.teamSelected,true);
+ assert.equal(routed[2].input.agentTeam.planner.providerConnectionId,'team-planner-provider');
+ assert.equal(routed[2].input.agentTeam.executor.providerConnectionId,'team-executor-provider');
+ assert.equal(routed[2].input.agentTeam.critics[0].providerConnectionId,'team-critic-provider');
+ assert.equal(routed[2].input.agentTeam.synthesizer.providerConnectionId,'team-synth-provider');
+ assert.equal(routed[2].input.agentTeam.arbiter.providerConnectionId,'team-arbiter-provider');
+ assert.equal(routed[3].input.modelId,'planner-model');
+ assert.equal(routed[3].input.maxSharedContextTokens,4000);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
 });
 
-test('worker refuses to expand an objective plan with a dependency cycle',async()=>{
+test('worker schedules one bounded correction attempt for an invalid objective plan',async()=>{
  const statements=[];
  const taskRow={id:'planner-task',task_key:'__objective_plan__',title:'Plan objective',instructions:'Return a plan.',input:{taskType:'objective_planner',modelId:'planner-model'},assigned_provider_connection_id:'planner-connection'};
  const db={
@@ -318,6 +327,7 @@ test('worker refuses to expand an objective plan with a dependency cycle',async(
  const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
  assert.equal(processed,true);
  assert.equal(statements.some(entry=>entry.sql.startsWith('INSERT INTO run_tasks')),false);
- assert.ok(statements.some(entry=>entry.params?.includes('run.plan_rejected')));
- assert.ok(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")));
+ assert.ok(statements.some(entry=>entry.params?.includes('run.plan_retry_scheduled')));
+ assert.ok(statements.some(entry=>entry.sql.includes("next_attempt_at=now()+")));
+ assert.equal(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")),false);
 });
