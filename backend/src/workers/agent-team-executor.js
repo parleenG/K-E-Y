@@ -173,6 +173,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
       'Do not fabricate tool execution or external verification.',
       'Task: ' + task.title,
       'Plan: ' + planner.text,
+      'Planner handoff: ' + (planner.handoff || 'No reusable handoff was provided.'),
       'Shared context: ' + sharedContext
     ].join('\n\n'));
 
@@ -190,6 +191,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         'Task: ' + task.title,
         'Plan: ' + planner.text,
         'Proposed work: ' + work.text,
+        'Executor handoff: ' + (work.handoff || 'No reusable handoff was provided.'),
         'Shared context: ' + sharedContext
       ].join('\n\n'), round)));
       const reviews = reviewSettlements.map((settlement) => {
@@ -214,6 +216,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         'Revise the work in response to the reviewers. Resolve valid objections and explicitly explain any objection that cannot be resolved.',
         'Return the complete revised work and its validation status.',
         'Current work: ' + work.text,
+        'Current executor handoff: ' + (work.handoff || 'No reusable handoff was provided.'),
         'Reviewer objections: ' + JSON.stringify(consensus.objections),
         'Evidence gaps: ' + JSON.stringify(consensus.evidenceGaps),
         'Task: ' + task.title,
@@ -228,6 +231,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
         'Do not manufacture consensus. Preserve unresolved dissent and identify any material uncertainty.',
         'Return the decision, rationale, accepted objections, rejected objections with reasons, and remaining risks.',
         'Current work: ' + work.text,
+        'Current executor handoff: ' + (work.handoff || 'No reusable handoff was provided.'),
         'Review history: ' + JSON.stringify(rounds),
         'Task: ' + task.title,
         'Shared context: ' + sharedContext
@@ -240,7 +244,9 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
       'Preserve important caveats and unresolved dissent. Do not claim consensus if the consensus engine did not reach it.',
       'Separate completed work, validation, assumptions, and remaining risks where relevant.',
       'Plan: ' + planner.text,
+      'Planner handoff: ' + (planner.handoff || 'No reusable handoff was provided.'),
       'Work: ' + work.text,
+      'Executor handoff: ' + (work.handoff || 'No reusable handoff was provided.'),
       'Review history: ' + JSON.stringify(rounds),
       'Arbitration: ' + (arbitration?.text || 'Not required; reviewer consensus was reached.'),
       'Task: ' + task.title
