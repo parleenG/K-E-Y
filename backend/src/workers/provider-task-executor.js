@@ -174,7 +174,7 @@ export function createProviderTaskExecutor({
         error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
       }
       if(route.providerType && route.providerType !== row.provider) return null;
-      const secret=decryptProviderSecret(row);
+      const secret=decryptProviderSecret(row,{workspaceId,connectionId:row.id});
       return {provider:row.provider,baseUrl:row.base_url,secret,connectionId:row.id};
     });
 
