@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { isSafeProjectHandoff } from './context-memory.js';
-import { rankMemoryCandidates } from './memory-intelligence.js';
+import { detectMemoryConflicts, rankMemoryCandidates } from './memory-intelligence.js';
 import { parseObjectivePlan } from './objective-planner.js';
 import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
@@ -137,8 +137,19 @@ export function createTaskWorker({
         verification_status:memory.verificationStatus,
         source_run_id:memory.sourceRunId,
         source_task_id:memory.sourceTaskId,
-        also_found_in:memory.alsoFoundIn
+        also_found_in:memory.alsoFoundIn,
+        fact_key:memory.factKey
       }));
+      const memoryConflicts=detectMemoryConflicts(rankedMemories);
+      if(memoryConflicts.length) projectMemoryResults.push({
+        task_key:'memory_conflict_report',
+        title:'Unresolved memory conflicts',
+        output:JSON.stringify(memoryConflicts),
+        source_type:'memory_conflict_report',
+        memory_tier:'project',
+        authority:'system_analysis',
+        verification_status:'unresolved'
+      });
       const agentSkills=task.assigned_agent_id?await db.query(
         "SELECT e.name,e.description,e.manifest_content FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id LIMIT 4",
         [candidate.workspaceId,task.assigned_agent_id]
