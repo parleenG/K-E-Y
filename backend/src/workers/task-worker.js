@@ -36,6 +36,7 @@ export function createTaskWorker({
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
   const cancellationPollMs=Math.max(10,Math.min(30000,Number(cancellationPollIntervalMs)||1000));
   let stopped=false;
+  const activeControllers=new Set();
 
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
@@ -317,7 +318,9 @@ export function createTaskWorker({
       return cancellationCheckInFlight;
     };
     await checkCancellation();
+    if(stopped) controller.abort();
     if(controller.signal.aborted) return true;
+    activeControllers.add(controller);
     const cancellationTimer=setInterval(()=>{void checkCancellation();},cancellationPollMs);
     cancellationTimer.unref?.();
     let heartbeatInFlight=null;
@@ -326,9 +329,14 @@ export function createTaskWorker({
       heartbeatInFlight=(async()=>{
         try {
           const owned=await renewLease(candidate,task);
-          if(!owned) logger.error('KEY worker task lease lost',{runId:candidate.runId,taskId:task.id});
+          if(!owned) {
+            logger.error('KEY worker task lease lost; aborting execution',{runId:candidate.runId,taskId:task.id});
+            controller.abort();
+          }
         } catch(error) {
-          logger.error('KEY worker lease renewal failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+          logger.error('KEY worker lease renewal failed; aborting execution',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
+          // Without a confirmed lease, continuing risks duplicate side effects after another worker reclaims the task.
+          controller.abort();
         }
       })().finally(()=>{heartbeatInFlight=null;});
       return heartbeatInFlight;
@@ -344,6 +352,7 @@ export function createTaskWorker({
     } finally {
       clearInterval(timer);
       clearInterval(cancellationTimer);
+      activeControllers.delete(controller);
       if(heartbeatInFlight) await heartbeatInFlight;
       if(cancellationCheckInFlight) await cancellationCheckInFlight;
     }
@@ -375,5 +384,13 @@ export function createTaskWorker({
     const count=Math.max(1,Math.min(8,Number(concurrency)||2));
     await Promise.all(Array.from({length:count},()=>workerLoop()));
   }
-  return {runOnce,start,stop(){stopped=true;},processCandidate};
+  return {
+    runOnce,
+    start,
+    stop(){
+      stopped=true;
+      for(const controller of activeControllers) controller.abort();
+    },
+    processCandidate
+  };
 }
