@@ -16,9 +16,9 @@ test('memory candidates preserve tier, authority and verification provenance',()
 
 test('working memory outranks episodic and project memory when relevance is similar',()=>{
   const ranked=rankMemoryCandidates({query:'authentication refresh token',items:[
-    {id:'p',scope:'project',content:'Authentication refresh token rotation policy.',metadata:{title:'Auth policy',authority:'user_curated',verificationStatus:'verified'}},
-    {id:'e',scope:'task',source_type:'run_episode',content:'Authentication refresh token rotation policy.',metadata:{title:'Auth policy',authority:'agent_generated'}},
-    {id:'w',scope:'task',memory_tier:'working',content:'Authentication refresh token rotation policy.',title:'Auth policy'}
+    {id:'p',scope:'project',content:'Project policy documents refresh-token rotation.',metadata:{title:'Auth policy',authority:'user_curated',verificationStatus:'verified'}},
+    {id:'e',scope:'task',source_type:'run_episode',content:'Prior execution identified a refresh-token edge case.',metadata:{title:'Auth policy',authority:'agent_generated'}},
+    {id:'w',scope:'task',memory_tier:'working',content:'Current run verified the refresh-token rotation path.',title:'Auth policy'}
   ]});
   assert.deepEqual(ranked.map(item=>item.id),['w','e','p']);
 });
