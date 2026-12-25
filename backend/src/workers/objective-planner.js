@@ -7,7 +7,7 @@ export function objectivePlanPrompt(objective, executionContext = {}) {
     'You are the planning engine for K.E.Y, a multi-provider AI orchestration platform.',
     'Convert the user objective into a dependency-aware execution DAG.',
     'Return ONLY valid JSON with this exact shape: {"version":1,"tasks":[{"key":"...","title":"...","instructions":"...","dependsOn":[],"requiredCapabilities":["research"],"complexity":"low|medium|high","teamRequired":false}]}',
-    'Create 2 to 12 useful tasks for a non-trivial objective; use 1 task only when genuinely atomic. Maximum 24 tasks.',
+    'Create 2 to 12 useful tasks for a non-trivial objective; use 1 task only when genuinely atomic. Maximum 24 tasks. Always include exactly one final_synthesis task as the final deliverable step; it must depend on every terminal work task.',
     'Use unique short task keys. Dependencies must reference earlier or later task keys and the full graph must be acyclic.',
     'Identify work that can run independently so K.E.Y can execute it in parallel.',
     'Use capability tags from this vocabulary only: research, web_search, coding, debugging, writing, analysis, data_analysis, reasoning, mathematics, design, image, audio, video, planning, verification, synthesis.',
@@ -59,6 +59,12 @@ export function parseObjectivePlan(value) {
   let visited=0;
   while(queue.length) {const key=queue.shift();visited++;for(const child of children.get(key)){indegree.set(child,indegree.get(child)-1);if(indegree.get(child)===0)queue.push(child);}}
   if(visited!==tasks.length) throw planError('PLAN_DEPENDENCY_CYCLE','The planner returned a cyclic dependency graph.');
+  const synthesis=tasks.filter(task=>task.key==='final_synthesis');
+  if(synthesis.length!==1) throw planError('PLAN_MISSING_SYNTHESIS','The plan must contain exactly one final_synthesis task.');
+  const terminalTasks=tasks.filter(task=>task.key!=='final_synthesis'&&children.get(task.key).length===0);
+  if(terminalTasks.some(task=>!synthesis[0].dependsOn.includes(task.key))||children.get('final_synthesis').length>0) {
+    throw planError('PLAN_INVALID_SYNTHESIS','The final synthesis must depend on every terminal work task and be the final DAG node.');
+  }
   return {version:1,tasks};
 }
 
