@@ -27,7 +27,7 @@ This is **history-based routing intelligence**, not a live provider monitoring s
 
 Rate-limit cooldown is a client-side routing hint derived from persisted task results; it is not a provider-wide quota oracle and does not replace provider-side 429 handling or worker retry scheduling. A later successful task can provide new evidence that changes the ranking.
 
-The current product does not yet expose a user-defined per-run monetary budget or reliable live quota data. Therefore, this version does not claim hard budget enforcement. Unknown prices remain unknown in cost reporting and are not treated as free. Task-level specialist selection is currently capability-first, not a full server-side cost/latency optimizer; the frontend routing utility is still used for initial planner selection.
+The current product does not yet expose a user-defined per-run monetary budget or reliable live quota data. Therefore, this version does not claim hard budget enforcement. Unknown prices remain unknown in cost reporting and are not treated as free. Backend specialist ranking is capability-first, then uses up to 12 recent successful/failed observations per provider/model for reliability and latency, and verified versioned prices for the cost strategy. Quality strategy weights observed success. Rate-limited routes enter a short cooldown. The frontend routing utility remains responsible for initial planner-model selection.
 
 ## Next engineering stages
 
