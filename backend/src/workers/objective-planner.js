@@ -2,7 +2,7 @@ const KEY=/^[a-zA-Z0-9_-]{1,64}$/;
 const CAPABILITY=/^[a-z][a-z0-9_-]{1,39}$/;
 const MAX_TASKS=24;
 
-export function objectivePlanPrompt(objective, executionContext = {}) {
+export function objectivePlanPrompt(objective) {
   return [
     'You are the planning engine for K.E.Y, a multi-provider AI orchestration platform.',
     'Convert the user objective into a dependency-aware execution DAG.',
@@ -35,7 +35,7 @@ export function parseObjectivePlan(value) {
     const key=typeof raw.key==='string'?raw.key.trim():'';
     const title=typeof raw.title==='string'?raw.title.trim():'';
     const instructions=typeof raw.instructions==='string'?raw.instructions.trim():'';
-    if(!KEY.test(key)||keys.has(key)) throw planError('PLAN_INVALID_KEY','Planned task keys must be unique and use letters, numbers, underscores or hyphens.');
+    if(!KEY.test(key)||keys.has(key)||key==='__objective_plan__') throw planError('PLAN_INVALID_KEY','Planned task keys must be unique and use letters, numbers, underscores or hyphens.');
     keys.add(key);
     if(!title||title.length>200||!instructions||instructions.length>8000) throw planError('PLAN_INVALID_TASK','A planned task title or instructions are invalid.');
     if(/(?:sk-(?:ant-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+[A-Za-z0-9._~-]{20,})/i.test(title+' '+instructions)) throw planError('PLAN_CONTAINS_SECRET','The planner included credential-like content.');
