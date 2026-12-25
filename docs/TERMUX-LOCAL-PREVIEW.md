@@ -89,7 +89,7 @@ It should apply migration 039 if it is pending. Migration 039 adds encrypted BYO
 
 ## 6. Start the integrated application
 
-Open three Termux sessions.
+Open two Termux sessions.
 
 **Session 1 — API and frontend:**
 
