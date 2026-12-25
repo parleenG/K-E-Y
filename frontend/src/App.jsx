@@ -6255,7 +6255,7 @@ function KEYOSApp() {
         }]] : [])] )
       ]);
 
-      const mapBackendTask = (row) => {
+      const mapBackendTask = (row, taskKeyById = new Map()) => {
         const template = taskTemplates.get(row.task_key) || {};
         const result = row.result && typeof row.result === 'object' ? row.result : {};
         const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
@@ -6270,6 +6270,9 @@ function KEYOSApp() {
           id: row.task_key,
           backendTaskId: row.id,
           title: row.title,
+          dependencies: (Array.isArray(row.dependencies) ? row.dependencies : []).map((dependencyId) => taskKeyById.get(dependencyId) || dependencyId),
+          requiredCapabilities: Array.isArray(row.input?.requiredCapabilities) ? row.input.requiredCapabilities : (template.requiredCapabilities || []),
+          complexity: row.input?.complexity || template.complexity || 'medium',
           providerId: provider?.id || result.provider || template.providerId || null,
           providerConnectionId: actualConnectionId || null,
           modelId: actualModelId || null,
@@ -6296,7 +6299,8 @@ function KEYOSApp() {
           { credentials: 'include', signal: runController.signal }
         );
         const snapshot = await readProviderApiResponse(response);
-        const mappedTasks = (snapshot.tasks || []).map(mapBackendTask);
+        const taskKeyById = new Map((snapshot.tasks || []).map((row) => [row.id, row.task_key]));
+        const mappedTasks = (snapshot.tasks || []).map((row) => mapBackendTask(row, taskKeyById));
         const synthesis = mappedTasks.find((task) => task.id === 'final_synthesis');
         const finalOutput = synthesis?.output || (directResponse ? mappedTasks.find((task) => task.id !== 'final_synthesis')?.output : '') || '';
         const reportedTasks = mappedTasks.filter((task) => task.usageReported);
