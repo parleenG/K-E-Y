@@ -4445,11 +4445,11 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(
-          data?.error?.code === 'AGE_GATE'
-            ? 'Registration denied: 18+ age verification failed on server.'
-            : 'Unable to complete registration. Verify your details and password length (12+ chars).'
-        );
+        const serverMessage = typeof data?.error?.message === 'string' ? data.error.message : '';
+        const fallbackMessage = data?.error?.code === 'AGE_GATE'
+          ? 'Registration is only available to people aged 18 or older.'
+          : 'Registration could not be completed. Check the details and password requirements, then try again.';
+        setErrorMsg(serverMessage || fallbackMessage);
         return;
       }
 
