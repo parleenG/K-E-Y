@@ -232,14 +232,29 @@ export function createTaskWorker({
             }
             const providerConnectionId=agentTeam?.planner.providerConnectionId||selectedAgent?.provider_connection_id||plannerProviderConnectionId;
             const modelId=agentTeam?.planner.modelId||selectedAgent?.model_id||plannerModel;
+            const fallbackRoutes=[];
+            if(!agentTeam) {
+              const excluded=new Set([providerConnectionId]);
+              const alternatives=availableAgents.rows
+                .filter(agent=>agent.provider_connection_id&&agent.model_id&&agent.id!==selectedAgent?.id
+                  &&(Array.isArray(agent.capability_tags)?agent.capability_tags:[]).some(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())))
+                .sort((left,right)=>(right.capability_tags||[]).filter(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())).length-(left.capability_tags||[]).filter(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())).length);
+              for(const alternative of alternatives) {
+                if(excluded.has(alternative.provider_connection_id)) continue;
+                fallbackRoutes.push({providerConnectionId:alternative.provider_connection_id,modelId:alternative.model_id});
+                excluded.add(alternative.provider_connection_id);
+                if(fallbackRoutes.length===3) break;
+              }
+            }
             const id=randomUUID();
             taskIds.set(item.key,id);
-            planned.push({item,id,agent:agentTeam?null:selectedAgent,providerConnectionId,modelId,agentTeam});
+            planned.push({item,id,agent:agentTeam?null:selectedAgent,providerConnectionId,modelId,agentTeam,fallbackRoutes});
           }
           for(const entry of planned) {
             const {item,id,agent,providerConnectionId,modelId}=entry;
             const input={
               modelId,
+              fallbackRoutes,
               requiredCapabilities:item.requiredCapabilities,
               complexity:item.complexity,
               teamRecommended:item.teamRequired&&!agentTeam,
