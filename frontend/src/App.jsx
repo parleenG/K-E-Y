@@ -1128,7 +1128,7 @@ function OrchestratorWorkspace({
   const bottomRef = useRef(null);
 
   const orderedRuns = useMemo(() => [...runs].reverse(), [runs]);
-  const isBusy = runs.some((r) => r.status === 'planning' || r.status === 'running');
+  const isBusy = runs.some((r) => ['queued', 'planning', 'running', 'verifying'].includes(r.status));
   const draftTokens = useMemo(() => {
     const attachChars = attachments.reduce((sum, a) => sum + (a.content?.length || 0), 0);
     return Math.ceil((prompt.length + attachChars) / 4);
