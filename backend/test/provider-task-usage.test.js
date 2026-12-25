@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
+import { encryptProviderSecret } from '../src/security/provider-credentials.js';
+
+process.env.KEY_BYOK_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64url');
 
 const rows = {
-  'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
-  'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected' }
+  'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected',...encryptProviderSecret('primary-secret',{workspaceId:'workspace-1',connectionId:'provider-1'}) },
+  'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected',...encryptProviderSecret('fallback-secret',{workspaceId:'workspace-1',connectionId:'provider-2'}) }
 };
 const databaseContext = {
   async withWorkspaceTransaction(_userId,_workspaceId,operation) {
@@ -39,7 +42,7 @@ function fakeLedger(events) {
 test('provider executor records successful usage without storing prompt, output, or credentials', async () => {
   const events=[];
   const execute=createProviderTaskExecutor({
-    databaseContext,credentialBroker,usageLedger:fakeLedger(events),
+    databaseContext,usageLedger:fakeLedger(events),
     fetchImpl:async()=>new Response(JSON.stringify({
       choices:[{message:{content:'A concise result.'}}],
       usage:{prompt_tokens:15,completion_tokens:6,total_tokens:21,prompt_tokens_details:{cached_tokens:4},completion_tokens_details:{reasoning_tokens:2}}
@@ -93,7 +96,7 @@ test('provider executor fails closed when usage persistence cannot be finalized'
     async finishAttempt(){throw new Error('database unavailable');}
   };
   const execute=createProviderTaskExecutor({
-    databaseContext,credentialBroker,usageLedger,
+    databaseContext,usageLedger,
     fetchImpl:async()=>{calls++;return new Response('rate limited',{status:429});}
   });
   await assert.rejects(
