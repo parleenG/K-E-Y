@@ -1,5 +1,5 @@
 import { withWorkspaceTransaction } from '../db/pool.js';
-import { getEnvironmentCredentialBroker } from '../security/credential-broker.js';
+import { decryptProviderSecret } from '../security/provider-credentials.js';
 import { normalizeProviderUsage } from './provider-usage-ledger.js';
 import { createAgentTeamExecutor } from './agent-team-executor.js';
 import { compileDependencyContext } from './context-compiler.js';
@@ -68,7 +68,6 @@ function extractText(provider,data) {
 
 export function createProviderTaskExecutor({
   databaseContext={withWorkspaceTransaction},
-  credentialBroker=getEnvironmentCredentialBroker(),
   fetchImpl=fetch,
   timeoutMs=60000,
   usageLedger=null
@@ -165,7 +164,7 @@ export function createProviderTaskExecutor({
       && all.findIndex((item) => item.providerConnectionId === route.providerConnectionId) === index);
     const credentialsFor = async (route) => databaseContext.withWorkspaceTransaction(userId,workspaceId,async db=>{
       const result=await db.query(
-        "SELECT id,workspace_id,provider,base_url,status FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
+        "SELECT id,workspace_id,provider,base_url,status,secret_ciphertext,secret_nonce,secret_tag,encryption_key_version FROM provider_connections WHERE workspace_id=$1 AND id=$2 LIMIT 1",
         [workspaceId,route.providerConnectionId]
       );
       const row=result.rows[0];
@@ -175,13 +174,8 @@ export function createProviderTaskExecutor({
         error.code='UNSUPPORTED_PROVIDER_ENDPOINT';throw error;
       }
       if(route.providerType && route.providerType !== row.provider) return null;
-      const session=await credentialBroker.get({workspaceId,connectionId:row.id});
-      if(!session) {
-        const error=new Error('The provider credential session expired. Reconnect this provider and retry the task.');
-        error.code='CREDENTIAL_SESSION_EXPIRED';
-        throw error;
-      }
-      return {provider:row.provider,baseUrl:row.base_url,secret:session.secret,connectionId:row.id};
+      const secret=decryptProviderSecret(row);
+      return {provider:row.provider,baseUrl:row.base_url,secret,connectionId:row.id};
     });
 
     const requestedContextTokens=Number(taskInput.maxSharedContextTokens??taskInput.maxContextTokens);
