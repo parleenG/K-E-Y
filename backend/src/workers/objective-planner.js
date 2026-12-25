@@ -10,7 +10,7 @@ export function objectivePlanPrompt(objective, executionContext = {}) {
     'Create 2 to 12 useful tasks for a non-trivial objective; use 1 task only when genuinely atomic. Maximum 24 tasks. Always include exactly one final_synthesis task as the final deliverable step; it must depend on every terminal work task.',
     'Use unique short task keys. Dependencies must reference earlier or later task keys and the full graph must be acyclic.',
     'Identify work that can run independently so K.E.Y can execute it in parallel.',
-    'Use capability tags from this vocabulary only: research, web_search, coding, debugging, writing, analysis, data_analysis, reasoning, mathematics, design, image, audio, video, planning, verification, synthesis.',
+    'Use capability tags from this vocabulary only: research, coding, debugging, writing, analysis, data_analysis, reasoning, mathematics, design, planning, verification, synthesis.',
     'Set complexity to low, medium, or high. Set teamRequired true only when the task genuinely benefits from multiple specialist agents debating or independently reviewing.',
     'Write actionable instructions with expected output and evidence requirements. Do not invent available tools, integrations, provider credentials, or agent identities.',
     'Do not include provider IDs, model IDs, credentials, URLs to private systems, or executable code.',
@@ -28,7 +28,7 @@ export function parseObjectivePlan(value) {
   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||parsed.version!==1||!Array.isArray(parsed.tasks)||parsed.tasks.length<1||parsed.tasks.length>MAX_TASKS) {
     throw planError('PLAN_INVALID_SHAPE','The planner must return between 1 and 24 tasks using plan version 1.');
   }
-  const allowed=new Set(['research','web_search','coding','debugging','writing','analysis','data_analysis','reasoning','mathematics','design','image','audio','video','planning','verification','synthesis']);
+  const allowed=new Set(['research','coding','debugging','writing','analysis','data_analysis','reasoning','mathematics','design','planning','verification','synthesis']);
   const keys=new Set();
   const tasks=parsed.tasks.map((raw,index)=>{
     if(!raw||typeof raw!=='object'||Array.isArray(raw)) throw planError('PLAN_INVALID_TASK','A planned task is invalid.');
