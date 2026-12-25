@@ -903,6 +903,7 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 function ProviderBrandLogo({ typeId, size = 'md' }) {
   // Local, bundled SVG marks; unavailable marks fall back to a readable monogram instead of a broken image.
   const brand = {
+    openai: ['https://cdn.simpleicons.org/openai', 'OpenAI'], 'openai-codex': ['https://cdn.simpleicons.org/openai', 'OpenAI Codex'], groq: ['https://cdn.simpleicons.org/groq', 'Groq'],
     anthropic: ['anthropic.svg', 'Anthropic'], 'claude-code': ['claudecode.svg', 'Claude Code'],
     gemini: ['googlegemini.svg', 'Google Gemini'], 'gemini-cli': ['googlegemini.svg', 'Gemini CLI'],
     deepseek: ['deepseek.svg', 'DeepSeek'], xai: ['x.svg', 'xAI'],
@@ -916,7 +917,7 @@ function ProviderBrandLogo({ typeId, size = 'md' }) {
   const dims = size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
   return <div className={`flex ${dims} shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2`} title={label}>
     {brand && !imageFailed
-      ? <img src={`/brands/${brand[0]}`} alt={`${label} logo`} loading="lazy" onError={() => setImageFailed(true)} className="h-full w-full object-contain" />
+      ? <img src={brand[0].startsWith('http') ? brand[0] : `/brands/${brand[0]}`} alt={`${label} logo`} loading="lazy" onError={() => setImageFailed(true)} className="h-full w-full object-contain" />
       : <span aria-label={`${label} logo`} className="text-[10px] font-bold tracking-tight text-slate-700">{label.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>}
   </div>;
 }
