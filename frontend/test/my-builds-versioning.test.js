@@ -7,7 +7,6 @@ const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
 test('follow-up build requests target the existing build and pass its current source', () => {
   for (const fragment of [
     'buildUpdateTarget?.id',
-    'buildUpdateTarget?.id',
     'baseVersion: targetBuild.currentVersion || 1',
     'sourceFiles: nextSourceFiles',
     '/versions'
