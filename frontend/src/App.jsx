@@ -4051,7 +4051,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to save encrypted API keys.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
