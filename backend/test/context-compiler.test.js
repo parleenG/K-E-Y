@@ -101,3 +101,19 @@ test('context compiler clamps unreasonable token budgets',()=>{
   const result=compileDependencyContext({dependencyResults:[],maxTokens:999999});
   assert.equal(result.budgetTokens,12000);
 });
+
+
+test('context compiler prioritizes working and episodic memory tiers within the same budget',()=>{
+  const result=compileDependencyContext({
+    taskTitle:'Authentication refresh token review',
+    dependencyResults:[
+      {task_key:'project_policy',title:'Project policy',output:'A project preference relevant to refresh tokens.',memory_tier:'project'},
+      {task_key:'episode',title:'Prior run finding',output:'A prior execution found a refresh-token edge case.',memory_tier:'episodic'},
+      {task_key:'working',title:'Current run result',output:'The current run verified the refresh-token rotation path.',memory_tier:'working'}
+    ],
+    maxTokens:512
+  });
+  const included=JSON.parse(result.text);
+  assert.deepEqual(included.map(item=>item.task_key),['working','episode','project_policy']);
+  assert.equal(included[0].memory_tier,'working');
+});
