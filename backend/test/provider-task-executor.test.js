@@ -47,7 +47,7 @@ test('provider executor refuses tasks without an assigned provider or model',asy
 
 test('provider executor rejects an endpoint outside the provider allowlist',async()=>{
   const badContext={async withWorkspaceTransaction(_u,_w,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://attacker.example/v1',status:'connected'}]};}});}};
-  const execute=createProviderTaskExecutor({databaseContext:badContext,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const execute=createProviderTaskExecutor({databaseContext:badContext,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'UNSUPPORTED_PROVIDER_ENDPOINT'});
 });
 
@@ -58,14 +58,14 @@ test('provider executor fails closed when a connection has no saved encrypted cr
 });
 
 test('provider rate limits are normalized for retry scheduling',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>new Response('rate limited',{status:429})});
+  const execute=createProviderTaskExecutor({databaseContext:context,fetchImpl:async()=>new Response('rate limited',{status:429})});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_RATE_LIMITED'});
 });
 
 test('provider executor compiles dependency context within a task-specific budget',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
       return new Response(JSON.stringify({choices:[{message:{content:'Context compiled.'}}],usage:{prompt_tokens:45,completion_tokens:8}}),{status:200});
@@ -92,7 +92,7 @@ test('provider executor compiles dependency context within a task-specific budge
 test('provider executor marks dependency excerpts as partial when the context budget is exhausted',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
       return new Response(JSON.stringify({choices:[{message:{content:'Bounded.'}}],usage:{prompt_tokens:20,completion_tokens:3}}),{status:200});
@@ -112,7 +112,7 @@ test('provider executor marks dependency excerpts as partial when the context bu
 test('provider executor uses project memory and extracts a compact downstream handoff',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
       return new Response(JSON.stringify({
@@ -142,7 +142,7 @@ test('provider executor uses project memory and extracts a compact downstream ha
 test('provider executor applies selected specialist instructions as secondary system guidance',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
       return new Response(JSON.stringify({choices:[{message:{content:'Specialist result.'}}],usage:{prompt_tokens:18,completion_tokens:9}}),{status:200,headers:{'content-type':'application/json'}});
@@ -158,7 +158,7 @@ test('provider executor applies selected specialist instructions as secondary sy
 });
 
 test('provider executor rejects oversized user-configured agent instructions',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const execute=createProviderTaskExecutor({databaseContext:context,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,agentInstructions:'x'.repeat(12001)}}}),{code:'TASK_INPUT_TOO_LARGE'});
 });
 
@@ -170,7 +170,7 @@ for (const providerCase of [
     let request;
     const providerContext={async withWorkspaceTransaction(_userId,_workspaceId,operation){return operation({async query(){return {rows:[{...rows['provider-1'],provider:providerCase.provider,base_url:providerCase.baseUrl}]};}});}};
     const execute=createProviderTaskExecutor({
-      databaseContext:providerContext,credentialBroker,
+      databaseContext:providerContext,
       fetchImpl:async(url,options)=>{
         request={url,options};
         return new Response(JSON.stringify({choices:[{message:{content:'Provider response.'}}],usage:{prompt_tokens:10,completion_tokens:4}}),{status:200,headers:{'content-type':'application/json'}});
@@ -190,7 +190,7 @@ for (const providerCase of [
 test('provider executor fails over to a distinct workspace connection after a rate limit',async()=>{
   const calls=[];
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(url,options)=>{
       calls.push({url,authorization:options.headers.Authorization});
       if(calls.length===1)return new Response('rate limited',{status:429});
@@ -214,7 +214,7 @@ test('provider executor aborts a cancelled request without trying fallback provi
   let calls=0,requestStarted;
   const started=new Promise(resolve=>{requestStarted=resolve;});
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(_url,options)=>{
       calls++;
       requestStarted();
@@ -234,7 +234,7 @@ test('provider executor aborts a cancelled request without trying fallback provi
 test('provider executor does not fail over on a non-retryable model rejection',async()=>{
   let calls=0;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async()=>{calls++;return new Response('bad model',{status:400});}
   });
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{...task.input,fallbackRoutes:[{providerConnectionId:'provider-2',providerType:'deepseek',modelId:'deepseek-chat'}]}}}),{code:'PROVIDER_REQUEST_REJECTED'});
@@ -246,7 +246,7 @@ test('provider executor applies only bounded assigned skill content within platf
   let requestBody;
   const execute = createProviderTaskExecutor({
     databaseContext: context,
-    credentialBroker,
+    
     fetchImpl: async (_url, options) => {
       requestBody = JSON.parse(options.body);
       return new Response(JSON.stringify({ choices: [{ message: { content: 'Applied the review checklist.' } }] }), { status: 200 });
@@ -273,7 +273,7 @@ test('provider executor applies only bounded assigned skill content within platf
 test('provider executor rejects too many or oversized assigned skills before provider fetch', async () => {
   const execute = createProviderTaskExecutor({
     databaseContext: context,
-    credentialBroker,
+    
     fetchImpl: async () => { throw new Error('must not fetch'); }
   });
   const skill = { name: 'review', description: 'Review', content: 'x'.repeat(9000) };
@@ -300,7 +300,7 @@ test('provider executor runs a compound agent team and records each member call 
   };
   const execute = createProviderTaskExecutor({
     databaseContext: context,
-    credentialBroker,
+    
     usageLedger,
     fetchImpl: async (_url, options) => {
       fetchCount += 1;
