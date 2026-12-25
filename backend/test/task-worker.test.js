@@ -273,9 +273,9 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  const inserts=statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_tasks'));
  assert.equal(inserts.length,4);
  assert.deepEqual(inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]})),[
-  {key:'research',agent:'research-agent',provider:'research-provider',input:{modelId:'research-model',fallbackRoutes:[],requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{modelId:'analysis-model',fallbackRoutes:[],requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'review',agent:null,provider:'team-planner-provider',input:{modelId:'planner-v2',fallbackRoutes:[],requiredCapabilities:['verification'],complexity:'high',teamRecommended:false,teamSelected:true,taskType:'agent_team',agentTeam:{
+  {key:'research',agent:'research-agent',provider:'research-provider',input:{maxSharedContextTokens:2500,modelId:'research-model',fallbackRoutes:[],requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
+  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{maxSharedContextTokens:2500,modelId:'analysis-model',fallbackRoutes:[],requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
+  {key:'review',agent:null,provider:'team-planner-provider',input:{maxSharedContextTokens:2500,modelId:'planner-v2',fallbackRoutes:[],requiredCapabilities:['verification'],complexity:'high',teamRecommended:false,teamSelected:true,taskType:'agent_team',agentTeam:{
    planner:{role:'planner',providerConnectionId:'team-planner-provider',modelId:'planner-v2',instructions:''},
    executor:{role:'executor',providerConnectionId:'team-executor-provider',modelId:'executor-v2',instructions:''},
    critics:[{role:'critic-1',providerConnectionId:'team-critic-provider',modelId:'critic-v2',instructions:''}],
@@ -283,7 +283,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    arbiter:{role:'arbiter',providerConnectionId:'team-arbiter-provider',modelId:'arbiter-v2',instructions:''},
    maxRounds:1,sharedContext:''
   },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{modelId:'planner-model',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
+  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{maxSharedContextTokens:2500,modelId:'planner-model',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
  ]);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
