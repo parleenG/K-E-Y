@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { isSafeProjectHandoff } from './context-memory.js';
 import { parseObjectivePlan } from './objective-planner.js';
+import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 const MAX_ACTIVE_TASKS_PER_WORKSPACE=(()=>{
@@ -217,23 +218,29 @@ export function createTaskWorker({
           const plannerModel=typeof task.input?.modelId==='string'?task.input.modelId:'';
           const plannerProviderConnectionId=task.assigned_provider_connection_id;
           const availableAgents=await db.query(
-            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND (a.project_id IS NULL OR a.project_id=$2) AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY (a.project_id=$2) DESC,a.updated_at DESC,a.id",
+            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration,p.provider,pricing.input_usd_per_million::float8 AS input_usd_per_million,pricing.output_usd_per_million::float8 AS output_usd_per_million FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id LEFT JOIN LATERAL (SELECT input_usd_per_million,output_usd_per_million FROM provider_model_pricing rate WHERE rate.provider=p.provider AND rate.model_id=a.model_id AND rate.effective_from<=now() AND (rate.effective_to IS NULL OR rate.effective_to>now()) ORDER BY rate.effective_from DESC LIMIT 1) pricing ON true WHERE a.workspace_id=$1 AND (a.project_id IS NULL OR a.project_id=$2) AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY (a.project_id=$2) DESC,a.updated_at DESC,a.id",
             [candidate.workspaceId,run.rows[0].project_id]
           );
+          const providerConnectionIds=[...new Set(availableAgents.rows.map(agent=>agent.provider_connection_id).filter(Boolean))];
+          const usageEvents=providerConnectionIds.length?await db.query(
+            "SELECT provider_connection_id,model_id,outcome,latency_ms,error_code,started_at FROM (SELECT provider_connection_id,model_id,outcome,latency_ms,error_code,started_at,ROW_NUMBER() OVER (PARTITION BY provider_connection_id,model_id ORDER BY started_at DESC) AS sample_rank FROM provider_usage_events WHERE workspace_id=$1 AND provider_connection_id=ANY($2::uuid[]) AND outcome IN ('succeeded','failed') AND started_at>now()-interval '30 days') recent WHERE sample_rank<=12",
+            [candidate.workspaceId,providerConnectionIds]
+          ):{rows:[]};
+          const agentTelemetry=buildAgentTelemetry(usageEvents.rows);
           const taskIds=new Map();
           const planned=[];
           for(const item of plan.tasks) {
-            const required=new Set(item.requiredCapabilities);
-            let selectedAgent=null,selectedScore=0;
-            for(const agent of availableAgents.rows) {
-              const tags=Array.isArray(agent.capability_tags)?agent.capability_tags:[];
-              const score=tags.filter(tag=>required.has(String(tag).toLowerCase())).length;
-              if(score>selectedScore) {selectedAgent=agent;selectedScore=score;}
-            }
+            const routeRanking=rankSpecialistAgents(availableAgents.rows,{
+              requiredCapabilities:item.requiredCapabilities,
+              routingStrategy:run.rows[0].input?.routingStrategy||'balanced',
+              telemetry:agentTelemetry
+            });
+            const selectedAgent=routeRanking.selected?.agent||null;
             const teamRole=(role)=>availableAgents.rows.find(agent=>
-            String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')===role
-            &&agent.provider_connection_id&&agent.model_id
-          );
+              String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')===role
+              &&agent.provider_connection_id&&agent.model_id
+              &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
+            );
             let agentTeam=null;
             if(item.teamRequired) {
               const planner=teamRole('planner'),executor=teamRole('executor');
@@ -241,6 +248,7 @@ export function createTaskWorker({
               const critics=availableAgents.rows.filter(agent=>
                 String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')==='critic'
                 &&agent.provider_connection_id&&agent.model_id
+                &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
               ).slice(0,3);
               if(planner&&executor&&synthesizer&&arbiter&&critics.length) {
                 const member=(agent,role)=>({
@@ -260,26 +268,16 @@ export function createTaskWorker({
             const hasSpecialistRoute=Boolean(selectedAgent?.provider_connection_id&&selectedAgent?.model_id);
             const providerConnectionId=agentTeam?.planner.providerConnectionId||(hasSpecialistRoute?selectedAgent.provider_connection_id:plannerProviderConnectionId);
             const modelId=agentTeam?.planner.modelId||(hasSpecialistRoute?selectedAgent.model_id:plannerModel);
-            const fallbackRoutes=[];
-            if(!agentTeam) {
-              const excluded=new Set([providerConnectionId]);
-              const alternatives=availableAgents.rows
-                .filter(agent=>agent.provider_connection_id&&agent.model_id&&agent.id!==selectedAgent?.id
-                  &&(Array.isArray(agent.capability_tags)?agent.capability_tags:[]).some(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())))
-                .sort((left,right)=>(right.capability_tags||[]).filter(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())).length-(left.capability_tags||[]).filter(tag=>item.requiredCapabilities.includes(String(tag).toLowerCase())).length);
-              for(const alternative of alternatives) {
-                if(excluded.has(alternative.provider_connection_id)) continue;
-                fallbackRoutes.push({providerConnectionId:alternative.provider_connection_id,modelId:alternative.model_id});
-                excluded.add(alternative.provider_connection_id);
-                if(fallbackRoutes.length===3) break;
-              }
-            }
+            const fallbackRoutes=agentTeam?[]:routeRanking.fallbackAgents
+              .filter(agent=>agent.provider_connection_id!==providerConnectionId)
+              .map(agent=>({providerConnectionId:agent.provider_connection_id,modelId:agent.model_id}))
+              .slice(0,3);
             const id=randomUUID();
             taskIds.set(item.key,id);
             planned.push({item,id,agent:agentTeam?null:selectedAgent,providerConnectionId,modelId,agentTeam,fallbackRoutes});
           }
           for(const entry of planned) {
-            const {item,id,agent,providerConnectionId,modelId}=entry;
+            const {item,id,agent,providerConnectionId,modelId,agentTeam,fallbackRoutes}=entry;
             const input={
               modelId,
               fallbackRoutes,
