@@ -24,7 +24,7 @@ test('worker loads active skill assignments by workspace and agent before execut
   async query(sql,params){
    statements.push({sql,params});
    if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
-   if(sql.startsWith('SELECT status,project_id FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,project_id,input FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status FROM runs')) {
     runStatusReads+=1;
     return {rows:[{status:runStatusReads===1?'queued':'running'}],rowCount:1};
@@ -242,7 +242,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    statements.push({sql,params});
    if(sql.startsWith('SELECT status FROM runs')) return {rows:[{status:'queued'}],rowCount:1};
    if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:2},project_id:null}],rowCount:1};
-   if(sql.startsWith('SELECT status,project_id FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,project_id,input FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.includes('SELECT COUNT(*)::int AS count FROM run_tasks')) return {rows:[{count:0}],rowCount:1};
    if(sql.startsWith('UPDATE run_tasks SET status=CASE')) return {rows:[],rowCount:0};
    if(sql.includes('SELECT t.* FROM run_tasks t')) return {rows:[taskRow],rowCount:1};
@@ -297,7 +297,7 @@ test('worker refuses to expand an objective plan with a dependency cycle',async(
    statements.push({sql,params});
    if(sql.startsWith('SELECT status FROM runs')) return {rows:[{status:'queued'}],rowCount:1};
    if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
-   if(sql.startsWith('SELECT status,project_id FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,project_id,input FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.includes('SELECT COUNT(*)::int AS count FROM run_tasks')) return {rows:[{count:0}],rowCount:1};
    if(sql.startsWith('UPDATE run_tasks SET status=CASE')) return {rows:[],rowCount:0};
    if(sql.includes('SELECT t.* FROM run_tasks t')) return {rows:[taskRow],rowCount:1};
