@@ -143,6 +143,24 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);
     const {workspaceId,projectId=null,objective,providerConnectionId,modelId,idempotencyKey=null}=req.body||{};
+    const rawContext=req.body?.context&&typeof req.body.context==='object'&&!Array.isArray(req.body.context)?req.body.context:{};
+    const executionContext={
+      project:rawContext.project&&typeof rawContext.project==='object'?{
+        name:typeof rawContext.project.name==='string'?rawContext.project.name.slice(0,160):'',
+        description:typeof rawContext.project.description==='string'?rawContext.project.description.slice(0,3000):''
+      }:null,
+      attachments:Array.isArray(rawContext.attachments)?rawContext.attachments.slice(0,5).map(item=>({
+        name:typeof item?.name==='string'?item.name.slice(0,160):'Attachment',
+        content:typeof item?.content==='string'?item.content.slice(0,3000):''
+      })):[],
+      buildTarget:rawContext.buildTarget&&typeof rawContext.buildTarget==='object'?{
+        title:typeof rawContext.buildTarget.title==='string'?rawContext.buildTarget.title.slice(0,160):'',
+        currentVersion:Number.isInteger(rawContext.buildTarget.currentVersion)?rawContext.buildTarget.currentVersion:1,
+        htmlDoc:typeof rawContext.buildTarget.htmlDoc==='string'?rawContext.buildTarget.htmlDoc.slice(0,40000):''
+      }:null
+    };
+    if(Buffer.byteLength(JSON.stringify(executionContext),'utf8')>60000) throw apiError(400,'EXECUTION_CONTEXT_TOO_LARGE','Project and attachment context exceeds the 60 KB planning limit.');
+    if(containsCredentialLikeText(JSON.stringify(executionContext))) throw apiError(400,'EXECUTION_CONTEXT_CONTAINS_SECRET','Credential-like content cannot be included in an orchestration run. Remove secrets before continuing.');
     const concurrency=Number(req.body?.concurrency??2);
     validateWorkspace(workspaceId);
     if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
@@ -175,12 +193,12 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       const runId=randomUUID(),taskId=randomUUID();
       const run=await db.query(
         'INSERT INTO runs (id,workspace_id,project_id,created_by,objective,status,idempotency_key,input) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,workspace_id,project_id,chat_session_id,objective,status,result,created_at,updated_at,started_at,completed_at',
-        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:0,source:'server_planner',concurrency,planner:{providerConnectionId,modelId}}]
+        [runId,workspaceId,projectId,req.auth.userId,objective.trim(),'queued',idem,{taskCount:0,source:'server_planner',concurrency,planner:{providerConnectionId,modelId},executionContext}]
       );
       await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
       await db.query(
         'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-        [taskId,workspaceId,runId,'__objective_plan__','Plan objective',objectivePlanPrompt(objective),'ready',providerConnectionId,{taskType:'objective_planner',modelId,maxOutputTokens:4096,maxSharedContextTokens:1000},2]
+        [taskId,workspaceId,runId,'__objective_plan__','Plan objective',objectivePlanPrompt(objective,executionContext),'ready',providerConnectionId,{taskType:'objective_planner',modelId,maxOutputTokens:4096,maxSharedContextTokens:1000,executionContext},2]
       );
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,runId,taskId,'run.planning_started','K.E.Y is interpreting the objective and constructing a dependency-aware execution plan.',{plannerModel:modelId}]);
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.planning_started','run',runId,{plannerModel:modelId}]);
