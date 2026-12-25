@@ -13,7 +13,8 @@ test('simple conversation has a deterministic direct-response classifier', () =>
 test('direct responses skip planner and synthesis model calls', () => {
   assert.match(app, /const directResponse = isDirectResponseIntent/);
   assert.match(app, /directResponse \? null : selectProviderRoute/);
-  assert.match(app, /let plannedTasks = directResponse \? \[\{/);\n  assert.match(app, /title: 'Direct response'/);
+  assert.match(app, /let plannedTasks = directResponse \? \[\{/);
+  assert.match(app, /title: 'Direct response'/);
   assert.match(app, /if \(!directResponse\) backendTasks\.push\(/);
   assert.match(app, /directResponse \? directRoute : selectProviderRoute/);
 });
@@ -31,5 +32,6 @@ test('complex research and build requests retain multi-agent orchestration', () 
   assert.match(app, /complexIntent = \/\\b\([^\n]*research/);
   assert.match(app, /buildUpdate: Boolean\(targetBuild\)/);
   assert.match(app, /const buildRequested = isBuildIntentObjective\(objective\) \|\| Boolean\(targetBuild\)/);
-  assert.match(app, /Backend-owned objective planning/);\n  assert.match(app, /fetch\(directResponse \? '\/api\/v1\/runs' : '\/api\/v1\/runs\/auto'/);
+  assert.match(app, /Backend-owned objective planning/);
+  assert.match(app, /fetch\(directResponse \? '\/api\/v1\/runs' : '\/api\/v1\/runs\/auto'/);
 });
