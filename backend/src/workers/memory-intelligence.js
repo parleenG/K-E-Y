@@ -1,4 +1,4 @@
-const WORDS=/[\\p{L}\\p{N}_]{3,}/gu;
+const WORDS=/[\p{L}\p{N}_]{3,}/gu;
 const STOP_WORDS=new Set(['about','after','also','and','are','because','been','before','being','between','both','could','does','each','from','have','into','more','most','must','only','other','over','same','should','some','such','than','that','their','them','then','there','these','they','this','those','through','under','using','very','was','were','what','when','where','which','while','with','would','your']);
 const TIER_WEIGHT=Object.freeze({working:1200,episodic:500,project:250,workspace:150,user:100,agent:80});
 
@@ -6,7 +6,7 @@ function tokens(value) {
   return [...new Set((String(value||'').toLowerCase().match(WORDS)||[]).filter(word=>!STOP_WORDS.has(word)))];
 }
 function clean(value,max=3000) {
-  return typeof value==='string'?value.replace(/\\s+/g,' ').trim().slice(0,max):'';
+  return typeof value==='string'?value.replace(/\s+/g,' ').trim().slice(0,max):'';
 }
 function timestamp(value) {
   const parsed=Date.parse(value||'');
@@ -63,7 +63,7 @@ export function rankMemoryCandidates({items=[],query='',now=Date.now(),limit=24}
   const seen=new Map();
   const deduped=[];
   for(const item of ranked) {
-    const fingerprint=item.content.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu,' ').trim();
+    const fingerprint=item.content.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     const prior=seen.get(fingerprint);
     if(prior) {
       prior.alsoFoundIn=[...prior.alsoFoundIn,item.id].slice(0,8);
