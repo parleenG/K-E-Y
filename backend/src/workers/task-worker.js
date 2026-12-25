@@ -280,6 +280,10 @@ export function createTaskWorker({
             const {item,id,agent,providerConnectionId,modelId,agentTeam,fallbackRoutes}=entry;
             const input={
               modelId,
+              maxSharedContextTokens:2500,
+              agentRole:agent?.role||'worker',
+              agentName:typeof agent?.name==='string'?agent.name.slice(0,120):'Specialist',
+              agentInstructions:typeof agent?.configuration?.systemPrompt==='string'?agent.configuration.systemPrompt.slice(0,8000):'',
               fallbackRoutes,
               requiredCapabilities:item.requiredCapabilities,
               complexity:item.complexity,
