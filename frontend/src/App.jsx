@@ -3947,7 +3947,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       }
     }
     setProviders((prev) => prev.filter((p) => p.id !== connectedProvider.id));
-    showToast(`Removed ${selectedTemplate.name} and deleted its temporary credential session.`, 'info');
+    showToast(`Removed ${selectedTemplate.name} and deleted its encrypted provider credential.`, 'info');
   };
 
   const filterTabs = [
@@ -4148,7 +4148,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Provider credential session</h2>
+              <h2 className="text-sm font-semibold text-white">Provider connection</h2>
               <p className="text-[11px] text-slate-400">Encrypted at rest · no provider-key expiry</p>
             </div>
           </div>
@@ -4229,7 +4229,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                     }
                   }
                   setProviders((prev) => prev.filter((p) => p.id !== existing.id));
-                  showToast(`Removed ${activeTpl.name} and deleted its temporary credential session.`, 'info');
+                  showToast(`Removed ${activeTpl.name} and deleted its encrypted provider credential.`, 'info');
                 }}
                 className="text-rose-400 hover:underline text-[11px]"
               >
