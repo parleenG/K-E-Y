@@ -4403,11 +4403,12 @@ function AuthAccountModal({ isOpen, onClose, authUser, onAuthSuccess, onOpenLega
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg('Invalid email or password.');
+        const serverMessage = typeof data?.error?.message === 'string' ? data.error.message : '';
+        setErrorMsg(serverMessage || 'Sign-in failed. Check your credentials and account eligibility.');
         return;
       }
-      const data = await res.json();
       onAuthSuccess?.(data.user || { email: email.trim(), name: email.split('@')[0], ageAttested18Plus: true });
       showToast('Signed in with HttpOnly session cookie.', 'success');
       onClose();
