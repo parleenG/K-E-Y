@@ -136,7 +136,8 @@ test('provider executor uses project memory and extracts a compact downstream ha
   });
   assert.match(request.messages[1].content,/Refresh token rotation is required/);
   assert.match(request.messages[1].content,/"authority":"user_curated"/);
-  assert.match(request.messages[0].content,/append exactly one <KEY_HANDOFF>/);\n  assert.match(request.messages[0].content,/version=1 and keys summary, findings, decisions, evidence, constraints, artifacts, and openQuestions/);
+  assert.match(request.messages[0].content,/append exactly one <KEY_HANDOFF>/);
+  assert.match(request.messages[0].content,/version=1 and keys summary, findings, decisions, evidence, constraints, artifacts, and openQuestions/);
   assert.equal(result.text,'The authentication change is complete.');
   assert.equal(result.handoff,'Rotate refresh tokens and retain session revocation evidence.');
   assert.equal(result.inputTokens,33);
