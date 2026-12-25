@@ -283,7 +283,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    arbiter:{role:'arbiter',providerConnectionId:'team-arbiter-provider',modelId:'arbiter-v2',instructions:''},
    maxRounds:1,sharedContext:''
   },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{maxSharedContextTokens:2500,modelId:'planner-model',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
+  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{maxSharedContextTokens:2500,modelId:'planner-model',maxSharedContextTokens:4000,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
  ]);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
