@@ -148,7 +148,7 @@ class KEYErrorBoundary extends Component {
 }
 
 // ============================================================================
-// 2. SERVER-SIDE PROVIDER SESSION HELPERS
+// 2. SERVER-SIDE PROVIDER CONNECTION HELPERS
 // ============================================================================
 
 async function readProviderApiResponse(response) {
@@ -197,7 +197,7 @@ function upsertServerProvider(previous, connection) {
 const ProviderAdapter = Object.freeze({
   async testConnection(provider) {
     if (!provider?.serverConnectionId || !provider?.workspaceId) {
-      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider connection first.');
     }
     const startedAt = Date.now();
     const data = await readProviderApiResponse(await fetch(
@@ -214,7 +214,7 @@ const ProviderAdapter = Object.freeze({
 
   async discoverModels(provider) {
     if (!provider?.serverConnectionId || !provider?.workspaceId) {
-      throw new Error('Connect this provider through the authenticated K.E.Y. provider session first.');
+      throw new Error('Connect this provider through the authenticated K.E.Y. provider connection first.');
     }
     const data = await readProviderApiResponse(await fetch(
       `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/models?workspaceId=${encodeURIComponent(provider.workspaceId)}`,
@@ -233,7 +233,7 @@ const ProviderAdapter = Object.freeze({
 
   async generateCompletion({ provider, model, systemPrompt = '', userPrompt, jsonMode = false, signal }) {
     if (!provider?.serverConnectionId || !provider?.workspaceId) {
-      throw new Error('The selected model does not have an active K.E.Y. provider session.');
+      throw new Error('The selected model does not have an active K.E.Y. provider connection.');
     }
     const response = await fetch(
       `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/chat`,
@@ -3148,7 +3148,7 @@ function SettingsWorkspace({
             onClick={onOpenVault}
             className="px-3.5 py-2 rounded-lg bg-slate-900 text-white font-medium"
           >
-            Manage provider sessions
+            Manage provider connections
           </button>
         </div>
       </div>
@@ -3679,7 +3679,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect required' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -3756,7 +3756,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
   const handleSaveAndVerify = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to connect a provider session.', 'info');
+      showToast('Sign in to connect a provider.', 'info');
       return;
     }
     setTesting(true);
@@ -4013,7 +4013,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                 <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Session status · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend, encrypted at rest with the server-side master key, and never stored in browser storage.</span></label>
                 <label className="block min-w-0 text-xs font-medium text-slate-700">Provider endpoint<input type="url" required readOnly value={baseUrlInput} onChange={(event) => setBaseUrlInput(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-[11px] text-slate-600 outline-none" /></label>
                 {selectedTemplate.id === 'openai' && <label className="block min-w-0 text-xs font-medium text-slate-700">Organization ID <span className="font-normal text-slate-400">(optional)</span><input type="text" value={orgIdInput} onChange={(event) => setOrgIdInput(event.target.value)} placeholder="org-..." className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400" /></label>}
-                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider?.status === 'needs_reconnect' || connectedProvider?.status === 'disabled' ? 'Reconnect provider' : connectedProvider ? 'Update provider session' : 'Connect provider'}</button></div></div>
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider?.status === 'needs_reconnect' || connectedProvider?.status === 'disabled' ? 'Reconnect provider' : connectedProvider ? 'Update provider connection' : 'Connect provider'}</button></div></div>
               </div>
             </form>
             <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
@@ -4055,7 +4055,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
-        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect provider session' }
+        ? { ...provider, encryptedKey: null, enabled: false, status: 'needs_reconnect', maskedKey: 'Reconnect required' }
         : provider
     ));
   }, [authUser?.id, providers, setProviders, showToast]);
@@ -4085,7 +4085,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const handleQuickSave = async (e) => {
     e.preventDefault();
     if (!authUser || !workspaceId) {
-      showToast('Sign in to connect a provider session.', 'info');
+      showToast('Sign in to connect a provider.', 'info');
       return;
     }
     if (!keyInput.trim() && !existing?.serverConnectionId) {
@@ -4093,7 +4093,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       return;
     }
     if (!keyInput.trim() && existing?.serverConnectionId && (existing.status === 'needs_reconnect' && existing.hasApiKey === false)) {
-      showToast('This provider session is expired or disabled. Enter your API key again to reconnect.', 'error');
+      showToast('This provider needs a new API key. Enter it to reconnect.', 'error');
       return;
     }
     setProbing(true);
@@ -4311,7 +4311,7 @@ function CommandPaletteModal({
             className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-100 text-slate-800 font-medium flex items-center gap-2"
           >
             <Key className="w-3.5 h-3.5 text-slate-500" />
-            <span>Open provider sessions</span>
+            <span>Open provider connections</span>
           </button>
 
           <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase text-slate-400">Workspaces</div>
