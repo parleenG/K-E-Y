@@ -289,7 +289,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
 });
 
-test('worker refuses to expand an objective plan with a dependency cycle',async()=>{
+test('worker schedules one bounded correction attempt for an invalid objective plan',async()=>{
  const statements=[];
  const taskRow={id:'planner-task',task_key:'__objective_plan__',title:'Plan objective',instructions:'Return a plan.',input:{taskType:'objective_planner',modelId:'planner-model'},assigned_provider_connection_id:'planner-connection'};
  const db={
@@ -318,6 +318,7 @@ test('worker refuses to expand an objective plan with a dependency cycle',async(
  const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
  assert.equal(processed,true);
  assert.equal(statements.some(entry=>entry.sql.startsWith('INSERT INTO run_tasks')),false);
- assert.ok(statements.some(entry=>entry.params?.includes('run.plan_rejected')));
- assert.ok(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")));
+ assert.ok(statements.some(entry=>entry.params?.includes('run.plan_retry_scheduled')));
+ assert.ok(statements.some(entry=>entry.sql.includes("next_attempt_at=now()+")));
+ assert.equal(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")),false);
 });
