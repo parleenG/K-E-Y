@@ -47,3 +47,12 @@ After tasks settle, the worker runs the configured verification stage. The run r
 The API and worker are separate processes with distinct database roles. Configure a dedicated worker login, keep the vault master key out of source control, and monitor queue age, retries, lease recovery, provider errors, and worker restarts. See [Worker deployment](WORKER-DEPLOYMENT.md).
 
 This document describes the current worker-backed lifecycle. It does not imply production readiness; deployment, monitoring, backup/restore, load, abuse, and security readiness still require separate validation.
+
+
+## Server-owned objective planning
+
+The authenticated `POST /api/v1/runs/auto` endpoint creates a queued run with a single planner task. The caller supplies the objective and a connected workspace planner provider/model; the caller does not supply a task graph. The planner prompt requests a bounded JSON DAG. The worker parses and validates task keys, capability tags, dependencies and acyclicity before inserting any planned tasks.
+
+After validation, the worker expands the plan in the same workspace-scoped transaction that settles the planner task. It creates dependency edges, makes root tasks ready, records a plan-created event, and chooses matching enabled workspace agents using their capability tags. A selected agent's connected provider/model is preferred; otherwise the explicitly selected planner connection/model is used as the safe default. The ordinary worker then executes the resulting graph with the existing dependency, lease, context, retry, usage-ledger and verification lifecycle.
+
+The original `POST /api/v1/runs` endpoint remains available for callers that intentionally submit a prebuilt DAG. The automatic endpoint does not accept caller-authored task nodes, agent IDs, credentials, tool instructions, or provider fallback routes in its plan payload. Planner output is treated as untrusted data and rejected if malformed, cyclic, oversized, or outside the supported capability vocabulary.
