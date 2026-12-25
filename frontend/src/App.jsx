@@ -174,7 +174,7 @@ function mapServerProvider(connection, existing = null) {
     baseUrl: connection.baseUrl || template?.defaultBaseUrl || '',
     organizationId: connection.organizationId || null,
     encryptedKey: null,
-    maskedKey: connection.credentialExpiresAt ? 'Temporary session · 24h sliding expiry' : 'Reconnect required',
+    maskedKey: connection.hasApiKey ? 'Saved securely · no expiry' : 'Reconnect required',
     enabled: connection.status === 'connected',
     status: connection.status,
     lastTestedAt: connection.lastValidatedAt || null,
@@ -3963,7 +3963,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Workspace settings / integrations</div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are held in renewable 24-hour sessions and are not stored in PostgreSQL.</p>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are encrypted at rest on your server and remain connected until you replace or remove them.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Provider sessions</button></div>
       </header>
@@ -4979,74 +4979,8 @@ function KEYOSApp() {
     }
   });
 
-  const providerSessionExpiryNoticesRef = useRef(new Set());
   const providersRef = useRef(providers);
   providersRef.current = providers;
-  useEffect(() => {
-    if (!authUser?.id || !workspaceId) return undefined;
-    let cancelled = false;
-    let inFlight = false;
-    const renewActiveProviderSessions = async () => {
-      if (cancelled || inFlight || document.visibilityState !== 'visible') return;
-      inFlight = true;
-      try {
-        const active = providersRef.current.filter((provider) =>
-          provider.serverConnectionId && provider.status === 'connected' && provider.enabled !== false
-        );
-        for (const provider of active) {
-          if (cancelled) break;
-          try {
-            const response = await fetch(
-              `/api/v1/providers/${encodeURIComponent(provider.serverConnectionId)}/session/renew`,
-              {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ workspaceId })
-              }
-            );
-            if (response.status === 409) {
-              setProviders((previous) => previous.map((item) =>
-                item.serverConnectionId === provider.serverConnectionId
-                  ? { ...item, status: 'needs_reconnect', enabled: false, maskedKey: 'Session expired · reconnect required' }
-                  : item
-              ));
-              if (!providerSessionExpiryNoticesRef.current.has(provider.serverConnectionId)) {
-                providerSessionExpiryNoticesRef.current.add(provider.serverConnectionId);
-                showToast(`${provider.name} session expired. Reconnect it to continue using its models.`, 'warning');
-              }
-              continue;
-            }
-            if (!response.ok) continue;
-            const data = await response.json().catch(() => ({}));
-            providerSessionExpiryNoticesRef.current.delete(provider.serverConnectionId);
-            if (data.credentialExpiresAt) {
-              setProviders((previous) => previous.map((item) =>
-                item.serverConnectionId === provider.serverConnectionId
-                  ? { ...item, credentialExpiresAt: data.credentialExpiresAt }
-                  : item
-              ));
-            }
-          } catch {
-            // Temporary network failures do not invalidate a credential session.
-          }
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void renewActiveProviderSessions();
-    };
-    const interval = window.setInterval(() => void renewActiveProviderSessions(), 5 * 60 * 1000);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    void renewActiveProviderSessions();
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [authUser?.id, workspaceId, setProviders, showToast]);
 
   const [agents, setAgents] = useState(() => {
     try {
