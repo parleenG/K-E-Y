@@ -293,7 +293,6 @@ export function createTaskWorker({
               autoRouted:true,
               routingSource:agentTeam?'workspace_agent_team_roles':'workspace_agent_capabilities',
               plannerProviderConnectionId,
-              ...(run.rows[0].input?.executionContext?{executionContext:run.rows[0].input.executionContext}:{})
             };
             await db.query(
               'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_agent_id,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
