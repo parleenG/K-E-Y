@@ -29,3 +29,37 @@ test('handoff content is bounded before it can be persisted',()=>{
   assert.ok(result.handoff.length<=1200);
   assert.equal(isSafeProjectHandoff(result.handoff),true);
 });
+
+
+test('structured handoffs normalize to a bounded versioned contract',()=>{
+  const payload={
+    version:1,
+    summary:'Completed the API migration.',
+    findings:['The worker now owns DAG planning.'],
+    decisions:['Keep provider credentials in ephemeral sessions.'],
+    evidence:['backend/src/workers/task-worker.js'],
+    constraints:['Do not merge before CI passes.'],
+    artifacts:['backend/src/workers/task-worker.js'],
+    openQuestions:['Should the next phase add tool approval UX?']
+  };
+  const result=extractAgentHandoff('Visible result.\\n<KEY_HANDOFF>'+JSON.stringify(payload)+'</KEY_HANDOFF>');
+  assert.equal(result.text,'Visible result.');
+  const handoff=JSON.parse(result.handoff);
+  assert.equal(handoff.version,1);
+  assert.equal(handoff.summary,payload.summary);
+  assert.deepEqual(handoff.findings,payload.findings);
+  assert.deepEqual(handoff.decisions,payload.decisions);
+  assert.deepEqual(handoff.evidence,payload.evidence);
+  assert.deepEqual(handoff.constraints,payload.constraints);
+  assert.deepEqual(handoff.artifacts,payload.artifacts);
+  assert.deepEqual(handoff.openQuestions,payload.openQuestions);
+  assert.ok(result.handoff.length<=1200);
+});
+
+test('structured handoff fields are bounded and secret-bearing contracts are rejected',()=>{
+  const large={version:1,summary:'S'.repeat(1000),findings:['F'.repeat(1000)],decisions:[],evidence:[],constraints:[],artifacts:[],openQuestions:[]};
+  const result=extractAgentHandoff('<KEY_HANDOFF>'+JSON.stringify(large)+'</KEY_HANDOFF>');
+  assert.ok(result.handoff===null||result.handoff.length<=1200);
+  const secret={version:1,summary:'Use Bearer abcdefghijklmnopqrstuvwxyz123456',findings:[],decisions:[],evidence:[],constraints:[],artifacts:[],openQuestions:[]};
+  assert.equal(extractAgentHandoff('<KEY_HANDOFF>'+JSON.stringify(secret)+'</KEY_HANDOFF>').handoff,null);
+});
