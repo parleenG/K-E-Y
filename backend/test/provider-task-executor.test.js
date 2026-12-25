@@ -1,29 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderTaskExecutor } from '../src/workers/provider-task-executor.js';
+import { encryptProviderSecret } from '../src/security/provider-credentials.js';
+
+process.env.KEY_BYOK_ENCRYPTION_KEY=Buffer.alloc(32,7).toString('base64url');
 
 const rows = {
-  'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected' },
-  'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected' }
+  'provider-1': { id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected',...encryptProviderSecret('primary-secret',{workspaceId:'workspace-1',connectionId:'provider-1'}) },
+  'provider-2': { id:'provider-2',workspace_id:'workspace-1',provider:'deepseek',base_url:'https://api.deepseek.com/v1',status:'connected',...encryptProviderSecret('fallback-secret',{workspaceId:'workspace-1',connectionId:'provider-2'}) }
 };
 const context = {
   async withWorkspaceTransaction(_userId,_workspaceId,operation) {
     return operation({ async query(_sql,params) { return { rows: rows[params?.[1]] ? [rows[params[1]]] : [] }; } });
   }
 };
-const secrets = { 'provider-1':'primary-secret', 'provider-2':'fallback-secret' };
-const credentialBroker = {
-  async get({connectionId}) {
-    const secret=secrets[connectionId];
-    return secret ? {secret,expiresAt:new Date(Date.now()+86400000).toISOString()} : null;
-  }
-};
 const task={providerConnectionId:'provider-1',title:'Summarize source',instructions:'Be concise.',input:{modelId:'gpt-test',source:'example'}};
 
-test('provider executor retrieves credentials from ephemeral broker and returns provider output',async()=>{
+test('provider executor decrypts workspace-bound stored credentials and returns provider output',async()=>{
   let request;
   const execute=createProviderTaskExecutor({
-    databaseContext:context,credentialBroker,
+    databaseContext:context,
     fetchImpl:async(url,options)=>{
       request={url,options};
       return new Response(JSON.stringify({
@@ -44,7 +40,7 @@ test('provider executor retrieves credentials from ephemeral broker and returns 
 });
 
 test('provider executor refuses tasks without an assigned provider or model',async()=>{
-  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  const execute=createProviderTaskExecutor({databaseContext:context,fetchImpl:async()=>{throw new Error('must not fetch');}});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,providerConnectionId:null}}),{code:'PROVIDER_NOT_ASSIGNED'});
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task:{...task,input:{}}}),{code:'MODEL_NOT_ASSIGNED'});
 });
@@ -55,10 +51,10 @@ test('provider executor rejects an endpoint outside the provider allowlist',asyn
   await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'UNSUPPORTED_PROVIDER_ENDPOINT'});
 });
 
-test('provider executor returns an actionable error when the ephemeral credential session expired',async()=>{
-  const expiredBroker={async get(){return null;}};
-  const execute=createProviderTaskExecutor({databaseContext:context,credentialBroker:expiredBroker,fetchImpl:async()=>{throw new Error('must not fetch');}});
-  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'CREDENTIAL_SESSION_EXPIRED'});
+test('provider executor fails closed when a connection has no saved encrypted credential',async()=>{
+  const missingContext={async withWorkspaceTransaction(_userId,_workspaceId,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:'openai',base_url:'https://api.openai.com/v1',status:'connected'}]};}});}};
+  const execute=createProviderTaskExecutor({databaseContext:missingContext,fetchImpl:async()=>{throw new Error('must not fetch');}});
+  await assert.rejects(()=>execute({userId:'user-1',workspaceId:'workspace-1',task}),{code:'PROVIDER_CREDENTIAL_MISSING'});
 });
 
 test('provider rate limits are normalized for retry scheduling',async()=>{
@@ -172,7 +168,7 @@ for (const providerCase of [
 ]) {
   test(`provider executor supports ${providerCase.provider} through its fixed OpenAI-compatible endpoint`,async()=>{
     let request;
-    const providerContext={async withWorkspaceTransaction(_userId,_workspaceId,operation){return operation({async query(){return {rows:[{id:'provider-1',workspace_id:'workspace-1',provider:providerCase.provider,base_url:providerCase.baseUrl,status:'connected'}]};}});}};
+    const providerContext={async withWorkspaceTransaction(_userId,_workspaceId,operation){return operation({async query(){return {rows:[{...rows['provider-1'],provider:providerCase.provider,base_url:providerCase.baseUrl}]};}});}};
     const execute=createProviderTaskExecutor({
       databaseContext:providerContext,credentialBroker,
       fetchImpl:async(url,options)=>{
