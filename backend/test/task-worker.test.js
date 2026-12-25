@@ -23,7 +23,7 @@ test('worker loads active skill assignments by workspace and agent before execut
  const db={
   async query(sql,params){
    statements.push({sql,params});
-   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1},project_id:null}],rowCount:1};
+   if(sql.startsWith('SELECT status,input,project_id FROM runs')) return {rows:[{status:'queued',input:{concurrency:1,executionContext:{project:{name:'K.E.Y context fixture'}}},project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status,project_id,input FROM runs')) return {rows:[{status:'running',project_id:null}],rowCount:1};
    if(sql.startsWith('SELECT status FROM runs')) {
     runStatusReads+=1;
@@ -43,9 +43,10 @@ test('worker loads active skill assignments by workspace and agent before execut
   }
  };
  let receivedSkills;
+ let receivedExecutionContext;
  const worker=createTaskWorker({
   databaseContext:{withWorkspaceTransaction:async(_user,_workspace,operation)=>operation(db)},
-  executeTask:async({task})=>{receivedSkills=task.skills;return {text:'Review complete.'};},
+  executeTask:async({task})=>{receivedSkills=task.skills;receivedExecutionContext=task.executionContext;return {text:'Review complete.'};},
   findCandidates:async()=>[],
   leaseDurationMs:60000,
   heartbeatIntervalMs:30000
@@ -55,6 +56,7 @@ test('worker loads active skill assignments by workspace and agent before execut
  assert.equal(receivedSkills.length,1);
  assert.equal(receivedSkills[0].name,'code-review');
  assert.equal(receivedSkills[0].manifest_content,skillContent);
+ assert.deepEqual(receivedExecutionContext,{project:{name:'K.E.Y context fixture'}});
  const skillQuery=statements.find((entry)=>entry.sql.includes('FROM public.agent_skill_assignments'));
  assert.ok(skillQuery);
  assert.deepEqual(skillQuery.params,[workspaceId,agentId]);
