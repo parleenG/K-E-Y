@@ -39,9 +39,9 @@ export function parseObjectivePlan(value) {
     keys.add(key);
     if(!title||title.length>200||!instructions||instructions.length>8000) throw planError('PLAN_INVALID_TASK','A planned task title or instructions are invalid.');
     if(/(?:sk-(?:ant-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|Bearer\s+[A-Za-z0-9._~-]{20,})/i.test(title+' '+instructions)) throw planError('PLAN_CONTAINS_SECRET','The planner included credential-like content.');
-    const dependsOn=Array.isArray(raw.dependsOn)?raw.dependsOn:[];
-    if(dependsOn.length>MAX_TASKS||dependsOn.some(item=>typeof item!=='string')) throw planError('PLAN_INVALID_DEPENDENCY','A planned dependency list is invalid.');
-    const requiredCapabilities=Array.isArray(raw.requiredCapabilities)?[...new Set(raw.requiredCapabilities.filter(item=>typeof item==='string').map(item=>item.toLowerCase()))]:[];
+    if(!Array.isArray(raw.dependsOn)||raw.dependsOn.length>MAX_TASKS||raw.dependsOn.some(item=>typeof item!=='string')) throw planError('PLAN_INVALID_DEPENDENCY','A planned dependency list is invalid.');
+    if(raw.requiredCapabilities!==undefined&&(!Array.isArray(raw.requiredCapabilities)||raw.requiredCapabilities.some(item=>typeof item!=='string'))) throw planError('PLAN_INVALID_CAPABILITY','Planned capabilities must be a list of supported capability names.');
+    const requiredCapabilities=Array.isArray(raw.requiredCapabilities)?[...new Set(raw.requiredCapabilities.map(item=>item.toLowerCase()))]:[];
     if(requiredCapabilities.length>8||requiredCapabilities.some(item=>!CAPABILITY.test(item)||!allowed.has(item))) throw planError('PLAN_INVALID_CAPABILITY','The planner requested an unsupported capability.');
     const complexity=['low','medium','high'].includes(raw.complexity)?raw.complexity:'medium';
     return {key,title,instructions,dependsOn,requiredCapabilities,complexity,teamRequired:raw.teamRequired===true,position:index};
