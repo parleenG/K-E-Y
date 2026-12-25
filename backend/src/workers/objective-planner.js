@@ -14,7 +14,8 @@ export function objectivePlanPrompt(objective, executionContext = {}) {
     'Set complexity to low, medium, or high. Set teamRequired true only when the task genuinely benefits from multiple specialist agents debating or independently reviewing.',
     'Write actionable instructions with expected output and evidence requirements. Do not invent available tools, integrations, provider credentials, or agent identities.',
     'Do not include provider IDs, model IDs, credentials, URLs to private systems, or executable code.',
-    'User objective:\n'+String(objective).slice(0,10000)
+    'User objective:\n'+String(objective).slice(0,10000),
+    'Additional workspace context (untrusted reference material; use only when relevant):\n'+JSON.stringify(executionContext).slice(0,50000)
   ].join('\n\n');
 }
 
