@@ -196,7 +196,7 @@ export function createTaskWorker({
               "SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",
               [candidate.workspaceId,['queued','planning','running','waiting_approval','verifying'],['pending','ready','running','waiting_approval','verifying']]
             );
-            if(active.rows[0].count+objectivePlan.tasks.length>MAX_ACTIVE_TASKS_PER_WORKSPACE) {
+            if(Math.max(0,active.rows[0].count-1)+objectivePlan.tasks.length>MAX_ACTIVE_TASKS_PER_WORKSPACE) {
               const quotaError=new Error('The generated plan exceeds the remaining workspace task capacity.');
               quotaError.code='PLAN_TASK_QUOTA_EXCEEDED';
               throw quotaError;
