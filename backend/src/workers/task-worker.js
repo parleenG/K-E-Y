@@ -188,7 +188,7 @@ export function createTaskWorker({
         if(task.task_key==='__objective_plan__') {
           const plan=parseObjectivePlan(result);
           const plannerModel=typeof task.input?.modelId==='string'?task.input.modelId:'';
-          const plannerProviderConnectionId=task.providerConnectionId;
+          const plannerProviderConnectionId=task.assigned_provider_connection_id;
           const availableAgents=await db.query(
             "SELECT a.id,a.provider_connection_id,a.model_id,a.capability_tags FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY a.updated_at DESC,a.id",
             [candidate.workspaceId]
