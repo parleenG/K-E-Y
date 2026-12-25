@@ -257,8 +257,9 @@ export function createTaskWorker({
                 };
               }
             }
-            const providerConnectionId=agentTeam?.planner.providerConnectionId||selectedAgent?.provider_connection_id||plannerProviderConnectionId;
-            const modelId=agentTeam?.planner.modelId||selectedAgent?.model_id||plannerModel;
+            const hasSpecialistRoute=Boolean(selectedAgent?.provider_connection_id&&selectedAgent?.model_id);
+            const providerConnectionId=agentTeam?.planner.providerConnectionId||(hasSpecialistRoute?selectedAgent.provider_connection_id:plannerProviderConnectionId);
+            const modelId=agentTeam?.planner.modelId||(hasSpecialistRoute?selectedAgent.model_id:plannerModel);
             const fallbackRoutes=[];
             if(!agentTeam) {
               const excluded=new Set([providerConnectionId]);
