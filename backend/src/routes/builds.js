@@ -16,7 +16,7 @@ function validateWorkspace(value) {
 }
 function checkOrigin(req,{production,webOrigin}) {
   const origin=req.get('origin');
-  if((production&&!origin)||(origin&&origin!==webOrigin)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
+  if((production&&!origin)||(origin&&!(Array.isArray(webOrigin)?webOrigin.includes(origin):origin===webOrigin))) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
 }
 function cleanText(value,max,label,{required=false}={}) {
   if(typeof value!=='string') throw apiError(400,'INVALID_'+label.toUpperCase(),label+' must be text.');
