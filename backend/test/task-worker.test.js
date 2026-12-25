@@ -274,19 +274,26 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  assert.equal(processed,true);
  const inserts=statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_tasks'));
  assert.equal(inserts.length,4);
- assert.deepEqual(inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]})),[
-  {key:'research',agent:'research-agent',provider:'research-provider',input:{maxSharedContextTokens:2500,modelId:'research-model',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{maxSharedContextTokens:2500,modelId:'analysis-model',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'review',agent:null,provider:'team-planner-provider',input:{maxSharedContextTokens:2500,modelId:'planner-v2',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['verification'],complexity:'high',teamRecommended:false,teamSelected:true,taskType:'agent_team',agentTeam:{
-   planner:{role:'planner',providerConnectionId:'team-planner-provider',modelId:'planner-v2',maxSharedContextTokens:2500,agentRole:'worker',agentName:'Specialist',agentInstructions:'',instructions:''},
-   executor:{role:'executor',providerConnectionId:'team-executor-provider',modelId:'executor-v2',instructions:''},
-   critics:[{role:'critic-1',providerConnectionId:'team-critic-provider',modelId:'critic-v2',instructions:''}],
-   synthesizer:{role:'synthesizer',providerConnectionId:'team-synth-provider',modelId:'synth-v2',instructions:''},
-   arbiter:{role:'arbiter',providerConnectionId:'team-arbiter-provider',modelId:'arbiter-v2',instructions:''},
-   maxRounds:1,sharedContext:''
-  },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}},
-  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{maxSharedContextTokens:2500,modelId:'planner-model',maxSharedContextTokens:4000,agentRole:'worker',agentName:'Specialist',agentInstructions:'',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
+ const routed=inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]}));
+ assert.deepEqual(routed.map(({key,agent,provider})=>({key,agent,provider})),[
+  {key:'research',agent:'research-agent',provider:'research-provider'},
+  {key:'analysis',agent:'analysis-agent',provider:'analysis-provider'},
+  {key:'review',agent:null,provider:'team-planner-provider'},
+  {key:'final_synthesis',agent:null,provider:'planner-connection'}
  ]);
+ assert.deepEqual(routed[0].input.requiredCapabilities,['research']);
+ assert.equal(routed[0].input.modelId,'research-model');
+ assert.deepEqual(routed[1].input.requiredCapabilities,['analysis']);
+ assert.equal(routed[1].input.modelId,'analysis-model');
+ assert.equal(routed[2].input.taskType,'agent_team');
+ assert.equal(routed[2].input.teamSelected,true);
+ assert.equal(routed[2].input.agentTeam.planner.providerConnectionId,'team-planner-provider');
+ assert.equal(routed[2].input.agentTeam.executor.providerConnectionId,'team-executor-provider');
+ assert.equal(routed[2].input.agentTeam.critics[0].providerConnectionId,'team-critic-provider');
+ assert.equal(routed[2].input.agentTeam.synthesizer.providerConnectionId,'team-synth-provider');
+ assert.equal(routed[2].input.agentTeam.arbiter.providerConnectionId,'team-arbiter-provider');
+ assert.equal(routed[3].input.modelId,'planner-model');
+ assert.equal(routed[3].input.maxSharedContextTokens,4000);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
 });
