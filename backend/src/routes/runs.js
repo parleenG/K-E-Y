@@ -169,7 +169,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     validateWorkspace(workspaceId);
     if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');\n    if(containsCredentialLikeText(objective)) throw apiError(400,'OBJECTIVE_CONTAINS_SECRET','Credential-like content cannot be included in an orchestration objective.');
     if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Choose a connected workspace provider for objective planning.');
-    if(typeof modelId!=='string'||! /^[a-zA-Z0-9._:-]{1,200}$/.test(modelId)||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_MODEL','Choose a valid planner model ID.');
+    if(typeof modelId!=='string'||! /^[a-zA-Z0-9._:/-]{1,200}$/.test(modelId)||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_MODEL','Choose a valid planner model ID.');
     if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8) throw apiError(400,'INVALID_CONCURRENCY','Concurrency must be an integer between 1 and 8.');
     if(projectId!==null&&!UUID.test(projectId)) throw apiError(400,'INVALID_PROJECT','Project ID is invalid.');
     if(chatSessionId!==null&&(typeof chatSessionId!=='string'||! /^[A-Za-z0-9_-]{1,80}$/.test(chatSessionId))) throw apiError(400,'INVALID_SESSION_ID','Chat session ID is invalid.');
