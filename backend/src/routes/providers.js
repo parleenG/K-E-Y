@@ -23,12 +23,12 @@ const PROVIDERS={
   xai:{name:'xAI (Grok)',baseUrl:'https://api.x.ai/v1'},
   perplexity:{name:'Perplexity Sonar',baseUrl:'https://api.perplexity.ai'}
 };
-function safeConnection(row, session = null) {
+function safeConnection(row) {
   return {
     id:row.id,workspaceId:row.workspace_id,provider:row.provider,
     displayName:row.display_name,baseUrl:row.base_url,organizationId:row.organization_id,
     status:row.status,
-    hasApiKey:row.has_api_key ?? Boolean(row.secret_ciphertext),
+    hasApiKey:row.has_api_key ?? (row.secret_ciphertext !== undefined ? Boolean(row.secret_ciphertext) : true),
     lastValidatedAt:row.last_validated_at,
     createdAt:row.created_at,updatedAt:row.updated_at
   };
@@ -223,7 +223,6 @@ export function createProviderRouter({
       if(!canManage(existing,req.auth.userId,membership.role)) {
         const error=new Error('You do not have permission to manage this provider connection.');error.status=403;error.code='FORBIDDEN';throw error;
       }
-      await credentialBroker.remove({workspaceId,connectionId:existing.id});
       await audit(db,req.auth.userId,workspaceId,'provider.deleted',req.params.id,{provider:existing.provider});
       await db.query('DELETE FROM provider_connections WHERE workspace_id=$1 AND id=$2',[workspaceId,req.params.id]);
       return true;
@@ -373,20 +372,18 @@ export function createProviderRouter({
       if(models.length===0) throw new Error('Provider returned no models.');
     } catch(error) {
       const invalidCredential=error.code==='PROVIDER_AUTHENTICATION_FAILED';
-      if(invalidCredential) await credentialBroker.remove({workspaceId,connectionId:req.params.id});
       if(invalidCredential) {
         await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
           await db.query("UPDATE provider_connections SET status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
         });
       }
-      const session=invalidCredential?null:{expiresAt:credential.expiresAt};
       const code=invalidCredential?'PROVIDER_VALIDATION_FAILED':error.code||'PROVIDER_UPSTREAM_ERROR';
       const message=invalidCredential
         ? 'The provider rejected this API key. Check it or create a replacement key.'
-        : 'The provider could not be reached for validation. Your temporary credential session is still active; retry validation.';
+        : 'The provider could not be reached for validation. Your saved credential is retained; retry validation.';
       return res.status(invalidCredential?422:503).json({
         error:{code,message},
-        connection:safeConnection(credential.row,session)
+        connection:safeConnection({...credential.row,status:invalidCredential?'needs_reconnect':credential.row.status})
       });
     }
     const updated=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
@@ -398,7 +395,7 @@ export function createProviderRouter({
       return result.rows[0];
     });
     res.setHeader('Cache-Control','no-store');
-    return res.json({connection:safeConnection(updated,{expiresAt:credential.expiresAt}),modelCount:models.length,latencyMs:Date.now()-validationStartedAt});
+    return res.json({connection:safeConnection(updated),modelCount:models.length,latencyMs:Date.now()-validationStartedAt});
   }));
 
   router.get('/:id/models',authenticate,asyncRoute(async(req,res)=>{
