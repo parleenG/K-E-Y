@@ -1,5 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 40" role="img" aria-labelledby="title">
   <title id="title">Groq</title>
-  <path d="M21 9h18v7H28v16h11v-6h-7v-7h14v20H21z" fill="#111827"/>
-  <text x="55" y="32" fill="#111827" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" letter-spacing="-1.2">groq</text>
+  <text x="70" y="28" text-anchor="middle" fill="#111827" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="700" letter-spacing="-1.1">groq</text>
 </svg>
