@@ -34,3 +34,11 @@ test('provider UI no longer runs a credential-session renewal loop',()=>{
   assert.doesNotMatch(source,/session\/renew/);
   assert.match(source,/Saved securely/);
 });
+
+
+test('provider marks are bundled locally and the workspace canvas is pure white',()=>{
+  assert.match(source,/openai: \['openai\.svg', 'OpenAI'\]/);
+  assert.match(source,/groq: \['groq\.svg', 'Groq'\]/);
+  assert.doesNotMatch(source,/cdn\.simpleicons\.org/);
+  assert.match(source,/key-app--workspace[^\n]*bg-white/);
+});
