@@ -35,8 +35,14 @@ app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
-app.get('/api/v1/health',async(_req,res)=>{ 
- try { await withUserTransaction(randomUUID(),async(db)=>db.query('SELECT 1')); return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:'encrypted-at-rest'}}); }\n catch { return res.status(503).json({status:'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'unavailable'}}); }\n});
+app.get('/api/v1/health',async(_req,res)=>{
+ try {
+  await withUserTransaction(randomUUID(),async(db)=>db.query('SELECT 1'));
+  return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:'encrypted-at-rest'}});
+ } catch {
+  return res.status(503).json({status:'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'unavailable'}});
+ }
+});
 app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigins,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigins,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigins}));
