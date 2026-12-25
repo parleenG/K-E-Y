@@ -36,6 +36,7 @@ export function createTaskWorker({
   const heartbeatMs=Math.max(5,Math.min(leaseMs-1,Number(heartbeatIntervalMs)||30000));
   const cancellationPollMs=Math.max(10,Math.min(30000,Number(cancellationPollIntervalMs)||1000));
   let stopped=false;
+  const activeControllers=new Set();
 
   async function claim(candidate) {
     return databaseContext.withWorkspaceTransaction(candidate.userId,candidate.workspaceId,async db=>{
@@ -318,6 +319,7 @@ export function createTaskWorker({
     };
     await checkCancellation();
     if(controller.signal.aborted) return true;
+    activeControllers.add(controller);
     const cancellationTimer=setInterval(()=>{void checkCancellation();},cancellationPollMs);
     cancellationTimer.unref?.();
     let heartbeatInFlight=null;
@@ -349,6 +351,7 @@ export function createTaskWorker({
     } finally {
       clearInterval(timer);
       clearInterval(cancellationTimer);
+      activeControllers.delete(controller);
       if(heartbeatInFlight) await heartbeatInFlight;
       if(cancellationCheckInFlight) await cancellationCheckInFlight;
     }
@@ -380,5 +383,13 @@ export function createTaskWorker({
     const count=Math.max(1,Math.min(8,Number(concurrency)||2));
     await Promise.all(Array.from({length:count},()=>workerLoop()));
   }
-  return {runOnce,start,stop(){stopped=true;},processCandidate};
+  return {
+    runOnce,
+    start,
+    stop(){
+      stopped=true;
+      for(const controller of activeControllers) controller.abort();
+    },
+    processCandidate
+  };
 }
