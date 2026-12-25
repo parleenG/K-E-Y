@@ -124,7 +124,7 @@ export function createProviderTaskExecutor({
       const error=new Error('Agent configuration exceeds the execution limit.');
       error.code='TASK_INPUT_TOO_LARGE';throw error;
     }
-    const executionInput={...taskInput};
+    const executionInput={...taskInput};\n    if(task.executionContext&&typeof task.executionContext==='object') executionInput.executionContext=task.executionContext;
     delete executionInput.agentName;
     delete executionInput.agentInstructions;
     delete executionInput.fallbackRoutes;
