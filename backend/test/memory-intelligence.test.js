@@ -29,7 +29,8 @@ test('ranker deduplicates exact content while retaining source references',()=>{
     {id:'two',scope:'task',content:'Same reusable fact.'}
   ]});
   assert.equal(ranked.length,1);
-  assert.deepEqual(ranked[0].alsoFoundIn,['two']);
+  assert.equal(ranked[0].id,'two');
+  assert.deepEqual(ranked[0].alsoFoundIn,['one']);
 });
 
 test('conflicting memories remain visible as unresolved instead of silently choosing one',()=>{
