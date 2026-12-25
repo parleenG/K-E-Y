@@ -903,7 +903,7 @@ function extractRunnableBuildArtifact({ objective, runId, projectId, markdownTex
 function ProviderBrandLogo({ typeId, size = 'md' }) {
   // Local, bundled SVG marks; unavailable marks fall back to a readable monogram instead of a broken image.
   const brand = {
-    openai: ['https://cdn.simpleicons.org/openai', 'OpenAI'], 'openai-codex': ['https://cdn.simpleicons.org/openai', 'OpenAI Codex'], groq: ['https://cdn.simpleicons.org/groq', 'Groq'],
+    openai: ['openai.svg', 'OpenAI'], 'openai-codex': ['openai.svg', 'OpenAI Codex'], groq: ['groq.svg', 'Groq'],
     anthropic: ['anthropic.svg', 'Anthropic'], 'claude-code': ['claudecode.svg', 'Claude Code'],
     gemini: ['googlegemini.svg', 'Google Gemini'], 'gemini-cli': ['googlegemini.svg', 'Gemini CLI'],
     deepseek: ['deepseek.svg', 'DeepSeek'], xai: ['x.svg', 'xAI'],
@@ -6497,7 +6497,7 @@ function KEYOSApp() {
   const currentNavLabel = navItems.find((n) => n.id === activeTab)?.label || 'Orchestrator';
 
   return (
-    <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-slate-50 text-slate-900">
+    <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-white text-slate-900">
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"
