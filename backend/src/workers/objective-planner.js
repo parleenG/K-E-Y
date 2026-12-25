@@ -2,7 +2,7 @@ const KEY=/^[a-zA-Z0-9_-]{1,64}$/;
 const CAPABILITY=/^[a-z][a-z0-9_-]{1,39}$/;
 const MAX_TASKS=24;
 
-export function objectivePlanPrompt(objective) {
+export function objectivePlanPrompt(objective, executionContext={}) {
   return [
     'You are the planning engine for K.E.Y, a multi-provider AI orchestration platform.',
     'Convert the user objective into a dependency-aware execution DAG.',
