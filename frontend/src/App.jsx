@@ -5964,52 +5964,20 @@ Return ONLY valid JSON matching this schema:
           'Be concise by default, answer the exact question, and do not add an unnecessary plan, headings, or lengthy breakdown.',
           'Use available project context only when it is directly relevant.',
           'User request: ' + objective
-        ].join('\n'),
+        ].join('\\n'),
         role: 'responder',
         complexity: 'low',
         requiredCapabilities: ['reasoning'],
         dependencies: []
-      }] : [];
-      try {
-        if (directResponse) throw Object.assign(new Error('Direct response does not require a planning call.'), { code: 'DIRECT_RESPONSE' });
-        const planRes = await ProviderAdapter.generateCompletion({
-          provider: plannerRoute.provider,
-          model: plannerRoute.model,
-          systemPrompt: plannerAgent.systemPrompt,
-          userPrompt: planPrompt,
-          jsonMode: true,
-          signal: runController.signal
-        });
-        const cleanedJson = planRes.text.replace(/^```json\s*|\s*```$/g, '').trim();
-        const parsed = JSON.parse(cleanedJson);
-        if (Array.isArray(parsed.tasks) && parsed.tasks.length > 0) {
-          plannedTasks = parsed.tasks.slice(0, 5);
-        }
-      } catch (planErr) {
-        if (runController.signal.aborted || planErr.name === 'AbortError') throw planErr;
-        if (directResponse) {
-          // The single responder task above is the complete plan; no planner model call is made.
-        } else plannedTasks = [
-          {
-            id: 'T1',
-            title: 'Requirements & Domain Analysis',
-            description: `Analyze requirements, constraints, and technical approach for: ${objective}`,
-            role: 'researcher',
-            complexity: 'medium',
-            requiredCapabilities: ['analysis', 'reasoning'],
-            dependencies: []
-          },
-          {
-            id: 'T2',
-            title: 'Core Architecture & Implementation',
-            description: `Produce the complete technical solution and deliverables for: ${objective}`,
-            role: 'engineer',
-            complexity: 'high',
-            requiredCapabilities: ['coding', 'architecture'],
-            dependencies: ['T1']
-          }
-        ];
-      }
+      }] : [{
+        id: 'T1',
+        title: 'Backend-owned objective planning',
+        description: 'The K.E.Y backend will generate, validate and persist the dependency-aware execution DAG for this objective.',
+        role: 'researcher',
+        complexity: 'medium',
+        requiredCapabilities: ['planning', 'reasoning'],
+        dependencies: []
+      }];
 
       if (buildRequested) {
         plannedTasks = plannedTasks.map((task) => task.role === 'engineer'
@@ -6080,12 +6048,12 @@ Return ONLY valid JSON matching this schema:
       });
 
       const synthAgent = directResponse ? null : agents.find((agent) => agent.role === 'synthesizer' && agent.enabled) || agents[0];
-      const synthRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
+      const synthRoute = directResponse ? null : (selectProviderRoute({ providerTelemetry,
         providers: serverProviders,
         agent: synthAgent,
         task: { requiredCapabilities: ['synthesis', 'summarization'], complexity: 'medium' },
         routingStrategy
-      });
+      }) || plannerRoute);
       if (!directResponse && !synthRoute?.provider?.serverConnectionId) {
         throw new Error('A connected server-vault provider is required for final synthesis.');
       }
@@ -6247,22 +6215,43 @@ Return ONLY valid JSON matching this schema:
         });
       }
 
-      const createResponse = await fetch('/api/v1/runs', {
+      const autoRunPayload = {
+        workspaceId,
+        projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+        chatSessionId: targetSessionId,
+        objective,
+        providerConnectionId: plannerRoute?.provider?.serverConnectionId,
+        modelId: plannerRoute?.model?.id,
+        idempotencyKey: `key-${runId}`,
+        concurrency: maxConcurrency,
+        routingStrategy,
+        context: {
+          project: projectContext,
+          attachments: attachmentContext,
+          buildTarget: targetBuild ? {
+            title: targetBuild.title,
+            currentVersion: targetBuild.currentVersion || 1,
+            htmlDoc: String(targetBuild.htmlDoc || '').slice(0, 40000)
+          } : null
+        }
+      };
+      const manualRunPayload = {
+        workspaceId,
+        projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
+        chatSessionId: targetSessionId,
+        objective,
+        idempotencyKey: `key-${runId}`,
+        concurrency: maxConcurrency,
+        tasks: backendTasks
+      };
+      const createResponse = await fetch(directResponse ? '/api/v1/runs' : '/api/v1/runs/auto', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'Idempotency-Key': `key-${runId}`
         },
-        body: JSON.stringify({
-          workspaceId,
-          projectId: /^[0-9a-f-]{36}$/i.test(activeProjectId || '') ? activeProjectId : null,
-          chatSessionId: targetSessionId,
-          objective,
-          idempotencyKey: `key-${runId}`,
-          concurrency: maxConcurrency,
-          tasks: backendTasks
-        })
+        body: JSON.stringify(directResponse ? manualRunPayload : autoRunPayload)
       });
       const created = await readProviderApiResponse(createResponse);
       const backendRunId = created.run.id;
@@ -6374,7 +6363,7 @@ Return ONLY valid JSON matching this schema:
         title: 'Run accepted by KEY execution service',
         detail: directResponse
           ? 'One response task persisted; planning and synthesis were skipped.'
-          : `${backendTasks.length} tasks persisted for background execution.`
+          : 'Objective accepted; the backend planner is generating and validating the execution DAG.'
       });
 
       let latestSnapshot;
