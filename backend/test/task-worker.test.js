@@ -248,7 +248,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    if(sql.includes('SELECT p.task_key,p.title')) return {rows:[],rowCount:0};
    if(sql.startsWith("UPDATE run_tasks SET status='running'")) return {rows:[{attempt_count:1,max_attempts:2,lease_token:'planner-lease'}],rowCount:1};
    if(sql.startsWith('SELECT status,attempt_count,max_attempts,lease_token FROM run_tasks')) return {rows:[{status:'running',attempt_count:1,max_attempts:2,lease_token:'planner-lease'}],rowCount:1};
-   if(sql.startsWith('SELECT a.id,a.provider_connection_id,a.model_id,a.capability_tags')) return {rows:[
+   if(sql.startsWith('SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags')) return {rows:[
     {id:'research-agent',provider_connection_id:'research-provider',model_id:'research-model',capability_tags:['research','web_search']},
     {id:'analysis-agent',provider_connection_id:'analysis-provider',model_id:'analysis-model',capability_tags:['analysis']},
     {id:'team-planner',role:'planner',provider_connection_id:'team-planner-provider',model_id:'planner-v2',capability_tags:[],configuration:{}},
@@ -257,7 +257,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
     {id:'team-synth',role:'synthesizer',provider_connection_id:'team-synth-provider',model_id:'synth-v2',capability_tags:[],configuration:{}},
     {id:'team-arbiter',role:'arbiter',provider_connection_id:'team-arbiter-provider',model_id:'arbiter-v2',capability_tags:[],configuration:{}}
    ],rowCount:7};
-   if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{open:2,failed:0}],rowCount:1};
+   if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{open:3,failed:0}],rowCount:1};
    return {rows:[],rowCount:1};
   }
  };
@@ -272,7 +272,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  const inserts=statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_tasks'));
  assert.equal(inserts.length,3);
  assert.deepEqual(inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]})),[
-  {key:'research',agent:'research-agent',provider:'research-provider',input:{modelId:'research-model',requiredCapabilities:['research'],complexity:'high',teamRecommended:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}},
+  {key:'research',agent:'research-agent',provider:'research-provider',input:{modelId:'research-model',requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}},
   {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{modelId:'analysis-model',requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}},
   {key:'review',agent:null,provider:'team-planner-provider',input:{modelId:'planner-v2',requiredCapabilities:['verification'],complexity:'high',teamRecommended:false,teamSelected:true,taskType:'agent_team',agentTeam:{
    planner:{role:'planner',providerConnectionId:'team-planner-provider',modelId:'planner-v2',instructions:''},
@@ -283,7 +283,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    maxRounds:1,sharedContext:''
   },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection'}}
  ]);
- assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,1);
+ assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,2);
  assert.ok(statements.some(entry=>entry.sql.includes("'run.plan_created'")));
 });
 
