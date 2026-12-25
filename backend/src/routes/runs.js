@@ -121,7 +121,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
   const authenticate=createAuthMiddleware({production,databaseContext});
   function checkOrigin(req) {
     const origin=req.get('origin');
-    if((production&&!origin)||(origin&&origin!==webOrigin)) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
+    if((production&&!origin)||(origin&&!(Array.isArray(webOrigin)?webOrigin.includes(origin):origin===webOrigin))) throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');
   }
 
   router.get('/',authenticate,asyncRoute(async(req,res)=>{

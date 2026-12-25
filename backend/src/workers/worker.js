@@ -5,7 +5,6 @@ import { getDatabaseSslOptions } from '../db/connection-options.js';
 import { createTaskWorker } from './task-worker.js';
 import { createProviderTaskExecutor } from './provider-task-executor.js';
 import { createProviderUsageLedger } from './provider-usage-ledger.js';
-import { getEnvironmentCredentialBroker, closeEnvironmentCredentialBroker } from '../security/credential-broker.js';
 import { createRunVerifier } from './verification.js';
 import { createMaxMonitoringWorker } from './max-monitoring-worker.js';
 
@@ -28,7 +27,6 @@ const workerPool={
   }
 };
 const databaseContext=createDatabaseContext(workerPool);
-const credentialBroker=getEnvironmentCredentialBroker();
 const usageLedger=createProviderUsageLedger({databaseContext});
 const maxMonitoringWorker=createMaxMonitoringWorker({
   workerPool,databaseContext,
@@ -94,7 +92,7 @@ async function releaseCandidate(candidate) {
 
 const worker=createTaskWorker({
   databaseContext,
-  executeTask:createProviderTaskExecutor({databaseContext,credentialBroker,usageLedger}),
+  executeTask:createProviderTaskExecutor({databaseContext,usageLedger}),
   verifyRun:createRunVerifier({databaseContext}),
   findCandidates,
   releaseCandidate,
@@ -113,13 +111,11 @@ async function shutdown(signal) {
 process.on('SIGTERM',()=>void shutdown('SIGTERM'));
 process.on('SIGINT',()=>void shutdown('SIGINT'));
 try {
-  await credentialBroker.health();
   process.stdout.write('KEY task worker and MAX monitoring worker started.\n');
   void maxMonitoringWorker.start();
   await worker.start();
 } finally {
   await maxMonitoringWorker.stop().catch(()=>{});
-  await closeEnvironmentCredentialBroker().catch(()=>{});
   await rawPool.end();
   process.stdout.write('KEY task worker stopped.\n');
 }

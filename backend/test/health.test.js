@@ -8,7 +8,6 @@ function startServer(port, nodeEnv = 'test') {
     env: {
       ...process.env,
       DATABASE_URL: '',
-      KEY_CREDENTIAL_REDIS_URL: '',
       NODE_ENV: nodeEnv,
       API_HOST: '127.0.0.1',
       API_PORT: String(port)
@@ -38,10 +37,10 @@ test('health endpoint reports API status and unconfigured database honestly', as
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.status, 'degraded');
-  assert.equal(body.checks.credentialBroker, 'unavailable');
-  assert.equal(body.dependencies.credentialBroker, 'not_configured');
+  assert.equal(body.checks.database, 'unavailable');
+  assert.equal(body.checks.providerCredentials, undefined);
   assert.equal(body.service, 'key-api');
-  assert.equal(body.dependencies.database, 'not_configured');
+  assert.equal(body.dependencies, undefined);
   assert.ok(response.headers.get('x-request-id'));
 });
 

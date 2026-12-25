@@ -27,7 +27,7 @@ export function createMaxSubscriptionRouter({
 
   function checkOrigin(req) {
     const origin = req.get('origin');
-    if ((production && !origin) || (origin && origin !== webOrigin)) {
+    if ((production && !origin) || (origin && !(Array.isArray(webOrigin) ? webOrigin.includes(origin) : origin === webOrigin))) {
       throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
     }
   }

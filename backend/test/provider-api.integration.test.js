@@ -6,24 +6,16 @@ import pg from 'pg';
 import { createDatabaseContext } from '../src/db/pool.js';
 import { createProviderRouter } from '../src/routes/providers.js';
 
+process.env.KEY_BYOK_ENCRYPTION_KEY=Buffer.alloc(32,9).toString('base64url');
+
 const {Pool}=pg;
-test('provider API keeps keys only in the ephemeral broker and supports reconnect/renewal',{skip:!process.env.DATABASE_URL},async()=>{
+test('provider API stores encrypted BYOK credentials and supports reconnect without session expiry',{skip:!process.env.DATABASE_URL},async()=>{
   const admin=new Pool({connectionString:process.env.DATABASE_URL});
   const role='key_provider_ci_runtime',rolePassword='ci-provider-runtime-password';
   const userId=randomUUID(),workspaceId=randomUUID(),otherUserId=randomUUID(),otherWorkspaceId=randomUUID();
   const email='provider-'+userId+'@key-ci.invalid',otherEmail='other-'+otherUserId+'@key-ci.invalid';
   const sessionToken=randomUUID()+randomUUID();
   let runtime,server;
-  const sessions=new Map();
-  const ttlSeconds=86400;
-  const scopeKey=({workspaceId:ws,connectionId})=>ws+':'+connectionId;
-  const credentialBroker={
-    async put(scope,secret){const expiresAt=Date.now()+ttlSeconds*1000;sessions.set(scopeKey(scope),{secret,expiresAt});return {expiresAt:new Date(expiresAt).toISOString(),ttlSeconds};},
-    async get(scope){const item=sessions.get(scopeKey(scope));if(!item||item.expiresAt<=Date.now()){sessions.delete(scopeKey(scope));return null;}item.expiresAt=Date.now()+ttlSeconds*1000;return {secret:item.secret,expiresAt:new Date(item.expiresAt).toISOString(),ttlSeconds};},
-    async inspect(scope){const item=sessions.get(scopeKey(scope));if(!item||item.expiresAt<=Date.now()){sessions.delete(scopeKey(scope));return null;}return {expiresAt:new Date(item.expiresAt).toISOString(),ttlSeconds:Math.ceil((item.expiresAt-Date.now())/1000)};},
-    async renew(scope){return this.get(scope).then((session)=>session?{expiresAt:session.expiresAt,ttlSeconds:session.ttlSeconds}:null);},
-    async remove(scope){return sessions.delete(scopeKey(scope))?1:0;}
-  };
   const providerCalls=[];
   let forcedOpenAiModelStatus=0;
   let blockChatUntilAbort=false;
@@ -69,7 +61,7 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
     const databaseContext=createDatabaseContext(runtime);
     const app=express();app.use(express.json());
-    app.use('/api/v1/providers',createProviderRouter({databaseContext,credentialBroker,fetchImpl,rateLimitFactory:()=> (_req,_res,next)=>next()}));
+    app.use('/api/v1/providers',createProviderRouter({databaseContext,fetchImpl,rateLimitFactory:()=> (_req,_res,next)=>next()}));
     app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:{code:error.code||'ERROR',message:error.message}}));
     server=app.listen(0,'127.0.0.1');
     await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
@@ -84,16 +76,21 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(createdBody.connection.status,'needs_reconnect');
     assert.equal(JSON.stringify(createdBody).includes(apiKey),false);
     const connectionId=createdBody.connection.id;
-    assert.equal(sessions.get(scopeKey({workspaceId,connectionId})).secret,apiKey);
+    const storedKey=await admin.query('SELECT secret_ciphertext,secret_nonce,secret_tag,encryption_key_version FROM provider_connections WHERE id=$1',[connectionId]);
+    assert.equal(storedKey.rowCount,1);
+    assert.notEqual(storedKey.rows[0].secret_ciphertext,apiKey);
+    assert.ok(storedKey.rows[0].secret_nonce);
+    assert.ok(storedKey.rows[0].secret_tag);
+    assert.equal(storedKey.rows[0].encryption_key_version,1);
 
-    const secretColumns=await admin.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='provider_connections' AND column_name=ANY($1::text[])",[['secret_ciphertext','secret_nonce','wrapped_data_key','encryption_key_version']]);
-    assert.equal(secretColumns.rowCount,0,'provider_connections must not contain credential material columns');
+    const secretColumns=await admin.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='provider_connections' AND column_name=ANY($1::text[])",[['secret_ciphertext','secret_nonce','secret_tag','encryption_key_version']]);
+    assert.equal(secretColumns.rowCount,4,'provider_connections must store the encrypted credential bundle');
 
     const validation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(validation.status,200);
     const validationBody=await validation.json();
     assert.equal(validationBody.connection.status,'connected');
-    assert.ok(validationBody.connection.credentialExpiresAt);
+    assert.equal(validationBody.connection.hasApiKey,true);
     assert.equal(validationBody.modelCount,1);
     assert.equal(providerCalls[0].authorization,'Bearer '+apiKey);
 
@@ -102,8 +99,9 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(temporaryValidation.status,503);
     const temporaryBody=await temporaryValidation.json();
     assert.equal(temporaryBody.error.code,'PROVIDER_UPSTREAM_ERROR');
-    assert.ok(temporaryBody.connection.credentialExpiresAt);
-    assert.equal(sessions.get(scopeKey({workspaceId,connectionId})).secret,apiKey,'temporary provider outage must not discard a valid key');
+    assert.equal(temporaryBody.connection.hasApiKey,true);
+    const retainedAfterOutage=await admin.query('SELECT secret_ciphertext FROM provider_connections WHERE id=$1',[connectionId]);
+    assert.equal(retainedAfterOutage.rowCount,1,'temporary provider outage must not discard a valid key');
     forcedOpenAiModelStatus=0;
 
     const models=await fetch(base+'/'+connectionId+'/models?workspaceId='+workspaceId,{headers:{cookie}});
@@ -130,16 +128,15 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     assert.equal(chatAbortObserved,true,'client cancellation must abort the upstream provider request');
     blockChatUntilAbort=false;
 
-    const renewed=await fetch(base+'/'+connectionId+'/session/renew',{method:'POST',headers,body:JSON.stringify({workspaceId})});
-    assert.equal(renewed.status,200);
-    assert.ok((await renewed.json()).credentialExpiresAt);
+    const renewalRemoved=await fetch(base+'/'+connectionId+'/session/renew',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+    assert.equal(renewalRemoved.status,404,'provider session renewal endpoint must no longer exist');
 
     const listed=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
     assert.equal(listed.status,200);
     const listedBody=await listed.json();
     assert.equal(listedBody.connections.length,1);
     assert.equal(listedBody.connections[0].status,'connected');
-    assert.ok(listedBody.connections[0].credentialExpiresAt);
+    assert.equal(listedBody.connections[0].hasApiKey,true);
     assert.equal(JSON.stringify(listedBody).includes(apiKey),false);
 
     const denied=await fetch(base+'?workspaceId='+otherWorkspaceId,{headers:{cookie}});
@@ -147,15 +144,14 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
 
     const disabled=await fetch(base+'/'+connectionId+'/disable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(disabled.status,200);
-    assert.equal(sessions.has(scopeKey({workspaceId,connectionId})),false);
     assert.equal((await disabled.json()).connection.status,'disabled');
+    const retainedWhenDisabled=await admin.query('SELECT secret_ciphertext FROM provider_connections WHERE id=$1',[connectionId]);
+    assert.equal(retainedWhenDisabled.rowCount,1,'disabling must retain the encrypted key');
     const enabled=await fetch(base+'/'+connectionId+'/enable',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(enabled.status,200);
     assert.equal((await enabled.json()).connection.status,'needs_reconnect');
-
-    const expiredValidation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
-    assert.equal(expiredValidation.status,409);
-    assert.equal((await expiredValidation.json()).error.code,'CREDENTIAL_SESSION_EXPIRED');
+    const reenabledValidation=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
+    assert.equal(reenabledValidation.status,200,'reenabling must reuse the retained encrypted key');
 
     const replacement='sk-test-replaced-credential';
     const reconnected=await fetch(base+'/'+connectionId+'/reconnect',{method:'POST',headers,body:JSON.stringify({workspaceId,apiKey:replacement})});
@@ -168,7 +164,8 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     const rejectedKey=await fetch(base+'/'+connectionId+'/validate',{method:'POST',headers,body:JSON.stringify({workspaceId})});
     assert.equal(rejectedKey.status,422);
     assert.equal((await rejectedKey.json()).error.code,'PROVIDER_VALIDATION_FAILED');
-    assert.equal(sessions.has(scopeKey({workspaceId,connectionId})),false,'invalid provider keys must be removed from volatile memory');
+    const rejectedStoredKey=await admin.query('SELECT secret_ciphertext FROM provider_connections WHERE id=$1',[connectionId]);
+    assert.equal(rejectedStoredKey.rowCount,1,'invalid keys remain encrypted until the user replaces or deletes them');
     forcedOpenAiModelStatus=0;
     const finalKey='sk-test-final-credential';
     const finalReconnect=await fetch(base+'/'+connectionId+'/reconnect',{method:'POST',headers,body:JSON.stringify({workspaceId,apiKey:finalKey})});
@@ -210,7 +207,6 @@ test('provider API keeps keys only in the ephemeral broker and supports reconnec
     await fetch(base+'/'+anthropicConnection.id+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
     const deleted=await fetch(base+'/'+connectionId+'?workspaceId='+workspaceId,{method:'DELETE',headers:{cookie,origin:'http://localhost:5173'}});
     assert.equal(deleted.status,204);
-    assert.equal(sessions.has(scopeKey({workspaceId,connectionId})),false);
     const after=await fetch(base+'?workspaceId='+workspaceId,{headers:{cookie}});
     assert.equal((await after.json()).connections.length,0);
 

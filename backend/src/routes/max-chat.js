@@ -21,7 +21,7 @@ export function createMaxChatRouter({
   router.post('/', authenticate, limiter, asyncRoute(async (req, res) => {
     if (!req.auth?.userId) return res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to chat with MAX.' } });
     const origin = req.get('origin');
-    if ((production && !origin) || (origin && origin !== webOrigin)) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
+    if ((production && !origin) || (origin && !(Array.isArray(webOrigin) ? webOrigin.includes(origin) : origin === webOrigin))) throw apiError(403, 'ORIGIN_NOT_ALLOWED', 'Request origin is not allowed.');
     if (!inferenceAdapter?.configured || typeof inferenceAdapter.generate !== 'function') {
       return res.status(503).json({ error: { code: 'MAX_INFERENCE_NOT_CONFIGURED', message: 'MAX managed intelligence is not configured yet. MAX can still guide you through K.E.Y. features and available reports.' } });
     }
