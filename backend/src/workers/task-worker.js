@@ -318,6 +318,7 @@ export function createTaskWorker({
       return cancellationCheckInFlight;
     };
     await checkCancellation();
+    if(stopped) controller.abort();
     if(controller.signal.aborted) return true;
     activeControllers.add(controller);
     const cancellationTimer=setInterval(()=>{void checkCancellation();},cancellationPollMs);
