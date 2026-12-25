@@ -38,7 +38,8 @@ app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
 app.get('/api/v1/health',async(_req,res)=>{
  try {
   await withUserTransaction(randomUUID(),async(db)=>db.query('SELECT 1'));
-  return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:'encrypted-at-rest'}});
+  const byokReady=Buffer.from(process.env.KEY_BYOK_ENCRYPTION_KEY||'','base64url').length===32;
+  return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:byokReady?'ready':'not_configured'}});
  } catch {
   return res.status(503).json({status:'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'unavailable'}});
  }
