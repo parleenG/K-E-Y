@@ -2,9 +2,13 @@
 
 ## Current implementation
 
-K.E.Y.'s routing policy is implemented in `frontend/src/lib/provider-routing.js` and is integrated into the planner, direct-response, specialist-task, synthesis and verifier route decisions.
+K.E.Y uses two coordinated routing layers.
 
-The router keeps the existing BYOK eligibility boundary: a provider must be enabled, connected to the active workspace's server-side vault, and have at least one enabled model. Disabled, disconnected, excluded and recently rate-limited providers are not selected. An explicit pinned agent preference is respected only when its provider remains eligible.
+- The Orchestrator currently selects the initial planner provider/model from connected workspace providers using `frontend/src/lib/provider-routing.js`. The selected server-vault connection and model are persisted with the run; the browser no longer decomposes non-trivial objectives into the executable DAG.
+- The backend worker selects specialist agents for generated DAG tasks using workspace/project-scoped agent capability tags. It prefers the strongest capability match, uses that agent's configured provider/model, and derives up to three distinct fallback connections from other matching specialists. If no specialist matches, it safely uses the selected planner connection/model.
+- When a task requests a compound team, the worker builds the team from configured planner, executor, critic, synthesizer and arbiter agent roles. If the required roles are unavailable, it falls back to a specialist task rather than inventing team members.
+
+The existing BYOK eligibility boundary remains authoritative: every selected connection must belong to the active workspace and be marked connected. The provider executor still validates access through the server-side credential broker before making a call. Disabled, disconnected or excluded providers are not used.
 
 ## Signals used
 
@@ -23,7 +27,7 @@ This is **history-based routing intelligence**, not a live provider monitoring s
 
 Rate-limit cooldown is a client-side routing hint derived from persisted task results; it is not a provider-wide quota oracle and does not replace provider-side 429 handling or worker retry scheduling. A later successful task can provide new evidence that changes the ranking.
 
-The current product does not yet expose a user-defined per-run monetary budget or reliable live quota data. Therefore, this version does not claim hard budget enforcement. Unknown prices remain unknown in cost reporting and are not treated as free.
+The current product does not yet expose a user-defined per-run monetary budget or reliable live quota data. Therefore, this version does not claim hard budget enforcement. Unknown prices remain unknown in cost reporting and are not treated as free. Task-level specialist selection is currently capability-first, not a full server-side cost/latency optimizer; the frontend routing utility is still used for initial planner selection.
 
 ## Next engineering stages
 
