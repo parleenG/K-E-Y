@@ -10,7 +10,7 @@ const {Pool}=pg;
 test('run lifecycle enforces tenant scope, DAG validity, idempotency and persisted SSE events',{skip:!process.env.DATABASE_URL},async()=>{
  const admin=new Pool({connectionString:process.env.DATABASE_URL});
  const role='key_runs_ci_runtime',rolePassword='ci-runs-runtime-password';
- const userId=randomUUID(),workspaceId=randomUUID(),otherUserId=randomUUID(),otherWorkspaceId=randomUUID();
+ const userId=randomUUID(),workspaceId=randomUUID(),otherUserId=randomUUID(),otherWorkspaceId=randomUUID(),plannerConnectionId=randomUUID();
  const email='runs-'+userId+'@key-ci.invalid',otherEmail='other-runs-'+otherUserId+'@key-ci.invalid';
  const secret=randomBytes(32).toString('base64url');
  let runtime,server;
@@ -38,6 +38,10 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
    "INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '1 hour')",
    [userId,createHash('sha256').update(secret).digest()]
   );
+  await admin.query(
+   "INSERT INTO provider_connections (id,workspace_id,owner_user_id,provider,display_name,secret_ciphertext,secret_nonce,wrapped_data_key,encryption_key_version,base_url,status) VALUES ($1,$2,$3,'openai','Planner',decode(repeat('00',32),'hex'),decode(repeat('00',12),'hex'),decode(repeat('00',32),'hex'),'ci-v1','https://api.openai.com/v1','connected')",
+   [plannerConnectionId,workspaceId,userId]
+  );
   const runtimeUrl=new URL(process.env.DATABASE_URL);runtimeUrl.username=role;runtimeUrl.password=rolePassword;
   runtime=new Pool({connectionString:runtimeUrl.toString(),max:3});
   const databaseContext=createDatabaseContext(runtime);
@@ -52,6 +56,19 @@ test('run lifecycle enforces tenant scope, DAG validity, idempotency and persist
   const cookie='key_session='+userId+'.'+secret;
   const headers={cookie,origin:'http://localhost:5173','content-type':'application/json'};
   const idempotencyKey='run-ci-'+randomUUID();
+
+  const autoIdempotencyKey='auto-run-ci-'+randomUUID();
+  const autoPayload={workspaceId,objective:'Research and synthesize a verified comparison.',providerConnectionId:plannerConnectionId,modelId:'planner-model',concurrency:3};
+  const autoCreated=await fetch(base+'/auto',{method:'POST',headers:{...headers,'idempotency-key':autoIdempotencyKey},body:JSON.stringify(autoPayload)});
+  assert.equal(autoCreated.status,201);
+  const autoBody=await autoCreated.json();
+  assert.equal(autoBody.planning,true);
+  assert.equal(autoBody.tasks.length,1);
+  assert.equal(autoBody.tasks[0].task_key,'__objective_plan__');
+  assert.equal(autoBody.tasks[0].status,'ready');
+  const autoDuplicate=await fetch(base+'/auto',{method:'POST',headers:{...headers,'idempotency-key':autoIdempotencyKey},body:JSON.stringify(autoPayload)});
+  assert.equal(autoDuplicate.status,200);
+  assert.equal((await autoDuplicate.json()).run.id,autoBody.run.id);
 
   const payload={
    workspaceId,objective:'Create a verified research summary.',concurrency:3,
