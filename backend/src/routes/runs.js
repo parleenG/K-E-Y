@@ -208,7 +208,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       await db.query('INSERT INTO run_queue (workspace_id,run_id,user_id) VALUES ($1,$2,$3) ON CONFLICT (workspace_id,run_id) DO NOTHING',[workspaceId,runId,req.auth.userId]);
       await db.query(
         'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
-        [taskId,workspaceId,runId,'__objective_plan__','Plan objective',objectivePlanPrompt(objective,executionContext),'ready',providerConnectionId,{taskType:'objective_planner',modelId,maxOutputTokens:4096,maxSharedContextTokens:1000,executionContext},2]
+        [taskId,workspaceId,runId,'__objective_plan__','Plan objective',objectivePlanPrompt(objective,executionContext),'ready',providerConnectionId,{taskType:'objective_planner',modelId,maxOutputTokens:4096,maxSharedContextTokens:1000},2]
       );
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,runId,taskId,'run.planning_started','K.E.Y is interpreting the objective and constructing a dependency-aware execution plan.',{plannerModel:modelId}]);
       await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.planning_started','run',runId,{plannerModel:modelId}]);
