@@ -13,10 +13,11 @@ test('provider router initializes with rate limiters attached to sensitive route
     layer.route?.path === path && layer.route.methods.post
   );
 
-  for (const path of ['/', '/:id/reconnect', '/:id/validate', '/:id/session/renew', '/:id/chat']) {
+  for (const path of ['/', '/:id/reconnect', '/:id/validate', '/:id/enable', '/:id/disable', '/:id/chat']) {
     const registered = route(path);
     assert.ok(registered, `expected POST ${path} to be registered`);
     // Authentication, route-specific rate limiter, and async error wrapper.
     assert.equal(registered.route.stack.length, 3, `expected rate limiting on POST ${path}`);
   }
+  assert.equal(route('/:id/session/renew'), undefined, 'provider session renewal route must be removed');
 });
