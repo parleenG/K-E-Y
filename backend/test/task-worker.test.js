@@ -88,10 +88,20 @@ test('worker aborts provider execution when lease ownership is lost', async () =
  const worker=createTaskWorker({
   databaseContext:{withWorkspaceTransaction:async(_user,_workspace,operation)=>operation(db)},
   executeTask:({signal})=>new Promise((_resolve,reject)=>{
+   // Keep the test event loop alive long enough for the worker's unref'd heartbeat interval to fire.
+   const holdEventLoop=setTimeout(()=>{
+    if(!signal.aborted) reject(new Error('Expected lease renewal to fail before timeout.'));
+   },30);
    signal.addEventListener('abort',()=>{
+    clearTimeout(holdEventLoop);
     providerAborted=true;
     reject(Object.assign(new Error('Cancelled after lease loss.'),{name:'AbortError',code:'TASK_CANCELLED'}));
    },{once:true});
+   if(signal.aborted) {
+    clearTimeout(holdEventLoop);
+    providerAborted=true;
+    reject(Object.assign(new Error('Cancelled after lease loss.'),{name:'AbortError',code:'TASK_CANCELLED'}));
+   }
   }),
   findCandidates:async()=>[],
   releaseCandidate:async()=>{},
