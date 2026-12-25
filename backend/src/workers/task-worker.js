@@ -188,6 +188,29 @@ export function createTaskWorker({
       if(outcome.ok) {
         const result=outcome.result&&typeof outcome.result==='object'?outcome.result:{output:String(outcome.result??'')};
         if(JSON.stringify(result).length>200000) throw new Error('Task result exceeds storage limit.');
+        let objectivePlan=null;
+        if(task.task_key==='__objective_plan__') {
+          try {
+            objectivePlan=parseObjectivePlan(result);
+            const active=await db.query(
+              "SELECT COUNT(*)::int AS count FROM run_tasks t JOIN runs r ON r.workspace_id=t.workspace_id AND r.id=t.run_id WHERE t.workspace_id=$1 AND r.status=ANY($2::text[]) AND t.status=ANY($3::text[])",
+              [candidate.workspaceId,['queued','planning','running','waiting_approval','verifying'],['pending','ready','running','waiting_approval','verifying']]
+            );
+            if(active.rows[0].count+objectivePlan.tasks.length>MAX_ACTIVE_TASKS_PER_WORKSPACE) {
+              const quotaError=new Error('The generated plan exceeds the remaining workspace task capacity.');
+              quotaError.code='PLAN_TASK_QUOTA_EXCEEDED';
+              throw quotaError;
+            }
+          } catch(error) {
+            const err={code:typeof error?.code==='string'?error.code:'PLAN_INVALID',message:'The generated execution plan could not be accepted. Refine the objective or free workspace task capacity, then try again.'};
+            await db.query("UPDATE run_tasks SET status='failed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{error:err,retryable:false}]);
+            await db.query("UPDATE run_tasks SET status='cancelled',lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND id<>$3 AND status IN ('pending','ready','running','waiting_approval','verifying')",[candidate.workspaceId,candidate.runId,task.id]);
+            await db.query("UPDATE runs SET status='failed',result=$3,completed_at=now(),updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,{error:err,failedTask:task.task_key}]);
+            await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'run.plan_rejected','K.E.Y rejected the generated plan before creating executable tasks.',{error:err}]);
+            await db.query('DELETE FROM run_queue WHERE workspace_id=$1 AND run_id=$2',[candidate.workspaceId,candidate.runId]);
+            return true;
+          }
+        }
         await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,result]);
         if(task.task_key==='__objective_plan__') {
           const plan=parseObjectivePlan(result);
