@@ -190,7 +190,7 @@ export function createTaskWorker({
           const plannerModel=typeof task.input?.modelId==='string'?task.input.modelId:'';
           const plannerProviderConnectionId=task.assigned_provider_connection_id;
           const availableAgents=await db.query(
-            "SELECT a.id,a.provider_connection_id,a.model_id,a.capability_tags FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY a.updated_at DESC,a.id",
+            "SELECT a.id,a.name,a.role,a.provider_connection_id,a.model_id,a.capability_tags,a.configuration FROM agents a LEFT JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND a.status NOT IN ('paused','disabled') AND (a.provider_connection_id IS NULL OR p.status='connected') ORDER BY a.updated_at DESC,a.id",
             [candidate.workspaceId]
           );
           const taskIds=new Map();
@@ -203,11 +203,38 @@ export function createTaskWorker({
               const score=tags.filter(tag=>required.has(String(tag).toLowerCase())).length;
               if(score>selectedScore) {selectedAgent=agent;selectedScore=score;}
             }
-            const providerConnectionId=selectedAgent?.provider_connection_id||plannerProviderConnectionId;
-            const modelId=selectedAgent?.model_id||plannerModel;
+            const teamRole=(role)=>availableAgents.rows.find(agent=>
+            String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')===role
+            &&agent.provider_connection_id&&agent.model_id
+          );
+            let agentTeam=null;
+            if(item.teamRequired) {
+              const planner=teamRole('planner'),executor=teamRole('executor');
+              const synthesizer=teamRole('synthesizer'),arbiter=teamRole('arbiter');
+              const critics=availableAgents.rows.filter(agent=>
+                String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')==='critic'
+                &&agent.provider_connection_id&&agent.model_id
+              ).slice(0,3);
+              if(planner&&executor&&synthesizer&&arbiter&&critics.length) {
+                const member=(agent,role)=>({
+                  role,providerConnectionId:agent.provider_connection_id,modelId:agent.model_id,
+                  instructions:typeof agent.configuration?.systemPrompt==='string'?agent.configuration.systemPrompt.slice(0,4000):''
+                });
+                agentTeam={
+                  planner:member(planner,'planner'),
+                  executor:member(executor,'executor'),
+                  critics:critics.map((agent,index)=>member(agent,'critic-'+(index+1))),
+                  synthesizer:member(synthesizer,'synthesizer'),
+                  arbiter:member(arbiter,'arbiter'),
+                  maxRounds:1,sharedContext:''
+                };
+              }
+            }
+            const providerConnectionId=agentTeam?.planner.providerConnectionId||selectedAgent?.provider_connection_id||plannerProviderConnectionId;
+            const modelId=agentTeam?.planner.modelId||selectedAgent?.model_id||plannerModel;
             const id=randomUUID();
             taskIds.set(item.key,id);
-            planned.push({item,id,agent:selectedAgent,providerConnectionId,modelId});
+            planned.push({item,id,agent:agentTeam?null:selectedAgent,providerConnectionId,modelId,agentTeam});
           }
           for(const entry of planned) {
             const {item,id,agent,providerConnectionId,modelId}=entry;
@@ -215,9 +242,11 @@ export function createTaskWorker({
               modelId,
               requiredCapabilities:item.requiredCapabilities,
               complexity:item.complexity,
-              teamRecommended:item.teamRequired,
+              teamRecommended:item.teamRequired&&!agentTeam,
+              teamSelected:Boolean(agentTeam),
+              ...(agentTeam?{taskType:'agent_team',agentTeam}:{}),
               autoRouted:true,
-              routingSource:'workspace_agent_capabilities',
+              routingSource:agentTeam?'workspace_agent_team_roles':'workspace_agent_capabilities',
               plannerProviderConnectionId
             };
             await db.query(
@@ -241,6 +270,7 @@ export function createTaskWorker({
               parallelReadyCount:planned.filter(entry=>entry.item.dependsOn.length===0).length,
               agentAssignments:planned.filter(entry=>entry.agent).length,
               teamRecommendations:planned.filter(entry=>entry.item.teamRequired).length,
+              teamAssignments:planned.filter(entry=>entry.agentTeam).length,
               plannerModel
             }]
           );
