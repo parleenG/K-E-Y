@@ -16,7 +16,8 @@ test('My Builds displays project files and exports a source ZIP', () => {
 
 test('build follow-ups merge changed files while retaining unchanged files', () => {
   assert.match(app, /mergeBuildSourceFiles\(targetBuild\?\.sourceFiles \|\| \[\], extractedBuild\.sourceFiles \|\| \[\]\)/);
-  assert.match(app, /buildTarget: targetBuild \? \{/);\n  assert.match(app, /sourceFiles: \(targetBuild\.sourceFiles \|\| \[\]\)/);
+  assert.match(app, /buildTarget: targetBuild \? \{/);
+  assert.match(app, /sourceFiles: \(targetBuild\.sourceFiles \|\| \[\]\)/);
   assert.match(app, /htmlDoc: String\(targetBuild\.htmlDoc \|\| ''\)/);
   assert.match(app, /mergeBuildSourceFiles\(targetBuild\?\.sourceFiles \|\| \[\], extractedBuild\.sourceFiles \|\| \[\]\)/);
 });
