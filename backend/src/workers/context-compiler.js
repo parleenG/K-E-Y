@@ -91,7 +91,7 @@ export function compileDependencyContext({
   let truncatedCount=0;
 
   for(const item of candidates) {
-    const base={task_key:item.task_key,title:item.title,source_type:item.source_type||'task_dependency',authority:item.authority||'task_output',verification_status:item.verification_status||'not_applicable',sources:item.sources};
+    const base={task_key:item.task_key,title:item.title,source_type:item.source_type||'task_dependency',authority:item.authority||'task_output',verification_status:item.verification_status||'not_applicable',memory_tier:item.memory_tier||null,sources:item.sources};
     const overhead=JSON.stringify({...base,output:'',partial:false}).length+1;
     const available=budgetChars-usedChars-overhead;
     if(available<80) {
