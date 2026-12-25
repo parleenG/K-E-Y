@@ -5921,41 +5921,6 @@ function KEYOSApp() {
         throw new Error('No connected fast-response model is available. Connect a provider in Providers & Models or BYOK Vault.');
       }
 
-      const existingBuildContext = targetBuild
-        ? [
-            'Current standalone preview:\n' + String(targetBuild.htmlDoc || '').slice(0, 8000),
-            'Existing project source files:\n' + JSON.stringify(targetBuild.sourceFiles || []).slice(0, 22000)
-          ].join('\n\n')
-        : '';
-
-      const planPrompt = `Decompose the following user objective into 2 to 3 concrete, specialized sub-tasks forming a valid DAG.
-Objective: "${objective}"
-${
-  targetBuild
-    ? `UPDATE EXISTING APPLICATION (do not create a separate build): "${targetBuild.title}", current version ${targetBuild.currentVersion || 1}. Apply the user's requested changes to the existing implementation. Preserve unrelated working features and existing design. Return the complete updated project, not a patch. Keep unchanged source files and update only files required by the request. Existing project file paths: ${(targetBuild.sourceFiles || []).map((file) => file.path).join(', ') || 'single-file HTML artifact'}.`
-    : ''
-}
-${
-  buildRequested
-    ? 'IMPORTANT: The user is asking to BUILD or update an application. Include an engineer task that outputs a complete project file tree. Include a self-contained index.html preview, then emit each source file in its own fenced code block with a relative path in the opening line (example: language path=src/App.jsx). Include required package/config files and preserve existing files during updates. Never output absolute paths or parent-directory segments.'
-    : ''
-}
-
-Return ONLY valid JSON matching this schema:
-{
-  "tasks": [
-    {
-      "id": "T1",
-      "title": "Short task title",
-      "description": "Specific execution instructions",
-      "role": "researcher" | "engineer" | "verifier",
-      "complexity": "low" | "medium" | "high",
-      "requiredCapabilities": ["analysis" | "coding" | "architecture" | "reasoning" | "verification"],
-      "dependencies": []
-    }
-  ]
-}`;
-
       let plannedTasks = directResponse ? [{
         id: 'T1',
         title: 'Direct response',
