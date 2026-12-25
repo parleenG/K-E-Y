@@ -134,7 +134,7 @@ export function createTaskWorker({
       if(!updated.rowCount) return null;
       await db.query("UPDATE runs SET status='running',started_at=COALESCE(started_at,now()),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status IN ('queued','planning','running')",[candidate.workspaceId,candidate.runId]);
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.started','Task started: '+task.title,{workerId,attempt:updated.rows[0].attempt_count}]);
-      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
+      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,executionContext:run.rows[0].input?.executionContext||null,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
     });
   }
 
