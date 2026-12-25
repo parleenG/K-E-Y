@@ -286,7 +286,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
   {key:'final_synthesis',agent:null,provider:'planner-connection',input:{modelId:'planner-model',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection',routingStrategy:'balanced'}}
  ]);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
- assert.ok(statements.some(entry=>entry.sql.includes("'run.plan_created'")));
+ assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
 });
 
 test('worker refuses to expand an objective plan with a dependency cycle',async()=>{
@@ -318,6 +318,6 @@ test('worker refuses to expand an objective plan with a dependency cycle',async(
  const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
  assert.equal(processed,true);
  assert.equal(statements.some(entry=>entry.sql.startsWith('INSERT INTO run_tasks')),false);
- assert.ok(statements.some(entry=>entry.sql.includes("'run.plan_rejected'")));
+ assert.ok(statements.some(entry=>entry.params?.includes('run.plan_rejected')));
  assert.ok(statements.some(entry=>entry.sql.includes("UPDATE runs SET status='failed'")));
 });
