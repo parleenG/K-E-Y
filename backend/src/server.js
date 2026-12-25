@@ -35,11 +35,12 @@ app.use((req,res,next)=>{if(req.headers['x-byok-key']!==undefined){res.setHeader
 app.use(express.json({limit:'1mb'}));
 app.use(globalRateLimiter);
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'key-api'}));
-app.get('/api/v1/health',async(_req,res)=>{\n try { await withUserTransaction(randomUUID(),async(db)=>db.query('SELECT 1')); return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:'encrypted-at-rest'}}); }\n catch { return res.status(503).json({status:'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'unavailable'}}); }\n});
-app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOriginss,production:isProduction,rateLimitFactory}));
+app.get('/api/v1/health',async(_req,res)=>{ 
+ try { await withUserTransaction(randomUUID(),async(db)=>db.query('SELECT 1')); return res.json({status:'ok',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'ready',providerCredentials:'encrypted-at-rest'}}); }\n catch { return res.status(503).json({status:'degraded',service:'key-api',version:'0.1.0',checks:{process:'ok',database:'unavailable'}}); }\n});
+app.use('/api/v1/auth',createAuthRouter({webOrigin:allowedOrigins,production:isProduction,rateLimitFactory}));
 app.use('/api/v1/chat-sessions',createChatSessionRouter({webOrigin:allowedOrigins,production:isProduction}));
 app.use('/api/v1/account',createAccountRouter({production:isProduction,webOrigin:allowedOrigins}));
-app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOriginss,rateLimitFactory}));
+app.use('/api/v1/providers',createProviderRouter({production:isProduction,webOrigin:allowedOrigins,rateLimitFactory}));
 app.use('/api/v1/runs',createRunRouter({production:isProduction,webOrigin:allowedOrigins}));
 app.use('/api/v1/usage-events',createUsageEventsRouter({production:isProduction}));
 app.use('/api/v1/max/subscription',createMaxSubscriptionRouter({production:isProduction,webOrigin:allowedOrigins}));
