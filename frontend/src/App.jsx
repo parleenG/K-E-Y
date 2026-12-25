@@ -2944,7 +2944,7 @@ function SREObservabilityWorkspace({ backendOnline, authUser, workspaceId, runs,
 
       {!authUser && backendOnline && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          Sign in (18+) to view authenticated workspace SRE metrics and keep provider connection metadata synced; credentials stay in volatile sessions.
+          Sign in (18+) to view authenticated workspace SRE metrics and keep provider connection metadata synced; provider credentials are encrypted at rest and remain server-side.
         </div>
       )}
 
@@ -3675,7 +3675,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       // Provider credentials are still removed from React state below.
     }
     if (!alreadyNotified) {
-      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to create temporary sessions.', 'info');
+      showToast('Legacy browser-stored provider keys were cleared. Reconnect providers to save encrypted API keys.', 'info');
     }
     setProviders((previous) => previous.map((provider) =>
       provider.encryptedKey && !provider.serverConnectionId
@@ -3975,7 +3975,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Connected integrations</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{connectedCount}</span><span className="text-xs text-slate-500">of {catalogList.length} available</span></div></div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Available models</div><div className="mt-2 flex items-baseline gap-2"><span className="text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{modelCount}</span><span className="text-xs text-slate-500">enabled across connections</span></div></div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Ephemeral credential sessions</div><p className="mt-1 text-xs text-slate-500">Keys are held only in the volatile broker and are never returned to the browser.</p></div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs font-medium text-slate-500">Credential handling</div><div className="mt-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Encrypted provider vault</div><p className="mt-1 text-xs text-slate-500">Keys are encrypted at rest in PostgreSQL and decrypted only by the backend or worker; the master key never reaches the browser.</p></div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -4010,7 +4010,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
               {connectedProvider && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3"><div className="flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="font-semibold text-emerald-900">{connectedProvider.status === 'needs_reconnect' ? 'Reconnect required' : connectedProvider.enabled ? 'Connection enabled' : 'Connection paused'}</span>{connectedProvider.lastLatencyMs != null && <span className="text-emerald-800/70">{connectedProvider.lastLatencyMs} ms last check</span>}</div><div className="flex items-center gap-2"><button type="button" onClick={handleToggleProvider} disabled={connectedProvider.status === 'needs_reconnect'} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800 disabled:opacity-50">{connectedProvider.enabled ? 'Pause connection' : 'Enable connection'}</button><button type="button" onClick={handleDisconnect} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100">Disconnect</button></div></div>}
               <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
                 <div className="sm:col-span-2"><div className="text-xs font-semibold text-slate-900">Connection credentials</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Use your own provider account and credentials. K.E.Y. does not pool or share provider quotas.</p></div>
-                <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Session status · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend and placed in a volatile 24-hour credential session. The key is not written to PostgreSQL or browser storage.</span></label>
+                <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Session status · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend, encrypted at rest with the server-side master key, and never stored in browser storage.</span></label>
                 <label className="block min-w-0 text-xs font-medium text-slate-700">Provider endpoint<input type="url" required readOnly value={baseUrlInput} onChange={(event) => setBaseUrlInput(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-[11px] text-slate-600 outline-none" /></label>
                 {selectedTemplate.id === 'openai' && <label className="block min-w-0 text-xs font-medium text-slate-700">Organization ID <span className="font-normal text-slate-400">(optional)</span><input type="text" value={orgIdInput} onChange={(event) => setOrgIdInput(event.target.value)} placeholder="org-..." className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400" /></label>}
                 <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider?.status === 'needs_reconnect' || connectedProvider?.status === 'disabled' ? 'Reconnect provider' : connectedProvider ? 'Update provider session' : 'Connect provider'}</button></div></div>
@@ -4092,7 +4092,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
       showToast('Enter a provider API key first.', 'error');
       return;
     }
-    if (!keyInput.trim() && existing?.serverConnectionId && (existing.status === 'disabled' || (existing.status === 'needs_reconnect' && !existing.credentialExpiresAt))) {
+    if (!keyInput.trim() && existing?.serverConnectionId && (existing.status === 'needs_reconnect' && existing.hasApiKey === false)) {
       showToast('This provider session is expired or disabled. Enter your API key again to reconnect.', 'error');
       return;
     }
@@ -4149,7 +4149,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">Provider credential session</h2>
-              <p className="text-[11px] text-slate-400">Volatile broker · 24-hour sliding expiry</p>
+              <p className="text-[11px] text-slate-400">Encrypted at rest · no provider-key expiry</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white">
@@ -5936,7 +5936,7 @@ function KEYOSApp() {
           routingStrategy
         });
         if (!route?.provider?.serverConnectionId) {
-          throw new Error('Every task needs an active provider credential session. Sessions renew while K.E.Y. is active and expire after 24 hours without renewal.');
+          throw new Error('Every task needs an active provider connection. Reconnect the provider if its saved API key is missing or rejected.');
         }
         task.providerId = route.provider.id;
         task.modelId = route.model.id;
@@ -7256,7 +7256,7 @@ function KEYOSApp() {
         <div className="fixed bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-md z-40 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 text-slate-200 shadow-xl text-xs space-y-2.5">
           <div className="font-semibold text-white">Privacy, Cookies & Local Storage Notice</div>
           <p className="text-[11px] text-slate-300 leading-relaxed">
-            KEY OS uses strictly necessary session cookies and temporary server-side credential sessions with 24-hour sliding expiry; API keys are not stored in browser storage or PostgreSQL. Optional telemetry is disabled unless you opt in.
+            KEY OS uses strictly necessary session cookies. Provider API keys are encrypted at rest in PostgreSQL; the master encryption key stays in server and worker environments and never enters browser storage. Optional telemetry is disabled unless you opt in.
           </p>
           <div className="flex items-center justify-end gap-2">
             <button
