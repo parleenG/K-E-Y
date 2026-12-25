@@ -167,7 +167,8 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     if(containsCredentialLikeText(JSON.stringify(executionContext))) throw apiError(400,'EXECUTION_CONTEXT_CONTAINS_SECRET','Credential-like content cannot be included in an orchestration run. Remove secrets before continuing.');
     const concurrency=Number(req.body?.concurrency??2);
     validateWorkspace(workspaceId);
-    if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');\n    if(containsCredentialLikeText(objective)) throw apiError(400,'OBJECTIVE_CONTAINS_SECRET','Credential-like content cannot be included in an orchestration objective.');
+    if(typeof objective!=='string'||!objective.trim()||objective.length>10000) throw apiError(400,'INVALID_OBJECTIVE','A non-empty objective up to 10,000 characters is required.');
+    if(containsCredentialLikeText(objective)) throw apiError(400,'OBJECTIVE_CONTAINS_SECRET','Credential-like content cannot be included in an orchestration objective.');
     if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)) throw apiError(400,'INVALID_PROVIDER','Choose a connected workspace provider for objective planning.');
     if(typeof modelId!=='string'||! /^[a-zA-Z0-9._:/-]{1,200}$/.test(modelId)||containsCredentialLikeText(modelId)) throw apiError(400,'INVALID_MODEL','Choose a valid planner model ID.');
     if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8) throw apiError(400,'INVALID_CONCURRENCY','Concurrency must be an integer between 1 and 8.');
