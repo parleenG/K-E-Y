@@ -36,3 +36,9 @@ Records that share an explicit `factKey` but contain different facts are surface
 ## Current implementation boundary
 
 This phase adds tier-aware ranking, bounded retrieval, deduplication, provenance, conflict surfacing, and user-scoped episodic handoff storage. It does not yet provide a full user-facing memory editor, semantic embedding search, automatic fact verification, or automatic conflict resolution. Those require separate explicit product and safety decisions.
+
+## Team consensus and disagreement
+
+Critic responses are normalized into a bounded contract containing verdict, blocking status, confidence, evidence references, objections, and evidence gaps. Confidence is clamped to the 0–1 range and is reported as telemetry; it does not override the deterministic consensus gate.
+
+Consensus still requires a strict majority of valid accept votes and zero blocking or invalid reviews. The engine reports evidence coverage, mean confidence, deduplicated objections, evidence gaps, and explicit dissent. Missing evidence is visible rather than converted into a fabricated blocker or an automatic pass. Arbitration and synthesis receive the full bounded review history and are instructed to preserve unresolved disagreement.
