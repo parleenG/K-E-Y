@@ -114,7 +114,7 @@ export function createProviderRouter({
       return res.status(400).json({error:{code:'INVALID_ORGANIZATION',message:'Organization ID is invalid.'}});
     }
     const connectionId=randomUUID();
-    const encrypted=encryptProviderSecret(apiKey.trim());
+    const encrypted=encryptProviderSecret(apiKey.trim(),{workspaceId,connectionId});
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       // Lock the workspace row so simultaneous connection requests cannot oversubscribe its plan.
       const workspace=await db.query('SELECT plan_code FROM workspaces WHERE id=$1 FOR UPDATE',[workspaceId]);
@@ -158,7 +158,7 @@ export function createProviderRouter({
       return connection;
     });
     if(!existing) return res.status(404).json({error:{code:'CONNECTION_NOT_FOUND',message:'Provider connection not found.'}});
-    const encrypted=encryptProviderSecret(apiKey.trim());
+    const encrypted=encryptProviderSecret(apiKey.trim(),{workspaceId,connectionId:existing.id});
     const row=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db)=>{
       const result=await db.query(
         "UPDATE provider_connections SET secret_ciphertext=$3,secret_nonce=$4,secret_tag=$5,encryption_key_version=$6,status='needs_reconnect',last_validated_at=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id,workspace_id,provider,display_name,base_url,organization_id,status,last_validated_at,created_at,updated_at,true AS has_api_key",
@@ -259,7 +259,7 @@ export function createProviderRouter({
       const error=new Error('Reconnect and validate this provider before using it.');
       error.status=409;error.code='PROVIDER_NOT_VALIDATED';throw error;
     }
-    const secret=decryptProviderSecret(row);
+    const secret=decryptProviderSecret(row,{workspaceId,connectionId});
     return {row,secret,baseUrl:providerUrl(row)};
   }
 
