@@ -43,7 +43,9 @@ export function normalizeAgentCritique(result) {
     verdict,
     blocking: typeof parsed.blocking === 'boolean' ? parsed.blocking : verdict !== 'accept',
     objections: stringList(parsed.objections),
-    evidenceGaps: stringList(parsed.evidenceGaps)
+    evidenceGaps: stringList(parsed.evidenceGaps),
+    evidence: stringList(parsed.evidence, 4),
+    confidence: Number.isFinite(parsed.confidence) ? Math.max(0, Math.min(1, parsed.confidence)) : 0.5
   };
 }
 
@@ -55,16 +57,33 @@ export function evaluateAgentConsensus(reviews) {
   const threshold = Math.floor(count / 2) + 1;
   const acceptedVotes = normalized.filter((review) => review.valid && review.verdict === 'accept').length;
   const blockingReviews = normalized.filter((review) => !review.valid || review.blocking).length;
-  const objections = normalized.flatMap((review) => review.objections || []).slice(0, 24);
-  const evidenceGaps = normalized.flatMap((review) => review.evidenceGaps || []).slice(0, 24);
+  const objections = [...new Set(normalized.flatMap((review) => review.objections || []).map((item) => String(item).trim()).filter(Boolean))].slice(0, 24);
+  const evidenceGaps = [...new Set(normalized.flatMap((review) => review.evidenceGaps || []).map((item) => String(item).trim()).filter(Boolean))].slice(0, 24);
+  const evidenceReviews = normalized.filter((review) => review.valid && Array.isArray(review.evidence) && review.evidence.length > 0).length;
+  const confidenceValues = normalized.filter((review) => review.valid && Number.isFinite(review.confidence)).map((review) => Math.max(0, Math.min(1, review.confidence)));
+  const dissent = normalized.map((review, index) => ({
+    reviewer: index + 1,
+    verdict: review.verdict || 'invalid',
+    blocking: review.blocking !== false,
+    objections: (review.objections || []).slice(0, 6),
+    evidenceGaps: (review.evidenceGaps || []).slice(0, 6),
+    evidence: (review.evidence || []).slice(0, 4),
+    confidence: Number.isFinite(review.confidence) ? Math.max(0, Math.min(1, review.confidence)) : null
+  })).filter((review) => review.verdict !== 'accept' || review.blocking || review.evidenceGaps.length > 0);
+  const reached = count > 0 && acceptedVotes >= threshold && blockingReviews === 0;
   return {
-    reached: count > 0 && acceptedVotes >= threshold && blockingReviews === 0,
+    reached,
+    decision: count === 0 ? 'insufficient_reviews' : reached ? 'majority_accepted_with_no_blockers' : 'disputed_or_blocked',
     acceptedVotes,
     totalReviews: count,
     requiredVotes: threshold,
     blockingReviews,
+    evidenceReviews,
+    evidenceCoverage: count ? Number((evidenceReviews / count).toFixed(3)) : 0,
+    meanConfidence: confidenceValues.length ? Number((confidenceValues.reduce((sum, value) => sum + value, 0) / confidenceValues.length).toFixed(3)) : null,
     objections,
-    evidenceGaps
+    evidenceGaps,
+    dissent
   };
 }
 
@@ -185,7 +204,7 @@ export function createAgentTeamExecutor({ executeMember, emitProgress = async ()
       }));
       const reviewSettlements = await Promise.allSettled(reviewCalls.map(({ member, index }) => call('critic-' + (index + 1), member, [
         'Independently review the proposed work against the task and validation criteria.',
-        'Return ONLY JSON with keys verdict ("accept" or "revise"), blocking (boolean), objections (string array), and evidenceGaps (string array).',
+        'Return ONLY JSON with keys verdict ("accept" or "revise"), blocking (boolean), confidence (number 0 to 1), evidence (string array of concrete source/artifact references), objections (string array), and evidenceGaps (string array).',
         'Use verdict "revise" when a material issue remains. Set blocking true for any issue that prevents safe acceptance.',
         'Do not agree merely because another reviewer agrees.',
         'Task: ' + task.title,
