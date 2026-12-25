@@ -13,3 +13,8 @@ test('registration keeps the current age gate and sends date of birth for server
   assert.match(source, /dateOfBirth/);
   assert.match(source, /confirmed18Plus/);
 });
+
+test('registration surfaces safe server validation errors instead of masking them as password failures', () => {
+  assert.match(source, /const serverMessage = typeof data\?\.error\?\.message === 'string' \? data\.error\.message : ''/);
+  assert.match(source, /setErrorMsg\(serverMessage \|\| fallbackMessage\)/);
+});

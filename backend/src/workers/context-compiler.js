@@ -18,6 +18,7 @@ function sourceReference(item,taskKey,title) {
     source_type:safeText(item.source_type,80)||'task_dependency',
     authority:safeText(item.authority,80)||'task_output',
     verification_status:safeText(item.verification_status,80)||'not_applicable',
+    memory_tier:safeText(item.memory_tier,40)||null,
     source_run_id:safeText(item.source_run_id,80)||null,
     source_task_id:safeText(item.source_task_id,80)||null
   };
@@ -34,7 +35,7 @@ function excerpt(value,maxChars) {
 function relevanceScore(result,queryWords) {
   const titleWords=new Set(words(result.title+' '+result.task_key));
   const outputWords=new Set(words(result.output));
-  let score=0;
+  let score=({working:1200,episodic:500,project:250,workspace:150,user:100,agent:80}[result.memory_tier]||0);
   for(const word of queryWords) {
     if(titleWords.has(word)) score+=4;
     if(outputWords.has(word)) score+=1;
@@ -75,6 +76,7 @@ export function compileDependencyContext({
       task_key:taskKey,title,output,index,
       source_type:safeText(item.source_type,80),authority:safeText(item.authority,80),
       verification_status:safeText(item.verification_status,80),
+      memory_tier:safeText(item.memory_tier,40),
       source_run_id:safeText(item.source_run_id,80),source_task_id:safeText(item.source_task_id,80),
       sourceTruncated:item.output_truncated===true||item.outputTruncated===true,
       sources:[sourceReference(item,taskKey,title)]
@@ -89,7 +91,7 @@ export function compileDependencyContext({
   let truncatedCount=0;
 
   for(const item of candidates) {
-    const base={task_key:item.task_key,title:item.title,source_type:item.source_type||'task_dependency',authority:item.authority||'task_output',verification_status:item.verification_status||'not_applicable',sources:item.sources};
+    const base={task_key:item.task_key,title:item.title,source_type:item.source_type||'task_dependency',authority:item.authority||'task_output',verification_status:item.verification_status||'not_applicable',memory_tier:item.memory_tier||null,sources:item.sources};
     const overhead=JSON.stringify({...base,output:'',partial:false}).length+1;
     const available=budgetChars-usedChars-overhead;
     if(available<80) {

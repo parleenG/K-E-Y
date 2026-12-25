@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { withWorkspaceTransaction } from '../db/pool.js';
 import { isSafeProjectHandoff } from './context-memory.js';
+import { detectMemoryConflicts, rankMemoryCandidates } from './memory-intelligence.js';
 import { parseObjectivePlan } from './objective-planner.js';
 import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
 
@@ -102,31 +103,53 @@ export function createTaskWorker({
         [candidate.workspaceId,candidate.runId,task.id]
       );
       const memoryQuery=memorySearchQuery(task.title+' '+task.instructions);
-      const projectMemories=run.rows[0].project_id&&memoryQuery?await db.query(
-        `SELECT id,source_type,content,metadata,created_at
+      const memoryRows=memoryQuery?await db.query(
+        `SELECT id,scope,source_type,content,metadata,created_at
          FROM memory_items
-         WHERE workspace_id=$1 AND project_id=$2 AND scope='project'
+         WHERE workspace_id=$1
+           AND (
+             (scope='project' AND $2::uuid IS NOT NULL AND project_id=$2)
+             OR (scope='task' AND source_type='run_episode' AND owner_user_id=$3)
+           )
            AND (retention_expires_at IS NULL OR retention_expires_at>now())
            AND COALESCE(metadata->>'status','active') IN ('active','accepted')
            AND to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title',''))
-             @@ to_tsquery('simple',$3)
+             @@ to_tsquery('simple',$4)
          ORDER BY ts_rank_cd(
            to_tsvector('simple',COALESCE(content,'')||' '||COALESCE(metadata->>'title','')),
-           to_tsquery('simple',$3)
+           to_tsquery('simple',$4)
          ) DESC,updated_at DESC,id
-         LIMIT 12`,
-        [candidate.workspaceId,run.rows[0].project_id,memoryQuery]
+         LIMIT 24`,
+        [candidate.workspaceId,run.rows[0].project_id,candidate.userId,memoryQuery]
       ): {rows:[]};
-      const projectMemoryResults=projectMemories.rows.map(memory=>({
-        task_key:'project_memory_'+memory.id,
-        title:memory.metadata?.title||'Project memory',
+      const rankedMemories=rankMemoryCandidates({
+        items:memoryRows.rows,
+        query:task.title+' '+task.instructions,
+        limit:12
+      });
+      const projectMemoryResults=rankedMemories.map(memory=>({
+        task_key:memory.tier+'_memory_'+memory.id,
+        title:memory.title,
         output:memory.content,
-        source_type:memory.source_type,
-        authority:memory.metadata?.authority||'user_curated',
-        verification_status:memory.metadata?.verificationStatus||'user_curated',
-        source_run_id:memory.metadata?.runId||null,
-        source_task_id:memory.metadata?.taskId||null
+        source_type:memory.sourceType,
+        memory_tier:memory.tier,
+        authority:memory.authority,
+        verification_status:memory.verificationStatus,
+        source_run_id:memory.sourceRunId,
+        source_task_id:memory.sourceTaskId,
+        also_found_in:memory.alsoFoundIn,
+        fact_key:memory.factKey
       }));
+      const memoryConflicts=detectMemoryConflicts(rankedMemories);
+      if(memoryConflicts.length) projectMemoryResults.push({
+        task_key:'memory_conflict_report',
+        title:'Unresolved memory conflicts',
+        output:JSON.stringify(memoryConflicts),
+        source_type:'memory_conflict_report',
+        memory_tier:'project',
+        authority:'system_analysis',
+        verification_status:'unresolved'
+      });
       const agentSkills=task.assigned_agent_id?await db.query(
         "SELECT e.name,e.description,e.manifest_content FROM public.agent_skill_assignments a JOIN public.workspace_extensions e ON e.workspace_id=a.workspace_id AND e.id=a.extension_id WHERE a.workspace_id=$1 AND a.agent_id=$2 AND a.status='active' AND e.status='saved' ORDER BY a.created_at,a.id LIMIT 4",
         [candidate.workspaceId,task.assigned_agent_id]
@@ -136,7 +159,7 @@ export function createTaskWorker({
       if(!updated.rowCount) return null;
       await db.query("UPDATE runs SET status='running',started_at=COALESCE(started_at,now()),updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status IN ('queued','planning','running')",[candidate.workspaceId,candidate.runId]);
       await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.started','Task started: '+task.title,{workerId,attempt:updated.rows[0].attempt_count}]);
-      return {...task,dependencyResults:dependencies.rows,projectMemoryResults,agentSkills:agentSkills.rows,executionContext:run.rows[0].input?.executionContext||null,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
+      return {...task,dependencyResults:dependencies.rows.map(item=>({...item,memory_tier:'working'})),projectMemoryResults,agentSkills:agentSkills.rows,executionContext:run.rows[0].input?.executionContext||null,attempt_count:updated.rows[0].attempt_count,max_attempts:updated.rows[0].max_attempts,leaseToken:updated.rows[0].lease_token};
     });
   }
 
@@ -179,6 +202,31 @@ export function createTaskWorker({
     await db.query(
       "INSERT INTO memory_items (id,workspace_id,project_id,owner_user_id,scope,source_type,content,metadata,retention_expires_at) VALUES ($1,$2,$3,$4,'project','agent_handoff',$5,$6,now()+interval '90 days')",
       [randomUUID(),candidate.workspaceId,projectId,candidate.userId,handoff,metadata]
+    );
+  }
+
+  async function saveRunEpisode(db,candidate,task,result,projectId) {
+    const handoff=typeof result?.handoff==='string'?result.handoff.trim():'';
+    if(!isSafeProjectHandoff(handoff)) return;
+    const duplicate=await db.query(
+      "SELECT id FROM memory_items WHERE workspace_id=$1 AND owner_user_id=$2 AND scope='task' AND source_type='run_episode' AND metadata->>'runId'=$3 AND metadata->>'taskId'=$4 LIMIT 1",
+      [candidate.workspaceId,candidate.userId,candidate.runId,task.id]
+    );
+    if(duplicate.rowCount) return;
+    const metadata={
+      title:String(task.title||'Run episode').slice(0,160),
+      category:'execution',
+      status:'active',
+      authority:'agent_generated',
+      verificationStatus:'unverified',
+      runId:candidate.runId,
+      taskId:task.id,
+      taskKey:task.task_key,
+      projectId:projectId||null
+    };
+    await db.query(
+      "INSERT INTO memory_items (id,workspace_id,project_id,owner_user_id,scope,source_type,content,metadata,retention_expires_at) VALUES ($1,$2,$3,$4,'task','run_episode',$5,$6,now()+interval '30 days')",
+      [randomUUID(),candidate.workspaceId,projectId||null,candidate.userId,handoff,metadata]
     );
   }
 
@@ -332,6 +380,15 @@ export function createTaskWorker({
               plannerModel
             }]
           );
+        }
+        await db.query('SAVEPOINT episodic_memory_handoff');
+        try {
+          await saveRunEpisode(db,candidate,task,result,run.rows[0].project_id);
+          await db.query('RELEASE SAVEPOINT episodic_memory_handoff');
+        } catch(error) {
+          await db.query('ROLLBACK TO SAVEPOINT episodic_memory_handoff');
+          await db.query('RELEASE SAVEPOINT episodic_memory_handoff');
+          logger.error('KEY worker episodic memory write failed',{runId:candidate.runId,taskId:task.id,code:failure(error).code});
         }
         if(run.rows[0].project_id) {
           await db.query('SAVEPOINT project_memory_handoff');

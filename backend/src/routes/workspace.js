@@ -68,7 +68,7 @@ function validateAgentInput(body,{partial=false,current=null}={}){
 export function createWorkspaceRouter({production=false,webOrigin='http://localhost:5173',databaseContext={withUserTransaction,withWorkspaceTransaction}}={}){
   const router=Router();
   const authenticate=createAuthMiddleware({production,databaseContext});
-  function checkOrigin(req){const origin=req.get('origin');if((production&&!origin)||(origin&&origin!==webOrigin))throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');}
+  function checkOrigin(req){const origin=req.get('origin');if((production&&!origin)||(origin&&!(Array.isArray(webOrigin)?webOrigin.includes(origin):origin===webOrigin)))throw apiError(403,'ORIGIN_NOT_ALLOWED','Request origin is not allowed.');}
   router.get('/projects',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth)return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     const workspaceId=req.query.workspaceId;validateWorkspace(workspaceId);

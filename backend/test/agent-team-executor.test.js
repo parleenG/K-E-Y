@@ -203,3 +203,35 @@ test('agent team passes structured handoffs between planner, executor, critics a
   assert.match(synthesizer.prompt,/Planner handoff:/);
   assert.match(synthesizer.prompt,/Executor handoff:/);
 });
+
+
+test('critic evidence and confidence are normalized and dissent remains explicit',()=>{
+  const review=normalizeAgentCritique({text:JSON.stringify({
+    verdict:'revise',blocking:false,confidence:1.7,
+    evidence:['src/auth.js','test/auth.test.js'],
+    objections:['Token expiry is not covered.'],evidenceGaps:['No expiry test']
+  })});
+  assert.equal(review.confidence,1);
+  assert.deepEqual(review.evidence,['src/auth.js','test/auth.test.js']);
+  const result=evaluateAgentConsensus([
+    {...review,confidence:0.9},
+    {valid:true,verdict:'accept',blocking:false,objections:[],evidenceGaps:[],evidence:['docs/security.md'],confidence:0.8},
+    {valid:true,verdict:'accept',blocking:false,objections:[],evidenceGaps:[],evidence:[],confidence:0.7}
+  ]);
+  assert.equal(result.reached,true);
+  assert.equal(result.evidenceReviews,2);
+  assert.equal(result.evidenceCoverage,0.667);
+  assert.equal(result.meanConfidence,0.8);
+  assert.equal(result.dissent.length,1);
+  assert.equal(result.dissent[0].verdict,'revise');
+});
+
+test('consensus reports insufficient evidence coverage without inventing a blocker',()=>{
+  const result=evaluateAgentConsensus([
+    {valid:true,verdict:'accept',blocking:false,objections:[],evidenceGaps:[]},
+    {valid:true,verdict:'accept',blocking:false,objections:[],evidenceGaps:[]}
+  ]);
+  assert.equal(result.reached,true);
+  assert.equal(result.evidenceCoverage,0);
+  assert.equal(result.decision,'majority_accepted_with_no_blockers');
+});
