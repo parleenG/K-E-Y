@@ -156,10 +156,10 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
       buildTarget:rawContext.buildTarget&&typeof rawContext.buildTarget==='object'?{
         title:typeof rawContext.buildTarget.title==='string'?rawContext.buildTarget.title.slice(0,160):'',
         currentVersion:Number.isInteger(rawContext.buildTarget.currentVersion)?rawContext.buildTarget.currentVersion:1,
-        htmlDoc:typeof rawContext.buildTarget.htmlDoc==='string'?rawContext.buildTarget.htmlDoc.slice(0,30000):'',
-        sourceFiles:Array.isArray(rawContext.buildTarget.sourceFiles)?rawContext.buildTarget.sourceFiles.slice(0,8).map(file=>({
+        htmlDoc:typeof rawContext.buildTarget.htmlDoc==='string'?rawContext.buildTarget.htmlDoc.slice(0,25000):'',
+        sourceFiles:Array.isArray(rawContext.buildTarget.sourceFiles)?rawContext.buildTarget.sourceFiles.slice(0,5).map(file=>({
           path:typeof file?.path==='string'?file.path.slice(0,180):'',
-          content:typeof file?.content==='string'?file.content.slice(0,3000):''
+          content:typeof file?.content==='string'?file.content.slice(0,2000):''
         })): []
       }:null
     };
