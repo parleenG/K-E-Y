@@ -234,7 +234,8 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  const plan={version:1,tasks:[
   {key:'research',title:'Research',instructions:'Collect evidence.',dependsOn:[],requiredCapabilities:['research'],complexity:'high'},
   {key:'analysis',title:'Analyze',instructions:'Analyze research.',dependsOn:['research'],requiredCapabilities:['analysis'],complexity:'medium'},
-  {key:'review',title:'Independent review',instructions:'Challenge the analysis.',dependsOn:['analysis'],requiredCapabilities:['verification'],complexity:'high',teamRequired:true}
+  {key:'review',title:'Independent review',instructions:'Challenge the analysis.',dependsOn:['analysis'],requiredCapabilities:['verification'],complexity:'high',teamRequired:true},
+  {key:'final_synthesis',title:'Final deliverable',instructions:'Combine all validated work into the final result.',dependsOn:['review'],requiredCapabilities:['synthesis'],complexity:'high'}
  ]};
  const db={
   async query(sql,params){
@@ -257,7 +258,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
     {id:'team-synth',role:'synthesizer',provider_connection_id:'team-synth-provider',model_id:'synth-v2',capability_tags:[],configuration:{}},
     {id:'team-arbiter',role:'arbiter',provider_connection_id:'team-arbiter-provider',model_id:'arbiter-v2',capability_tags:[],configuration:{}}
    ],rowCount:7};
-   if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{open:3,failed:0}],rowCount:1};
+   if(sql.includes('SELECT COUNT(*) FILTER')) return {rows:[{open:4,failed:0}],rowCount:1};
    return {rows:[],rowCount:1};
   }
  };
@@ -270,7 +271,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  const processed=await worker.processCandidate({userId:'user-1',workspaceId:'workspace-1',runId:'run-1'});
  assert.equal(processed,true);
  const inserts=statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_tasks'));
- assert.equal(inserts.length,3);
+ assert.equal(inserts.length,4);
  assert.deepEqual(inserts.map(entry=>({key:entry.params[3],agent:entry.params[7],provider:entry.params[8],input:entry.params[9]})),[
   {key:'research',agent:'research-agent',provider:'research-provider',input:{modelId:'research-model',fallbackRoutes:[],requiredCapabilities:['research'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}},
   {key:'analysis',agent:'analysis-agent',provider:'analysis-provider',input:{modelId:'analysis-model',fallbackRoutes:[],requiredCapabilities:['analysis'],complexity:'medium',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}},
@@ -281,9 +282,10 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
    synthesizer:{role:'synthesizer',providerConnectionId:'team-synth-provider',modelId:'synth-v2',instructions:''},
    arbiter:{role:'arbiter',providerConnectionId:'team-arbiter-provider',modelId:'arbiter-v2',instructions:''},
    maxRounds:1,sharedContext:''
-  },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection'}}
+  },autoRouted:true,routingSource:'workspace_agent_team_roles',plannerProviderConnectionId:'planner-connection'}},
+  {key:'final_synthesis',agent:null,provider:'planner-connection',input:{modelId:'planner-model',fallbackRoutes:[],requiredCapabilities:['synthesis'],complexity:'high',teamRecommended:false,teamSelected:false,autoRouted:true,routingSource:'workspace_agent_capabilities',plannerProviderConnectionId:'planner-connection'}}
  ]);
- assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,2);
+ assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.sql.includes("'run.plan_created'")));
 });
 
