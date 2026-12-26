@@ -3663,13 +3663,6 @@ function MyBuildsWorkspace({
 
 function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, onOpenGuide, workspaceId, authUser }) {
   useEffect(() => {
-    if (isOpen && initialProviderType && PROVIDER_TEMPLATES[initialProviderType]) {
-      setSelectedTypeId(initialProviderType);
-      setKeyInput('');
-    }
-  }, [isOpen, initialProviderType]);
-
-  useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
     if (!hasLegacy) return;
@@ -4055,6 +4048,13 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
   const [selectedTypeId, setSelectedTypeId] = useState(initialProviderType);
   const [keyInput, setKeyInput] = useState('');
   const [probing, setProbing] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialProviderType && PROVIDER_TEMPLATES[initialProviderType]) {
+      setSelectedTypeId(initialProviderType);
+      setKeyInput('');
+    }
+  }, [isOpen, initialProviderType]);
 
   useEffect(() => {
     if (!authUser?.id) return;
