@@ -4226,6 +4226,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             aria-label={`${activeTpl.name} API key`}
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
+            autoFocus
             placeholder={
               activeTpl.supportsZeroKeyRuntime
                 ? 'Optional BYOK key (or verify default runtime)'
@@ -4272,6 +4273,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
               <button
                 type="button"
                 onClick={async () => {
+                  if (!window.confirm(`Permanently delete the saved ${activeTpl.name} API key from this workspace?`)) return;
                   if (existing.serverConnectionId) {
                     try {
                       const response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE', credentials: 'include' });
