@@ -3663,6 +3663,13 @@ function MyBuildsWorkspace({
 
 function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, emitEvent, onOpenVault, onOpenGuide, workspaceId, authUser }) {
   useEffect(() => {
+    if (isOpen && initialProviderType && PROVIDER_TEMPLATES[initialProviderType]) {
+      setSelectedTypeId(initialProviderType);
+      setKeyInput('');
+    }
+  }, [isOpen, initialProviderType]);
+
+  useEffect(() => {
     if (!authUser?.id) return;
     const hasLegacy = providers.some((provider) => provider.encryptedKey && !provider.serverConnectionId);
     if (!hasLegacy) return;
@@ -3969,7 +3976,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Providers & runtimes</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Connect the models and agent tools you already use. Provider keys are encrypted at rest on your server and remain connected until you replace or remove them.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={onOpenVault} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Provider vault</button></div>
+        <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={onOpenGuide} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><CircleHelp className="h-4 w-4 text-slate-500" /> Connection guide</button><button type="button" onClick={() => onOpenVault(selectedTemplate.id)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"><Key className="h-4 w-4 text-slate-500" /> Connect API key</button></div>
       </header>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -3991,7 +3998,7 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
                 const selected = tpl.id === selectedTemplate.id;
                 const healthy = conn && conn.enabled && ['connected', 'tested'].includes(conn.status);
                 const count = conn ? (conn.models || []).filter((model) => model.enabled !== false).length : tpl.models.length;
-                return <button key={tpl.id} type="button" onClick={() => setSelectedTypeId(tpl.id)} aria-current={selected ? 'true' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selected ? 'border-slate-300 bg-white shadow-sm ring-1 ring-slate-200' : 'border-transparent hover:border-slate-200 hover:bg-white'}`}>
+                return <button key={tpl.id} type="button" onClick={() => { setSelectedTypeId(tpl.id); onOpenVault(tpl.id); }} aria-current={selected ? 'true' : undefined} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selected ? 'border-slate-300 bg-white shadow-sm ring-1 ring-slate-200' : 'border-transparent hover:border-slate-200 hover:bg-white'}`}>
                   <ProviderBrandLogo typeId={tpl.id} size="md" />
                   <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{tpl.name}</span><span className="mt-0.5 block text-[11px] text-slate-500">{count} model{count === 1 ? '' : 's'} · {tpl.type === 'agent_runtime' ? 'Agent runtime' : tpl.type === 'local' ? 'Local runtime' : 'Cloud provider'}</span></span>
                   {healthy ? <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Connected</span> : conn ? <span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Paused</span> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
@@ -4002,20 +4009,31 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
           </aside>
 
           <main className="min-w-0 p-4 sm:p-6">
-            <form onSubmit={handleSaveAndVerify} className="space-y-5">
+            <div className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3"><ProviderBrandLogo typeId={selectedTemplate.id} size="lg" /><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold tracking-tight text-slate-950">{selectedTemplate.name}</h2><span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-600">{selectedTemplate.protocol}</span></div><p className="mt-1 max-w-xl text-xs leading-5 text-slate-500">{selectedTemplate.description}</p></div></div>
+                <div className="flex min-w-0 items-center gap-3">
+                  <ProviderBrandLogo typeId={selectedTemplate.id} size="lg" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-semibold tracking-tight text-slate-950">{selectedTemplate.name}</h2>
+                      <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-600">{selectedTemplate.protocol}</span>
+                    </div>
+                    <p className="mt-1 max-w-xl text-xs leading-5 text-slate-500">{selectedTemplate.description}</p>
+                  </div>
+                </div>
                 <a href={selectedTemplate.docsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50">Official docs <ArrowUpRight className="h-3.5 w-3.5" /></a>
               </div>
-              {connectedProvider && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3"><div className="flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="font-semibold text-emerald-900">{connectedProvider.status === 'needs_reconnect' ? 'Reconnect required' : connectedProvider.enabled ? 'Connection enabled' : 'Connection paused'}</span>{connectedProvider.lastLatencyMs != null && <span className="text-emerald-800/70">{connectedProvider.lastLatencyMs} ms last check</span>}</div><div className="flex items-center gap-2"><button type="button" onClick={handleToggleProvider} disabled={connectedProvider.status === 'needs_reconnect'} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800 disabled:opacity-50">{connectedProvider.enabled ? 'Pause connection' : 'Enable connection'}</button><button type="button" onClick={handleDisconnect} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100">Disconnect</button></div></div>}
-              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-2">
-                <div className="sm:col-span-2"><div className="text-xs font-semibold text-slate-900">Connection credentials</div><p className="mt-1 text-[11px] leading-5 text-slate-500">Use your own provider account and credentials. K.E.Y. does not pool or share provider quotas.</p></div>
-                <label className="block min-w-0 text-xs font-medium text-slate-700 sm:col-span-2">API key<input type="password" autoComplete="off" value={apiKeyInput} onChange={(event) => setApiKeyInput(event.target.value)} placeholder={connectedProvider?.maskedKey ? `Connection status · ${connectedProvider.maskedKey}` : selectedTemplate.supportsZeroKeyRuntime ? 'Optional for this local runtime' : 'Paste your provider API key'} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" /><span className="mt-1.5 block text-[10px] font-normal leading-5 text-slate-500">Sent to the K.E.Y. backend, encrypted at rest with the server-side master key, and never stored in browser storage.</span></label>
-                <label className="block min-w-0 text-xs font-medium text-slate-700">Provider endpoint<input type="url" required readOnly value={baseUrlInput} onChange={(event) => setBaseUrlInput(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2.5 font-mono text-[11px] text-slate-600 outline-none" /></label>
-                {selectedTemplate.id === 'openai' && <label className="block min-w-0 text-xs font-medium text-slate-700">Organization ID <span className="font-normal text-slate-400">(optional)</span><input type="text" value={orgIdInput} onChange={(event) => setOrgIdInput(event.target.value)} placeholder="org-..." className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-slate-400" /></label>}
-                <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span className="text-[10px] text-slate-500">Credentials are scoped to this workspace.</span><div className="flex flex-wrap items-center gap-2">{selectedTemplate.supportsDiscovery && <button type="button" disabled={discovering} onClick={handleDiscoverModels} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50">{discovering ? 'Discovering…' : 'Discover models'}</button>}<button type="submit" disabled={testing} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50">{testing ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}{testing ? 'Validating & saving…' : connectedProvider?.status === 'needs_reconnect' || connectedProvider?.status === 'disabled' ? 'Reconnect provider' : connectedProvider ? 'Update provider connection' : 'Connect provider'}</button></div></div>
+              {connectedProvider && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-3"><div className="flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-500" /><span className="font-semibold text-emerald-900">{connectedProvider.status === 'needs_reconnect' ? 'Reconnect required' : connectedProvider.enabled ? 'Connection enabled' : 'Connection paused'}</span>{connectedProvider.lastLatencyMs != null && <span className="text-emerald-800/70">{connectedProvider.lastLatencyMs} ms last check</span>}</div><div className="flex items-center gap-2"><button type="button" onClick={handleToggleProvider} disabled={connectedProvider.status === 'needs_reconnect'} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-emerald-800 disabled:opacity-50">{connectedProvider.enabled ? 'Pause connection' : 'Enable connection'}</button><button type="button" onClick={handleDisconnect} className="rounded-lg px-2 py-1.5 text-[11px] font-medium text-rose-700 hover:bg-rose-100">Delete connection</button></div></div>}
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">{connectedProvider?.serverConnectionId ? 'Manage API key and connection' : 'Connect your provider account'}</div>
+                  <p className="mt-1 text-xs leading-5 text-slate-500">Add or replace your API key in a secure popup. Disconnect without deleting the key, or permanently delete the saved credential. Keys are encrypted by the K.E.Y. backend and never stored in browser storage.</p>
+                </div>
+                <button type="button" onClick={() => onOpenVault(selectedTemplate.id)} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700">
+                  <Key className="h-3.5 w-3.5" /> {connectedProvider?.serverConnectionId ? 'Manage connection' : 'Connect API key'}
+                </button>
               </div>
-            </form>
+            </div>
             <section className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3"><div><h3 className="text-sm font-semibold text-slate-900">Model routing</h3><p className="mt-0.5 text-[11px] text-slate-500">{activeModelsList.length} catalogue / discovered models · enable only the models you want K.E.Y. to route to.</p></div><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{activeModelsList.filter((model) => model.enabled !== false).length} enabled</span></div>
               <div className="divide-y divide-slate-100">{activeModelsList.map((model) => {const enabled = model.enabled !== false;return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-slate-50/70"><div className="min-w-0 flex-1"><div className="truncate font-mono text-xs font-semibold text-slate-900">{model.id}</div><div className="mt-1 text-[10px] text-slate-500">{model.name || 'Custom model'} · {model.contextWindow ? `${Math.round(model.contextWindow / 1024)}k context` : 'Context not reported'}</div></div><span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">{model.tier || 'custom'}</span><span className="w-28 text-right text-[10px] tabular-nums text-slate-500">'Server catalogue'</span><button type="button" onClick={() => handleToggleModel(model.id)} aria-pressed={enabled} className={`min-w-[76px] rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold transition ${enabled ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-white text-slate-500'}`}>{enabled ? 'Enabled' : 'Disabled'}</button></div>;})}{activeModelsList.length === 0 && <div className="px-4 py-7 text-center text-xs text-slate-500">No models listed yet. Connect this provider and use model discovery where supported.</div>}</div>
@@ -4033,8 +4051,8 @@ function ProvidersAndIntegrationsStudio({ providers, setProviders, showToast, em
 // 13. BYOK PROVIDER VAULT MODAL & COMMAND PALETTE MODAL
 // ============================================================================
 
-function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToast, sessionMetrics, workspaceId, authUser }) {
-  const [selectedTypeId, setSelectedTypeId] = useState('openai');
+function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToast, sessionMetrics, workspaceId, authUser, initialProviderType = 'openai' }) {
+  const [selectedTypeId, setSelectedTypeId] = useState(initialProviderType);
   const [keyInput, setKeyInput] = useState('');
   const [probing, setProbing] = useState(false);
 
@@ -4078,7 +4096,7 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
 
   if (!isOpen) return null;
 
-  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral'];
+  const quickTypes = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'openrouter', 'xai', 'perplexity'];
   const activeTpl = PROVIDER_TEMPLATES[selectedTypeId] || PROVIDER_TEMPLATES.openai;
   const existing = providers.find((p) => p.typeId === activeTpl.id);
 
@@ -4204,6 +4222,8 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
 
           <input
             type="password"
+            autoComplete="new-password"
+            aria-label={`${activeTpl.name} API key`}
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder={
@@ -4214,7 +4234,40 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white font-mono text-xs focus:border-blue-500 focus:outline-none"
           />
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              {existing?.serverConnectionId && (
+                <button
+                  type="button"
+                  disabled={probing}
+                  onClick={async () => {
+                    setProbing(true);
+                    try {
+                      const action = existing.status === 'connected' ? 'disable' : 'enable';
+                      const response = await fetch(`/api/v1/providers/${encodeURIComponent(existing.serverConnectionId)}/${action}`, {
+                        method: 'POST', credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId })
+                      });
+                      const saved = await readProviderApiResponse(response);
+                      if (action === 'enable') {
+                        const probe = await ProviderAdapter.testConnection(mapServerProvider(saved.connection, existing));
+                        setProviders((prev) => upsertServerProvider(prev, probe.connection || saved.connection));
+                        showToast(`${activeTpl.name} reconnected and validated.`, 'success');
+                      } else {
+                        setProviders((prev) => upsertServerProvider(prev, saved.connection));
+                        showToast(`${activeTpl.name} disconnected. Its encrypted key is retained.`, 'info');
+                      }
+                    } catch (err) {
+                      showToast(err.message || 'Unable to update provider connection.', 'error');
+                    } finally {
+                      setProbing(false);
+                    }
+                  }}
+                  className="text-slate-300 hover:text-white text-[11px] disabled:opacity-50"
+                >
+                  {existing.status === 'connected' ? 'Disconnect' : 'Reconnect'}
+                </button>
+              )}
             {existing ? (
               <button
                 type="button"
@@ -4233,18 +4286,19 @@ function ProviderVaultModal({ isOpen, onClose, providers, setProviders, showToas
                 }}
                 className="text-rose-400 hover:underline text-[11px]"
               >
-                Delete Key
+                Delete permanently
               </button>
             ) : (
-              <span className="text-[11px] text-slate-500">Credential encryption on save</span>
+              <span className="text-[11px] text-slate-500">Encrypted before storage</span>
             )}
+            </div>
 
             <button
               type="submit"
               disabled={probing}
               className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition disabled:opacity-50"
             >
-              {probing ? 'Saving...' : 'Save Securely'}
+              {probing ? 'Connecting...' : existing?.serverConnectionId ? (keyInput.trim() ? 'Replace key & connect' : 'Connect securely') : 'Connect securely'}
             </button>
           </div>
         </form>
@@ -4924,6 +4978,11 @@ function KEYOSApp() {
   const mobileNavPanelRef = useRef(null);
   const mobileNavCloseRef = useRef(null);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultProviderType, setVaultProviderType] = useState('openai');
+  const openProviderVault = (providerType = 'openai') => {
+    setVaultProviderType(PROVIDER_TEMPLATES[providerType] ? providerType : 'openai');
+    setVaultOpen(true);
+  };
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -6686,7 +6745,7 @@ function KEYOSApp() {
           )}
           <button
             type="button"
-            onClick={() => setVaultOpen(true)}
+            onClick={() => openProviderVault('openai')}
             className="w-full flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition"
           >
             <Key className="w-3.5 h-3.5 text-blue-400 shrink-0" />
@@ -6773,7 +6832,7 @@ function KEYOSApp() {
 
             <button
               type="button"
-              onClick={() => setVaultOpen(true)}
+              onClick={() => openProviderVault('openai')}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-slate-100/80 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
             >
               <Shield className="w-3.5 h-3.5 text-blue-600" />
@@ -6819,7 +6878,7 @@ function KEYOSApp() {
             eligibleModelCount={eligibleModelCount}
             sessionTokensTotal={Object.values(sessionMetrics).reduce((s, m) => s + (m.tokens || 0), 0)}
             onInspectTask={setInspectedTask}
-            onOpenVault={() => setVaultOpen(true)}
+            onOpenVault={openProviderVault}
           />
         ) : (
           <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
@@ -6986,7 +7045,7 @@ function KEYOSApp() {
                   setProviders={setProviders}
                   showToast={showToast}
                   emitEvent={(evt) => emitEvent({ projectId: activeProjectId, ...evt })}
-                  onOpenVault={() => setVaultOpen(true)}
+                  onOpenVault={openProviderVault}
                   onOpenGuide={() => setActiveTab('help')}
                 />
               )}
@@ -7162,7 +7221,7 @@ function KEYOSApp() {
                   authUser={authUser}
                   onAuthCleared={() => { setAuthUser(null); setRuns([]); }}
                   workspaceId={workspaceId}
-                  onOpenVault={() => setVaultOpen(true)}
+                  onOpenVault={openProviderVault}
                   showToast={showToast}
                 />
               )}
@@ -7223,6 +7282,7 @@ function KEYOSApp() {
 
       <ProviderVaultModal
         isOpen={vaultOpen}
+        initialProviderType={vaultProviderType}
         onClose={() => setVaultOpen(false)}
         providers={providers}
         setProviders={setProviders}
@@ -7248,7 +7308,7 @@ function KEYOSApp() {
         onNavigate={setActiveTab}
         projects={projects}
         onSelectProject={setActiveProjectId}
-        onOpenVault={() => setVaultOpen(true)}
+        onOpenVault={openProviderVault}
         onNewChat={handleNewChat}
       />
 
