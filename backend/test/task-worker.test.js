@@ -283,6 +283,8 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  ]);
  assert.deepEqual(routed[0].input.requiredCapabilities,['research']);
  assert.equal(routed[0].input.modelId,'research-model');
+ assert.deepEqual(routed[0].input.recommendedRoute,{providerConnectionId:'research-provider',modelId:'research-model',agentId:'research-agent'});
+ assert.equal(routed[0].input.routingMode,'auto');
  assert.deepEqual(routed[1].input.requiredCapabilities,['analysis']);
  assert.equal(routed[1].input.modelId,'analysis-model');
  assert.equal(routed[2].input.taskType,'agent_team');
@@ -296,6 +298,8 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  assert.equal(routed[3].input.maxSharedContextTokens,4000);
  assert.equal(statements.filter(entry=>entry.sql.startsWith('INSERT INTO run_task_dependencies')).length,3);
  assert.ok(statements.some(entry=>entry.params?.includes('run.plan_created')));
+ assert.ok(statements.some(entry=>entry.sql.includes("status='waiting_approval'")&&entry.params?.includes(4)));
+ assert.equal(inserts.every(entry=>entry.params[6]==='pending'),true);
 });
 
 test('worker schedules one bounded correction attempt for an invalid objective plan',async()=>{
