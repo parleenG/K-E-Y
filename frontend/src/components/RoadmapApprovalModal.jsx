@@ -104,6 +104,7 @@ export default function RoadmapApprovalModal({
                     {locked && <p className="mt-2 text-[11px] text-slate-500">This task has started; its current model is locked to protect the active attempt.</p>}
                     {!locked && routeValue === 'auto' && <p className="mt-2 text-[11px] text-slate-500">Recommended: {task.input?.recommendedRoute?.modelId || task.input?.modelId || 'Best eligible connected model'} · AUTO can be changed at any time before this task starts.</p>}
                     {!locked && routeValue !== 'auto' && currentOption && <p className="mt-2 text-[11px] text-slate-500">Manual assignment · {currentOption.agent.name}</p>}
+                    {!locked && routeValue !== 'auto' && task.input?.recommendedRoute?.agentTeam && <p className="mt-1 text-[11px] text-slate-500">This changes the task executor; the other specialist reviewers remain assigned. Switch back to AUTO to restore the full team recommendation.</p>}
                   </div>
                 </div>
               </article>
