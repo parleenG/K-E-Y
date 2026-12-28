@@ -84,11 +84,11 @@ test('critic selection prefers independent providers and models over repeated sa
  assert.equal(new Set(selected.map(item=>item.model_id)).size,3);
 });
 
-test('critic selection uses healthy route telemetry and excludes rate-limited models',()=>{
+test('critic selection ignores past success rates and excludes rate-limited models',()=>{
  const critics=[
-  {...agent('unhealthy','p1','model-a',[]),role:'critic'},
-  {...agent('healthy','p2','model-b',[]),role:'critic'},
-  {...agent('limited','p3','model-c',[]),role:'critic'}
+  {...agent('a-unhealthy','p1','model-a',[]),role:'critic'},
+  {...agent('z-healthy','p2','model-b',[]),role:'critic'},
+  {...agent('m-limited','p3','model-c',[]),role:'critic'}
  ];
  const selected=selectDiverseAgentsByRole(critics,{
   role:'critic',limit:3,
@@ -98,7 +98,7 @@ test('critic selection uses healthy route telemetry and excludes rate-limited mo
    'p3::model-c':{rateLimited:true}
   }
  });
- assert.deepEqual(selected.map(item=>item.id),['healthy','unhealthy']);
+ assert.deepEqual(selected.map(item=>item.id),['a-unhealthy','z-healthy']);
 });
 
 test('critic selection relaxes provider diversity only when the pool requires it',()=>{
@@ -111,12 +111,12 @@ test('critic selection relaxes provider diversity only when the pool requires it
 });
 
 
-test('core team roles prefer healthy routes and independent providers and models',()=>{
+test('core team roles ignore historical performance and preserve provider diversity',()=>{
  const agents=[
-  {...agent('planner-same','p1','model-a',[]),role:'planner'},
-  {...agent('planner-healthy','p2','model-b',[]),role:'planner'},
-  {...agent('executor-same','p1','model-a',[]),role:'executor'},
-  {...agent('executor-healthy','p3','model-c',[]),role:'executor'},
+  {...agent('planner-a','p1','model-a',[]),role:'planner'},
+  {...agent('planner-z','p2','model-b',[]),role:'planner'},
+  {...agent('executor-a','p3','model-c',[]),role:'executor'},
+  {...agent('executor-z','p4','model-f',[]),role:'executor'},
   {...agent('synth','p4','model-d',[]),role:'synthesizer'},
   {...agent('arbiter','p5','model-e',[]),role:'arbiter'}
  ];
@@ -127,7 +127,7 @@ test('core team roles prefer healthy routes and independent providers and models
  }});
  assert.deepEqual(
   [selected.planner.id,selected.executor.id,selected.synthesizer.id,selected.arbiter.id],
-  ['planner-healthy','executor-healthy','synth','arbiter']
+  ['planner-a','executor-a','synth','arbiter']
  );
  const members=Object.values(selected);
  assert.equal(new Set(members.map(item=>item.provider_connection_id)).size,4);
