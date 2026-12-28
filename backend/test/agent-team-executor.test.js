@@ -235,3 +235,20 @@ test('consensus reports insufficient evidence coverage without inventing a block
   assert.equal(result.evidenceCoverage,0);
   assert.equal(result.decision,'majority_accepted_with_no_blockers');
 });
+ 
+test('an accepted critic review with an explicit evidence gap blocks consensus',()=>{
+  const review=normalizeAgentCritique({text:JSON.stringify({
+    verdict:'accept',blocking:false,objections:[],evidenceGaps:['No reproducible test result'],
+    evidence:['src/worker.js']
+  })});
+  assert.equal(review.valid,true);
+  assert.equal(review.blocking,true);
+  const result=evaluateAgentConsensus([
+    review,
+    {valid:true,verdict:'accept',blocking:false,objections:[],evidenceGaps:[],evidence:['test/worker.test.js']}
+  ]);
+  assert.equal(result.reached,false);
+  assert.equal(result.acceptedVotes,2);
+  assert.equal(result.blockingReviews,1);
+  assert.deepEqual(result.evidenceGaps,['No reproducible test result']);
+});
