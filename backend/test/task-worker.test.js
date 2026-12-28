@@ -283,7 +283,7 @@ test('worker expands a validated objective plan into a workspace-scoped DAG and 
  ]);
  assert.deepEqual(routed[0].input.requiredCapabilities,['research']);
  assert.equal(routed[0].input.modelId,'research-model');
- assert.deepEqual(routed[0].input.recommendedRoute,{providerConnectionId:'research-provider',modelId:'research-model',agentId:'research-agent'});
+ assert.deepEqual(routed[0].input.recommendedRoute,{providerConnectionId:'research-provider',modelId:'research-model',agentId:'research-agent',agentTeam:null});
  assert.equal(routed[0].input.routingMode,'auto');
  assert.deepEqual(routed[1].input.requiredCapabilities,['analysis']);
  assert.equal(routed[1].input.modelId,'analysis-model');
