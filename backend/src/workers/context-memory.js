@@ -12,8 +12,8 @@ export function normalizeAgentHandoff(value) {
   if(typeof value!=='string'||!value.trim()) return null;
   const raw=value.trim();
   let parsed;
-  try { parsed=JSON.parse(raw); } catch { return raw.slice(0,MAX_HANDOFF_CHARS); }
-  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||parsed.version!==1) return raw.slice(0,MAX_HANDOFF_CHARS);
+  try { parsed=JSON.parse(raw); } catch { return null; }
+  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)||parsed.version!==1) return null;
   const normalized={
     version:1,
     summary:typeof parsed.summary==='string'?parsed.summary.trim().slice(0,180):'',
