@@ -399,6 +399,7 @@ export function createTaskWorker({
         }
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.completed','Task completed: '+task.title,{attempt:locked.rows[0].attempt_count}]);
         await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+          AND EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.status IN ('queued','running'))
           AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
           WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
       } else {
@@ -410,6 +411,7 @@ export function createTaskWorker({
           await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{verificationError,retryable:false}]);
           await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.verification_unavailable','Independent model review is unavailable; the completed deliverable will be preserved.',{error:verificationError}]);
           await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+          AND EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.status IN ('queued','running'))
             AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
             WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
         } else if(!retry) {
