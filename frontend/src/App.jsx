@@ -6515,6 +6515,29 @@ function KEYOSApp() {
 
   return (
     <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-white text-slate-900">
+      {!roadmapReview && (() => {
+        const activeRoadmapRun = runs.find((run) => run.id === activeRunId && run.backendRunId && ['waiting_approval', 'queued', 'running', 'verifying'].includes(run.status));
+        if (!activeRoadmapRun) return null;
+        return <button
+          type="button"
+          onClick={async () => {
+            try {
+              const snapshot = await fetch(`/api/v1/runs/${encodeURIComponent(activeRoadmapRun.backendRunId)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+              setRoadmapReview({
+                runId: activeRoadmapRun.backendRunId,
+                objective: activeRoadmapRun.objective,
+                status: snapshot.run.status,
+                tasks: (snapshot.tasks || []).map((row) => ({ ...row, id: row.task_key, backendTaskId: row.id, input: row.input || {}, assigned_provider_connection_id: row.assigned_provider_connection_id }))
+              });
+            } catch (error) {
+              showToast(error.message || 'Could not load task routing controls.', 'error');
+            }
+          }}
+          className="fixed bottom-5 right-5 z-[80] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-800 shadow-lg hover:bg-slate-50"
+        >
+          <Sliders className="w-3.5 h-3.5" /> Task models
+        </button>;
+      })()}
       {roadmapReview && <RoadmapApprovalModal
         roadmap={roadmapReview}
         agents={agents}
