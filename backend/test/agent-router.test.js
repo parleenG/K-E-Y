@@ -50,11 +50,12 @@ test('cost strategy never overrides capability-fit evidence with price alone',()
 
 test('runtime success history never promotes a weaker capability match',()=>{
  const agents=[
-  agent('broad','p1','model-broad',['coding']),
-  agent('specialist','p2','model-specialist',['coding','debugging'])
+  agent('broad','p1','model-broad',['coding'],{input_usd_per_million:0,output_usd_per_million:0}),
+  agent('specialist','p2','model-specialist',['coding','debugging'],{input_usd_per_million:20,output_usd_per_million:40})
  ];
  const result=rankSpecialistAgents(agents,{
   requiredCapabilities:['coding','debugging'],
+  routingStrategy:'cost',
   telemetry:{
    'p1::model-broad':{sampleCount:12,successRate:1,averageLatencyMs:100,consecutiveFailures:0},
    'p2::model-specialist':{sampleCount:12,successRate:0.1,averageLatencyMs:30000,consecutiveFailures:8}
