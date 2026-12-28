@@ -43,31 +43,26 @@ export function rankSpecialistAgents(agents=[],{
     if(matches===0) continue;
     const routeTelemetry=telemetry[agent.provider_connection_id+'::'+agent.model_id];
     if(routeTelemetry?.rateLimited) continue;
-    let score=matches*100;
-    if(routeTelemetry?.sampleCount>=3) {
-      score+=Math.round((routeTelemetry.successRate??0.5)*20);
-      if(routeTelemetry.consecutiveFailures>=3) score-=20;
-      if(Number.isFinite(routeTelemetry.averageLatencyMs)) {
-        if(routeTelemetry.averageLatencyMs<=1500) score+=8;
-        else if(routeTelemetry.averageLatencyMs<=4000) score+=5;
-        else if(routeTelemetry.averageLatencyMs>=20000) score-=8;
-      }
-    }
+    // Capability fit is the routing signal. Runtime telemetry may only suppress a temporarily rate-limited route.
+    const score=matches*100;
     const inputCost=Number(agent.input_usd_per_million);
     const outputCost=Number(agent.output_usd_per_million);
     const knownCost=agent.input_usd_per_million!==null&&agent.input_usd_per_million!==undefined
       &&agent.output_usd_per_million!==null&&agent.output_usd_per_million!==undefined
       &&Number.isFinite(inputCost)&&Number.isFinite(outputCost)&&inputCost>=0&&outputCost>=0;
-    if(routingStrategy==='cost'&&knownCost) {
-      const unitCost=inputCost+outputCost;
-      score+=Math.max(0,15-Math.log10(1+unitCost)*4);
-    }
-    if(routingStrategy==='quality'&&routeTelemetry?.sampleCount>=3) {
-      score+=Math.round((routeTelemetry.successRate??0.5)*15);
-    }
+    // Cost is retained as metadata for transparency, never used to outrank capability fit.
     candidates.push({agent,score,capabilityMatches:matches,knownCost,unitCost:knownCost?inputCost+outputCost:null,telemetry:routeTelemetry||null});
   }
-  candidates.sort((a,b)=>b.score-a.score||a.agent.id.localeCompare(b.agent.id));
+  candidates.sort((a,b)=>{
+    const capabilityOrder=b.score-a.score;
+    if(capabilityOrder) return capabilityOrder;
+    if(routingStrategy==='cost') {
+      const aCost=a.knownCost?a.unitCost:Number.POSITIVE_INFINITY;
+      const bCost=b.knownCost?b.unitCost:Number.POSITIVE_INFINITY;
+      if(aCost!==bCost) return aCost-bCost;
+    }
+    return a.agent.id.localeCompare(b.agent.id);
+  });
   const selected=candidates[0]||null;
   const fallbacks=[];
   const excluded=new Set(selected?[selected.agent.provider_connection_id]:[]);
@@ -100,11 +95,7 @@ export function selectDiverseAgentsByRole(agents=[],{
     .map(agent=>{
       const route=telemetry[agent.provider_connection_id+'::'+agent.model_id]||null;
       if(route?.rateLimited) return null;
-      const samples=Number(route?.sampleCount)||0;
-      const reliability=samples>=3?Math.round((Number(route.successRate)||0)*100)-(Number(route.consecutiveFailures)||0)*15:0;
-      const latency=Number(route?.averageLatencyMs);
-      const latencyBonus=Number.isFinite(latency)&&latency>0?Math.max(-15,Math.min(10,Math.round((4000-latency)/400))):0;
-      return {agent,score:reliability+latencyBonus};
+      return {agent,score:0};
     })
     .filter(Boolean)
     .sort((a,b)=>b.score-a.score||String(a.agent.id).localeCompare(String(b.agent.id)));
@@ -152,15 +143,7 @@ export function selectAgentTeamRoles(agents=[],{
       .map(agent=>{
         const route=telemetry[agent.provider_connection_id+'::'+agent.model_id]||null;
         if(route?.rateLimited) return null;
-        const samples=Number(route?.sampleCount)||0;
-        const reliability=samples>=3
-          ?Math.round((Number(route.successRate)||0)*100)-(Number(route.consecutiveFailures)||0)*15
-          :0;
-        const latency=Number(route?.averageLatencyMs);
-        const latencyBonus=Number.isFinite(latency)&&latency>0
-          ?Math.max(-15,Math.min(10,Math.round((4000-latency)/400)))
-          :0;
-        return {agent,score:reliability+latencyBonus};
+        return {agent,score:0};
       })
       .filter(Boolean)
       .sort((a,b)=>b.score-a.score||String(a.agent.id).localeCompare(String(b.agent.id)));

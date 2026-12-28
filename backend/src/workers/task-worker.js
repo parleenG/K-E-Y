@@ -334,6 +334,8 @@ export function createTaskWorker({
             const {item,id,agent,providerConnectionId,modelId,agentTeam,fallbackRoutes}=entry;
             const input={
               modelId,
+              recommendedRoute:{providerConnectionId,modelId,agentId:agent?.id||null,agentTeam:agentTeam||null},
+              routingMode:'auto',
               maxSharedContextTokens:item.key==='final_synthesis'?4000:2500,
               agentRole:agent?.role||'worker',
               agentName:typeof agent?.name==='string'?agent.name.slice(0,120):'Specialist',
@@ -350,7 +352,7 @@ export function createTaskWorker({
             };
             await db.query(
               'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_agent_id,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-              [id,candidate.workspaceId,candidate.runId,item.key,item.title,item.instructions,item.dependsOn.length?'pending':'ready',agent?.id||null,providerConnectionId,input,2]
+              [id,candidate.workspaceId,candidate.runId,item.key,item.title,item.instructions,'pending',agent?.id||null,providerConnectionId,input,2]
             );
           }
           for(const entry of planned) {
@@ -361,15 +363,16 @@ export function createTaskWorker({
               );
             }
           }
-          await db.query("UPDATE runs SET input=input || jsonb_build_object('taskCount',$3,'plannerStatus','completed'),status='running',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,planned.length]);
+          await db.query("UPDATE runs SET input=input || jsonb_build_object('taskCount',$3,'plannerStatus','completed','modelSelectionApproved',false),status='waiting_approval',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,planned.length]);
           await db.query(
             'INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',
-            [candidate.workspaceId,candidate.runId,'run.plan_created','K.E.Y created and validated a '+planned.length+'-task execution DAG.',{
+            [candidate.workspaceId,candidate.runId,'run.plan_created','K.E.Y created a '+planned.length+'-task execution roadmap. Review model assignments and approve to begin.',{
               taskCount:planned.length,dependencyCount:planned.reduce((count,entry)=>count+entry.item.dependsOn.length,0),
               parallelReadyCount:planned.filter(entry=>entry.item.dependsOn.length===0).length,
               agentAssignments:planned.filter(entry=>entry.agent).length,
               teamRecommendations:planned.filter(entry=>entry.item.teamRequired).length,
               teamAssignments:planned.filter(entry=>entry.agentTeam).length,
+              awaitingModelSelection:true,
               plannerModel
             }]
           );
@@ -396,6 +399,7 @@ export function createTaskWorker({
         }
         await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.completed','Task completed: '+task.title,{attempt:locked.rows[0].attempt_count}]);
         await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+          AND EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.status IN ('queued','running'))
           AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
           WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
       } else {
@@ -407,6 +411,7 @@ export function createTaskWorker({
           await db.query("UPDATE run_tasks SET status='completed',result=$3,next_attempt_at=NULL,lease_until=NULL,lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,task.id,{verificationError,retryable:false}]);
           await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[candidate.workspaceId,candidate.runId,task.id,'task.verification_unavailable','Independent model review is unavailable; the completed deliverable will be preserved.',{error:verificationError}]);
           await db.query(`UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending'
+          AND EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=t.workspace_id AND r.id=t.run_id AND r.status IN ('queued','running'))
             AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d JOIN run_tasks p ON p.workspace_id=d.workspace_id AND p.id=d.depends_on_task_id
             WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id AND p.status<>'completed')`,[candidate.workspaceId,candidate.runId]);
         } else if(!retry) {
@@ -433,6 +438,7 @@ export function createTaskWorker({
       }
       await db.query(
         `UPDATE run_queue q SET available_at=CASE
+          WHEN EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=q.workspace_id AND r.id=q.run_id AND r.status='waiting_approval') THEN now()+interval '365 days'
           WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
           WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
             SELECT min(t.next_attempt_at) FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()

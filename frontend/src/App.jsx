@@ -8,6 +8,7 @@ import './agent-teams.css';
 import HelpCenter from './HelpCenter.jsx';
 import ExtensionsMarketplace from './components/ExtensionsMarketplace.jsx';
 import AgentTeamsWorkspace from './components/AgentTeamsWorkspace.jsx';
+import RoadmapApprovalModal from './components/RoadmapApprovalModal.jsx';
 import { parseArtifactCodeBlocks, mergeBuildSourceFiles } from './lib/build-artifacts.js';
 import { createZipBlob } from './lib/zip.js';
 import { selectRelevantProjectMemories } from './lib/project-memory-context.js';
@@ -777,15 +778,6 @@ function sanitizeSandboxHtml(rawHtml) {
     html = `<!DOCTYPE html><html><head>${cspMeta}</head><body>${html}</body></html>`;
   }
   return html;
-}
-
-function isDirectResponseIntent(text, { attachments = [], buildUpdate = false } = {}) {
-  const value = String(text || '').trim();
-  if (!value || buildUpdate || isBuildIntentObjective(value)) return false;
-  if (value.length > 1400 || attachments.length > 2) return false;
-  const complexIntent = /\b(build|create an app|develop|implement|codebase|website|web app|application|multi[- ]?agent|orchestrat|architect|architecture|system design|debug|refactor|audit|research|thoroughly|comprehensively|deep research|comprehensive|compare in detail|step[- ]by[- ]step plan|roadmap|migration|integrat|deploy|production|analy[sz]e|investigat|write a full|generate a project|design a system|workflow|automate)\b/i;
-  if (complexIntent.test(value)) return false;
-  return true;
 }
 
 function isBuildIntentObjective(text) {
@@ -5016,6 +5008,7 @@ function KEYOSApp() {
 
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [activeRunId, setActiveRunId] = useState(null);
+  const [roadmapReview, setRoadmapReview] = useState(null);
 
   const [memories, setMemories] = useState(() => {
     try {
@@ -5254,6 +5247,8 @@ function KEYOSApp() {
         }
         if (serverAgents.length) setAgents(serverAgents.map((agent) => ({
           id: agent.id, name: agent.name, role: agent.role,
+          providerConnectionId: agent.providerConnectionId || agent.provider_connection_id || null,
+          modelId: agent.modelId || agent.model_id || null,
           runtimeType: agent.configuration?.runtimeType || 'native',
           description: agent.configuration?.description || '',
           capabilities: agent.capabilities || [],
@@ -5830,7 +5825,9 @@ function KEYOSApp() {
       );
       const providerTelemetry = buildProviderTelemetry(runs);
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
-      const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
+      // Every submitted objective receives a backend-generated roadmap and an explicit model review step.
+      // Atomic conversational requests are still planned as a one-work-task DAG plus final synthesis.
+      const directResponse = false;
       updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
@@ -6196,7 +6193,7 @@ function KEYOSApp() {
         const result = row.result && typeof row.result === 'object' ? row.result : {};
         const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
         const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
-        const actualModelId = result.model || template.modelId;
+        const actualModelId = result.model || row.input?.modelId || template.modelId;
         const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
         const inputTokens = usageReported ? result.inputTokens : null;
         const outputTokens = usageReported ? result.outputTokens : null;
@@ -6205,6 +6202,8 @@ function KEYOSApp() {
           ...template,
           id: row.task_key,
           backendTaskId: row.id,
+          input: row.input || {},
+          assigned_provider_connection_id: row.assigned_provider_connection_id || null,
           title: row.title,
           dependencies: (Array.isArray(row.dependencies) ? row.dependencies : []).map((dependencyId) => taskKeyById.get(dependencyId) || dependencyId),
           requiredCapabilities: Array.isArray(row.input?.requiredCapabilities) ? row.input.requiredCapabilities : (template.requiredCapabilities || []),
@@ -6243,6 +6242,14 @@ function KEYOSApp() {
         const inputTokens = reportedTasks.reduce((sum, task) => sum + task.inputTokens, 0);
         const outputTokens = reportedTasks.reduce((sum, task) => sum + task.outputTokens, 0);
         const totalCost = null;
+        setRoadmapReview((previous) => {
+          if (['waiting_approval', 'queued', 'running', 'verifying'].includes(snapshot.run.status)) {
+            if (previous?.runId === backendRunId || snapshot.run.status === 'waiting_approval') {
+              return { runId: backendRunId, objective, tasks: mappedTasks, status: snapshot.run.status };
+            }
+          }
+          return previous?.runId === backendRunId ? null : previous;
+        });
         updateRun({
           backendRunId,
           status: snapshot.run.status,
@@ -6349,6 +6356,8 @@ function KEYOSApp() {
           ? 'The direct response task completed without returning text.'
           : 'All tasks completed, but the final synthesis task returned no output.');
       }
+
+      setRoadmapReview((previous) => previous?.runId === backendRunId ? null : previous);
 
       const extractedBuild = extractRunnableBuildArtifact({
         objective,
@@ -6499,6 +6508,55 @@ function KEYOSApp() {
 
   return (
     <div className="key-app key-app--workspace h-screen w-screen max-w-full overflow-hidden flex flex-row bg-white text-slate-900">
+      {!roadmapReview && (() => {
+        const activeRoadmapRun = runs.find((run) => run.id === activeRunId && run.backendRunId && ['waiting_approval', 'queued', 'running', 'verifying'].includes(run.status));
+        if (!activeRoadmapRun) return null;
+        return <button
+          type="button"
+          onClick={async () => {
+            try {
+              const snapshot = await fetch(`/api/v1/runs/${encodeURIComponent(activeRoadmapRun.backendRunId)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+              setRoadmapReview({
+                runId: activeRoadmapRun.backendRunId,
+                objective: activeRoadmapRun.objective,
+                status: snapshot.run.status,
+                tasks: (snapshot.tasks || []).map((row) => ({ ...row, id: row.task_key, backendTaskId: row.id, input: row.input || {}, assigned_provider_connection_id: row.assigned_provider_connection_id }))
+              });
+            } catch (error) {
+              showToast(error.message || 'Could not load task routing controls.', 'error');
+            }
+          }}
+          className="fixed bottom-5 right-5 z-[80] inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-800 shadow-lg hover:bg-slate-50"
+        >
+          <Sliders className="w-3.5 h-3.5" /> Task models
+        </button>;
+      })()}
+      {roadmapReview && <RoadmapApprovalModal
+        roadmap={roadmapReview}
+        agents={agents}
+        providers={providers}
+        onClose={() => setRoadmapReview(null)}
+        onRouteChange={async (task, value) => {
+          const mode = value === 'auto' ? 'auto' : 'manual';
+          const [providerConnectionId, modelId] = mode === 'manual' ? value.split('::') : [null, null];
+          const response = await fetch(`/api/v1/runs/${encodeURIComponent(roadmapReview.runId)}/tasks/${encodeURIComponent(task.backendTaskId)}/route`, {
+            method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId, mode, providerConnectionId, modelId })
+          });
+          await readProviderApiResponse(response);
+          const refreshed = await fetch(`/api/v1/runs/${encodeURIComponent(roadmapReview.runId)}?workspaceId=${encodeURIComponent(workspaceId)}`, { credentials: 'include' }).then(readProviderApiResponse);
+          setRoadmapReview((previous) => previous?.runId === roadmapReview.runId ? { ...previous, tasks: refreshed.tasks.map((row) => ({ ...row, id: row.task_key, backendTaskId: row.id, input: row.input || {}, assigned_provider_connection_id: row.assigned_provider_connection_id })) } : previous);
+        }}
+        onApprove={async () => {
+          const response = await fetch(`/api/v1/runs/${encodeURIComponent(roadmapReview.runId)}/approve`, {
+            method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId })
+          });
+          await readProviderApiResponse(response);
+          setRoadmapReview((previous) => previous?.runId === roadmapReview.runId ? { ...previous, status: 'queued' } : previous);
+          showToast('Roadmap approved. K.E.Y is starting the task queue.', 'success');
+        }}
+      />}
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs lg:hidden"

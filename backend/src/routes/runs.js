@@ -350,6 +350,73 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
     return res.json({run:runSummary(result.run),tasks:result.tasks});
   }));
 
+
+  router.post('/:id/approve',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId}=req.body||{};validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)) throw apiError(400,'INVALID_RUN_ID','Run ID is invalid.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const run=await db.query('SELECT id,status,created_by FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
+      if(!run.rowCount) return null;
+      if(run.rows[0].created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the run creator or a workspace administrator can approve this roadmap.');
+      if(run.rows[0].status!=='waiting_approval') throw apiError(409,'ROADMAP_NOT_AWAITING_APPROVAL','This roadmap is no longer waiting for approval. Refresh the run to see its current state.');
+      const roots=await db.query("UPDATE run_tasks t SET status='ready',updated_at=now() WHERE t.workspace_id=$1 AND t.run_id=$2 AND t.status='pending' AND NOT EXISTS (SELECT 1 FROM run_task_dependencies d WHERE d.workspace_id=t.workspace_id AND d.task_id=t.id) RETURNING id",[workspaceId,req.params.id]);
+      await db.query("UPDATE runs SET status='queued',input=input || jsonb_build_object('modelSelectionApproved',true),updated_at=now() WHERE workspace_id=$1 AND id=$2",[workspaceId,req.params.id]);
+      await db.query("UPDATE run_queue SET available_at=now(),lease_until=NULL,leased_by=NULL WHERE workspace_id=$1 AND run_id=$2",[workspaceId,req.params.id]);
+      await db.query("INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,'run.approved',$3,$4)",[workspaceId,req.params.id,'Roadmap approved. K.E.Y is starting the selected tasks.',{readyTaskCount:roots.rowCount}]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.roadmap_approved','run',req.params.id,{readyTaskCount:roots.rowCount}]);
+      return {readyTaskCount:roots.rowCount};
+    });
+    if(!result) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    return res.json({status:'queued',...result});
+  }));
+
+  router.patch('/:id/tasks/:taskId/route',authenticate,asyncRoute(async(req,res)=>{
+    if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
+    checkOrigin(req);
+    const {workspaceId,mode='manual',providerConnectionId,modelId}=req.body||{};validateWorkspace(workspaceId);
+    if(!UUID.test(req.params.id)||!UUID.test(req.params.taskId)) throw apiError(400,'INVALID_TASK_ROUTE','Run or task ID is invalid.');
+    if(!['auto','manual'].includes(mode)) throw apiError(400,'INVALID_ROUTING_MODE','Choose AUTO or a specific connected model.');
+    const result=await databaseContext.withWorkspaceTransaction(req.auth.userId,workspaceId,async(db,membership)=>{
+      const run=await db.query('SELECT status,created_by FROM runs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[workspaceId,req.params.id]);
+      if(!run.rowCount) return null;
+      if(run.rows[0].created_by!==req.auth.userId&&membership.role!=='owner'&&membership.role!=='admin') throw apiError(403,'FORBIDDEN','Only the run creator or a workspace administrator can change task routing.');
+      if(!['waiting_approval','queued','running'].includes(run.rows[0].status)) throw apiError(409,'RUN_NOT_ACTIVE','Task routing can only be changed before the run is complete.');
+      const task=await db.query("SELECT id,status,input FROM run_tasks WHERE workspace_id=$1 AND run_id=$2 AND id=$3 FOR UPDATE",[workspaceId,req.params.id,req.params.taskId]);
+      if(!task.rowCount) throw apiError(404,'TASK_NOT_FOUND','Task not found in this run.');
+      if(!['pending','ready'].includes(task.rows[0].status)) throw apiError(409,'TASK_ALREADY_STARTED','This task has already started or completed. You can change routing for other tasks that have not started yet.');
+      let connectionId=null,selectedModel=null,agentId=null;
+      const input={...(task.rows[0].input||{})};
+      if(mode==='auto') {
+        const recommended=input.recommendedRoute;
+        if(recommended?.providerConnectionId&&recommended?.modelId) {
+          connectionId=recommended.providerConnectionId;selectedModel=recommended.modelId;agentId=recommended.agentId||null;
+        }
+        input.routingMode='auto';
+        if(recommended?.agentTeam) { input.taskType='agent_team'; input.agentTeam=recommended.agentTeam; }
+        delete input.routingOverride;
+      } else {
+        if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)||typeof modelId!=='string'||! /^[a-zA-Z0-9._:/-]{1,200}$/.test(modelId)) throw apiError(400,'INVALID_MODEL_ROUTE','Select a valid provider connection and model.');
+        const connection=await db.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND id=$2 AND status='connected'",[workspaceId,providerConnectionId]);
+        if(!connection.rowCount) throw apiError(409,'PROVIDER_NOT_READY','That provider is not connected in this workspace.');
+        const match=await db.query("SELECT id FROM agents WHERE workspace_id=$1 AND provider_connection_id=$2 AND model_id=$3 AND status NOT IN ('paused','disabled') ORDER BY (project_id IS NULL),updated_at DESC LIMIT 1",[workspaceId,providerConnectionId,modelId]);
+        connectionId=providerConnectionId;selectedModel=modelId;agentId=match.rows[0]?.id||null;
+        input.routingMode='manual';
+        if(input.taskType==='agent_team'&&input.agentTeam) {
+          input.agentTeam={...input.agentTeam,executor:{...input.agentTeam.executor,providerConnectionId:connectionId,modelId:selectedModel}};
+        }
+        input.routingOverride={providerConnectionId:connectionId,modelId:selectedModel};
+      }
+      await db.query('UPDATE run_tasks SET assigned_agent_id=$4,assigned_provider_connection_id=$5,input=$6,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND id=$3',[workspaceId,req.params.id,req.params.taskId,agentId,connectionId,{...input,modelId:selectedModel||input.modelId||null}]);
+      await db.query('INSERT INTO run_events (workspace_id,run_id,task_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.params.id,req.params.taskId,'task.route_changed',mode==='auto'?'Task routing set to AUTO.':'Task model assignment updated.',{mode,providerConnectionId:connectionId,modelId:selectedModel}]);
+      await db.query('INSERT INTO audit_logs (workspace_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES ($1,$2,$3,$4,$5,$6)',[workspaceId,req.auth.userId,'run.task_route_changed','run_task',req.params.taskId,{mode,providerConnectionId:connectionId,modelId:selectedModel}]);
+      return {taskId:req.params.taskId,mode,providerConnectionId:connectionId,modelId:selectedModel};
+    });
+    if(!result) return res.status(404).json({error:{code:'RUN_NOT_FOUND',message:'Run not found.'}});
+    return res.json(result);
+  }));
+
   router.post('/:id/cancel',authenticate,asyncRoute(async(req,res)=>{
     if(!req.auth) return res.status(401).json({error:{code:'UNAUTHENTICATED',message:'Sign in to continue.'}});
     checkOrigin(req);

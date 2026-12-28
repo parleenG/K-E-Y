@@ -37,7 +37,7 @@ test('agent ranking prioritizes capability match and excludes rate-limited route
  assert.deepEqual(result.fallbackAgents.map(item=>item.id),['general']);
 });
 
-test('cost routing rewards verified low prices but unknown prices are not treated as free',()=>{
+test('cost strategy never overrides capability-fit evidence with price alone',()=>{
  const agents=[
   agent('unknown','p1','m1',['coding']),
   agent('priced','p2','m2',['coding'],{input_usd_per_million:0.2,output_usd_per_million:0.4}),
@@ -46,6 +46,22 @@ test('cost routing rewards verified low prices but unknown prices are not treate
  const result=rankSpecialistAgents(agents,{requiredCapabilities:['coding'],routingStrategy:'cost'});
  assert.equal(result.selected.agent.id,'free');
  assert.equal(result.candidates.find(item=>item.agent.id==='unknown').knownCost,false);
+});
+
+test('runtime success history never promotes a weaker capability match',()=>{
+ const agents=[
+  agent('broad','p1','model-broad',['coding'],{input_usd_per_million:0,output_usd_per_million:0}),
+  agent('specialist','p2','model-specialist',['coding','debugging'],{input_usd_per_million:20,output_usd_per_million:40})
+ ];
+ const result=rankSpecialistAgents(agents,{
+  requiredCapabilities:['coding','debugging'],
+  routingStrategy:'cost',
+  telemetry:{
+   'p1::model-broad':{sampleCount:12,successRate:1,averageLatencyMs:100,consecutiveFailures:0},
+   'p2::model-specialist':{sampleCount:12,successRate:0.1,averageLatencyMs:30000,consecutiveFailures:8}
+  }
+ });
+ assert.equal(result.selected.agent.id,'specialist');
 });
 
 test('fallback agents are distinct provider connections and limited to three',()=>{
@@ -69,11 +85,11 @@ test('critic selection prefers independent providers and models over repeated sa
  assert.equal(new Set(selected.map(item=>item.model_id)).size,3);
 });
 
-test('critic selection uses healthy route telemetry and excludes rate-limited models',()=>{
+test('critic selection ignores past success rates and excludes rate-limited models',()=>{
  const critics=[
-  {...agent('unhealthy','p1','model-a',[]),role:'critic'},
-  {...agent('healthy','p2','model-b',[]),role:'critic'},
-  {...agent('limited','p3','model-c',[]),role:'critic'}
+  {...agent('a-unhealthy','p1','model-a',[]),role:'critic'},
+  {...agent('z-healthy','p2','model-b',[]),role:'critic'},
+  {...agent('m-limited','p3','model-c',[]),role:'critic'}
  ];
  const selected=selectDiverseAgentsByRole(critics,{
   role:'critic',limit:3,
@@ -83,7 +99,7 @@ test('critic selection uses healthy route telemetry and excludes rate-limited mo
    'p3::model-c':{rateLimited:true}
   }
  });
- assert.deepEqual(selected.map(item=>item.id),['healthy','unhealthy']);
+ assert.deepEqual(selected.map(item=>item.id),['a-unhealthy','z-healthy']);
 });
 
 test('critic selection relaxes provider diversity only when the pool requires it',()=>{
@@ -96,12 +112,12 @@ test('critic selection relaxes provider diversity only when the pool requires it
 });
 
 
-test('core team roles prefer healthy routes and independent providers and models',()=>{
+test('core team roles ignore historical performance and preserve provider diversity',()=>{
  const agents=[
-  {...agent('planner-same','p1','model-a',[]),role:'planner'},
-  {...agent('planner-healthy','p2','model-b',[]),role:'planner'},
-  {...agent('executor-same','p1','model-a',[]),role:'executor'},
-  {...agent('executor-healthy','p3','model-c',[]),role:'executor'},
+  {...agent('planner-a','p1','model-a',[]),role:'planner'},
+  {...agent('planner-z','p2','model-b',[]),role:'planner'},
+  {...agent('executor-a','p3','model-c',[]),role:'executor'},
+  {...agent('executor-z','p4','model-f',[]),role:'executor'},
   {...agent('synth','p4','model-d',[]),role:'synthesizer'},
   {...agent('arbiter','p5','model-e',[]),role:'arbiter'}
  ];
@@ -112,7 +128,7 @@ test('core team roles prefer healthy routes and independent providers and models
  }});
  assert.deepEqual(
   [selected.planner.id,selected.executor.id,selected.synthesizer.id,selected.arbiter.id],
-  ['planner-healthy','executor-healthy','synth','arbiter']
+  ['planner-a','executor-a','synth','arbiter']
  );
  const members=Object.values(selected);
  assert.equal(new Set(members.map(item=>item.provider_connection_id)).size,4);
