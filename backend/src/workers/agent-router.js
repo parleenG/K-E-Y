@@ -53,7 +53,16 @@ export function rankSpecialistAgents(agents=[],{
     // Cost is retained as metadata for transparency, never used to outrank capability fit.
     candidates.push({agent,score,capabilityMatches:matches,knownCost,unitCost:knownCost?inputCost+outputCost:null,telemetry:routeTelemetry||null});
   }
-  candidates.sort((a,b)=>b.score-a.score||a.agent.id.localeCompare(b.agent.id));
+  candidates.sort((a,b)=>{
+    const capabilityOrder=b.score-a.score;
+    if(capabilityOrder) return capabilityOrder;
+    if(routingStrategy==='cost') {
+      const aCost=a.knownCost?a.unitCost:Number.POSITIVE_INFINITY;
+      const bCost=b.knownCost?b.unitCost:Number.POSITIVE_INFINITY;
+      if(aCost!==bCost) return aCost-bCost;
+    }
+    return a.agent.id.localeCompare(b.agent.id);
+  });
   const selected=candidates[0]||null;
   const fallbacks=[];
   const excluded=new Set(selected?[selected.agent.provider_connection_id]:[]);
