@@ -3,7 +3,7 @@ import { withWorkspaceTransaction } from '../db/pool.js';
 import { isSafeProjectHandoff } from './context-memory.js';
 import { detectMemoryConflicts, rankMemoryCandidates } from './memory-intelligence.js';
 import { parseObjectivePlan } from './objective-planner.js';
-import { buildAgentTelemetry,rankSpecialistAgents } from './agent-router.js';
+import { buildAgentTelemetry,rankSpecialistAgents,selectDiverseAgentsByRole } from './agent-router.js';
 
 const RETRYABLE = new Set(['PROVIDER_UPSTREAM_ERROR','PROVIDER_TIMEOUT','PROVIDER_RATE_LIMITED','ETIMEDOUT','ECONNRESET']);
 const REPAIRABLE_PLAN_ERRORS=new Set(['PLAN_EMPTY','PLAN_INVALID_JSON','PLAN_INVALID_SHAPE','PLAN_INVALID_TASK','PLAN_INVALID_KEY','PLAN_INVALID_DEPENDENCY','PLAN_INVALID_CAPABILITY','PLAN_DEPENDENCY_CYCLE','PLAN_MISSING_SYNTHESIS','PLAN_INVALID_SYNTHESIS']);
@@ -305,11 +305,9 @@ export function createTaskWorker({
             if(item.teamRequired&&automaticTeamCount<MAX_AUTOMATIC_TEAMS_PER_RUN) {
               const planner=teamRole('planner'),executor=teamRole('executor');
               const synthesizer=teamRole('synthesizer'),arbiter=teamRole('arbiter');
-              const critics=availableAgents.rows.filter(agent=>
-                String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')==='critic'
-                &&agent.provider_connection_id&&agent.model_id
-                &&!agentTelemetry[agent.provider_connection_id+'::'+agent.model_id]?.rateLimited
-              ).slice(0,3);
+              const critics=selectDiverseAgentsByRole(availableAgents.rows,{
+                role:'critic',telemetry:agentTelemetry,limit:3
+              });
               if(planner&&executor&&synthesizer&&arbiter&&critics.length) {
                 const member=(agent,role)=>({
                   role,providerConnectionId:agent.provider_connection_id,modelId:agent.model_id,
