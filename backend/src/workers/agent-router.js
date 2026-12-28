@@ -45,6 +45,12 @@ export function rankSpecialistAgents(agents=[],{
     if(routeTelemetry?.rateLimited) continue;
     // Capability fit is the routing signal. Runtime telemetry may only suppress a temporarily rate-limited route.
     const score=matches*100;
+    const inputCost=Number(agent.input_usd_per_million);
+    const outputCost=Number(agent.output_usd_per_million);
+    const knownCost=agent.input_usd_per_million!==null&&agent.input_usd_per_million!==undefined
+      &&agent.output_usd_per_million!==null&&agent.output_usd_per_million!==undefined
+      &&Number.isFinite(inputCost)&&Number.isFinite(outputCost)&&inputCost>=0&&outputCost>=0;
+    // Cost is retained as metadata for transparency, never used to outrank capability fit.
     candidates.push({agent,score,capabilityMatches:matches,knownCost,unitCost:knownCost?inputCost+outputCost:null,telemetry:routeTelemetry||null});
   }
   candidates.sort((a,b)=>b.score-a.score||a.agent.id.localeCompare(b.agent.id));
