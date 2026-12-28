@@ -350,7 +350,7 @@ export function createTaskWorker({
             };
             await db.query(
               'INSERT INTO run_tasks (id,workspace_id,run_id,task_key,title,instructions,status,assigned_agent_id,assigned_provider_connection_id,input,max_attempts) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-              [id,candidate.workspaceId,candidate.runId,item.key,item.title,item.instructions,item.dependsOn.length?'pending':'ready',agent?.id||null,providerConnectionId,input,2]
+              [id,candidate.workspaceId,candidate.runId,item.key,item.title,item.instructions,'pending',agent?.id||null,providerConnectionId,input,2]
             );
           }
           for(const entry of planned) {
@@ -361,15 +361,16 @@ export function createTaskWorker({
               );
             }
           }
-          await db.query("UPDATE runs SET input=input || jsonb_build_object('taskCount',$3,'plannerStatus','completed'),status='running',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,planned.length]);
+          await db.query("UPDATE runs SET input=input || jsonb_build_object('taskCount',$3,'plannerStatus','completed','modelSelectionApproved',false),status='waiting_approval',updated_at=now() WHERE workspace_id=$1 AND id=$2",[candidate.workspaceId,candidate.runId,planned.length]);
           await db.query(
             'INSERT INTO run_events (workspace_id,run_id,event_type,message,payload) VALUES ($1,$2,$3,$4,$5)',
-            [candidate.workspaceId,candidate.runId,'run.plan_created','K.E.Y created and validated a '+planned.length+'-task execution DAG.',{
+            [candidate.workspaceId,candidate.runId,'run.plan_created','K.E.Y created a '+planned.length+'-task execution roadmap. Review model assignments and approve to begin.',{
               taskCount:planned.length,dependencyCount:planned.reduce((count,entry)=>count+entry.item.dependsOn.length,0),
               parallelReadyCount:planned.filter(entry=>entry.item.dependsOn.length===0).length,
               agentAssignments:planned.filter(entry=>entry.agent).length,
               teamRecommendations:planned.filter(entry=>entry.item.teamRequired).length,
               teamAssignments:planned.filter(entry=>entry.agentTeam).length,
+              awaitingModelSelection:true,
               plannerModel
             }]
           );
