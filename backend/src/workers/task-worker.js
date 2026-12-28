@@ -334,7 +334,7 @@ export function createTaskWorker({
             const {item,id,agent,providerConnectionId,modelId,agentTeam,fallbackRoutes}=entry;
             const input={
               modelId,
-              recommendedRoute:{providerConnectionId,modelId,agentId:agent?.id||null},
+              recommendedRoute:{providerConnectionId,modelId,agentId:agent?.id||null,agentTeam:agentTeam||null},
               routingMode:'auto',
               maxSharedContextTokens:item.key==='final_synthesis'?4000:2500,
               agentRole:agent?.role||'worker',
