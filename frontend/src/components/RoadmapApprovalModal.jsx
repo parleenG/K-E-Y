@@ -13,7 +13,7 @@ export default function RoadmapApprovalModal({
   const [savingTask, setSavingTask] = useState('');
   const [error, setError] = useState('');
   const [approving, setApproving] = useState(false);
-  const tasks = roadmap?.tasks || [];
+  const tasks = (roadmap?.tasks || []).filter((task) => task.id !== '__objective_plan__');
   const options = useMemo(() => (agents || [])
     .filter((agent) => agent.enabled !== false && agent.providerConnectionId && agent.modelId)
     .map((agent) => {
