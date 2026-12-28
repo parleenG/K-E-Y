@@ -14,17 +14,35 @@ export default function RoadmapApprovalModal({
   const [error, setError] = useState('');
   const [approving, setApproving] = useState(false);
   const tasks = (roadmap?.tasks || []).filter((task) => task.id !== '__objective_plan__');
-  const options = useMemo(() => (agents || [])
-    .filter((agent) => agent.enabled !== false && agent.providerConnectionId && agent.modelId)
-    .map((agent) => {
-      const provider = providers.find((item) => item.serverConnectionId === agent.providerConnectionId);
-      return {
-        value: agent.providerConnectionId + '::' + agent.modelId,
-        label: (provider?.name || provider?.label || 'Connected provider') + ' · ' + agent.modelId,
-        agent
-      };
-    })
-    .filter((option, index, all) => all.findIndex((item) => item.value === option.value) === index), [agents, providers]);
+  const options = useMemo(() => {
+    const agentOptions = (agents || [])
+      .filter((agent) => agent.enabled !== false && agent.providerConnectionId && agent.modelId)
+      .map((agent) => {
+        const provider = providers.find((item) => item.serverConnectionId === agent.providerConnectionId);
+        return {
+          value: agent.providerConnectionId + '::' + agent.modelId,
+          label: (provider?.name || provider?.label || 'Connected provider') + ' · ' + agent.modelId,
+          agent
+        };
+      });
+    const providerOptions = (providers || [])
+      .filter((provider) => provider.enabled !== false && provider.status === 'connected' && provider.serverConnectionId)
+      .flatMap((provider) => (provider.models || [])
+        .filter((model) => model.enabled !== false && (model.id || model.modelId))
+        .map((model) => {
+          const modelId = model.id || model.modelId;
+          const agent = agentOptions.find((option) => option.value === provider.serverConnectionId + '::' + modelId)?.agent || {
+            name: model.name || model.label || modelId
+          };
+          return {
+            value: provider.serverConnectionId + '::' + modelId,
+            label: (provider.name || provider.label || 'Connected provider') + ' · ' + (model.name || model.label || modelId),
+            agent
+          };
+        }));
+    return [...providerOptions, ...agentOptions]
+      .filter((option, index, all) => all.findIndex((item) => item.value === option.value) === index);
+  }, [agents, providers]);
   const pending = tasks.filter((task) => ['pending', 'ready'].includes(task.status)).length;
   const approved = ['queued', 'running', 'verifying'].includes(roadmap?.status);
 
