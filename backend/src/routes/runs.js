@@ -394,6 +394,7 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
           connectionId=recommended.providerConnectionId;selectedModel=recommended.modelId;agentId=recommended.agentId||null;
         }
         input.routingMode='auto';
+        if(recommended?.agentTeam) { input.taskType='agent_team'; input.agentTeam=recommended.agentTeam; }
         delete input.routingOverride;
       } else {
         if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)||typeof modelId!=='string'||! /^[a-zA-Z0-9._:/-]{1,200}$/.test(modelId)) throw apiError(400,'INVALID_MODEL_ROUTE','Select a valid provider connection and model.');
@@ -401,6 +402,9 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         if(!match.rowCount) throw apiError(409,'MODEL_NOT_AVAILABLE','That model is not available through an enabled agent and connected provider in this workspace.');
         connectionId=match.rows[0].provider_connection_id;selectedModel=match.rows[0].model_id;agentId=match.rows[0].id;
         input.routingMode='manual';
+        if(input.taskType==='agent_team'&&input.agentTeam) {
+          input.agentTeam={...input.agentTeam,executor:{...input.agentTeam.executor,providerConnectionId:connectionId,modelId:selectedModel}};
+        }
         input.routingOverride={providerConnectionId:connectionId,modelId:selectedModel};
       }
       await db.query('UPDATE run_tasks SET assigned_agent_id=$4,assigned_provider_connection_id=$5,input=$6,updated_at=now() WHERE workspace_id=$1 AND run_id=$2 AND id=$3',[workspaceId,req.params.id,req.params.taskId,agentId,connectionId,{...input,modelId:selectedModel||input.modelId||null}]);
