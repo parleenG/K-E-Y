@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildAgentTelemetry,rankSpecialistAgents,selectDiverseAgentsByRole} from '../src/workers/agent-router.js';
+import {buildAgentTelemetry,rankSpecialistAgents,selectAgentTeamRoles,selectDiverseAgentsByRole} from '../src/workers/agent-router.js';
 
 const agent=(id,provider,model,tags,extra={})=>({
  id,provider_connection_id:provider,model_id:model,capability_tags:tags,
