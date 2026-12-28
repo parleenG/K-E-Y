@@ -84,6 +84,7 @@ export default function RoadmapApprovalModal({
                       <span className="text-[10px] rounded-full bg-slate-100 px-2 py-1 text-slate-500">{String(task.status || 'pending').replaceAll('_', ' ')}</span>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">{(task.input?.requiredCapabilities || []).join(' · ') || 'General task'}{task.input?.complexity ? ' · ' + task.input.complexity + ' complexity' : ''}</p>
+                    <p className="text-[11px] text-slate-400 mt-1">{task.dependencies?.length ? 'Depends on ' + task.dependencies.join(', ') : 'Ready to start immediately after approval'}</p>
                     <label className="block mt-3">
                       <span className="block text-[11px] font-medium text-slate-600 mb-1">Execution model</span>
                       <span className="relative block">
