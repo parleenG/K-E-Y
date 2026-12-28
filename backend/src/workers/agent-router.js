@@ -81,3 +81,54 @@ export function rankSpecialistAgents(agents=[],{
   }
   return {selected, fallbackAgents:fallbacks, candidates};
 }
+
+
+/**
+ * Select independent reviewers for an agent team.
+ * Prefer different provider connections AND model IDs; relax one dimension only
+ * when the configured pool cannot supply enough distinct reviewers.
+ */
+export function selectDiverseAgentsByRole(agents=[],{
+  role='critic',
+  telemetry={},
+  limit=3
+}={}) {
+  const normalizedRole=String(role).trim().toLowerCase().replace(/[ _-]+/g,'');
+  const candidates=(Array.isArray(agents)?agents:[])
+    .filter(agent=>agent?.provider_connection_id&&agent?.model_id
+      &&String(agent.role||'').trim().toLowerCase().replace(/[ _-]+/g,'')===normalizedRole)
+    .map(agent=>{
+      const route=telemetry[agent.provider_connection_id+'::'+agent.model_id]||null;
+      if(route?.rateLimited) return null;
+      const samples=Number(route?.sampleCount)||0;
+      const reliability=samples>=3?Math.round((Number(route.successRate)||0)*100)-(Number(route.consecutiveFailures)||0)*15:0;
+      const latency=Number(route?.averageLatencyMs);
+      const latencyBonus=Number.isFinite(latency)&&latency>0?Math.max(-15,Math.min(10,Math.round((4000-latency)/400))):0;
+      return {agent,score:reliability+latencyBonus};
+    })
+    .filter(Boolean)
+    .sort((a,b)=>b.score-a.score||String(a.agent.id).localeCompare(String(b.agent.id)));
+  const selected=[];
+  const usedProviders=new Set();
+  const usedModels=new Set();
+  const usedRoutes=new Set();
+  const max=Math.max(0,Math.min(3,Number(limit)||0));
+  const addPass=(requireDistinctProvider,requireDistinctModel)=>{
+    for(const candidate of candidates) {
+      if(selected.length>=max) break;
+      const {agent}=candidate;
+      const routeKey=agent.provider_connection_id+'::'+agent.model_id;
+      if(usedRoutes.has(routeKey)) continue;
+      if(requireDistinctProvider&&usedProviders.has(agent.provider_connection_id)) continue;
+      if(requireDistinctModel&&usedModels.has(agent.model_id)) continue;
+      selected.push(agent);
+      usedRoutes.add(routeKey);
+      usedProviders.add(agent.provider_connection_id);
+      usedModels.add(agent.model_id);
+    }
+  };
+  addPass(true,true);
+  if(selected.length<max) addPass(false,true);
+  if(selected.length<max) addPass(true,false);
+  return selected;
+}
