@@ -132,3 +132,64 @@ export function selectDiverseAgentsByRole(agents=[],{
   if(selected.length<max) addPass(true,false);
   return selected;
 }
+
+
+/**
+ * Compose the non-critic core of an agent team using route health.
+ * Prefer independent providers and models across roles, relaxing diversity
+ * only when the configured role pools cannot satisfy the stronger constraint.
+ */
+export function selectAgentTeamRoles(agents=[],{
+  roles=['planner','executor','synthesizer','arbiter'],
+  telemetry={}
+}={}) {
+  const normalize=value=>String(value||'').trim().toLowerCase().replace(/[ _-]+/g,'');
+  const requested=[...new Set((Array.isArray(roles)?roles:[]).map(normalize).filter(Boolean))];
+  const pools=new Map();
+  for(const role of requested) {
+    const candidates=(Array.isArray(agents)?agents:[])
+      .filter(agent=>agent?.provider_connection_id&&agent?.model_id&&normalize(agent.role)===role)
+      .map(agent=>{
+        const route=telemetry[agent.provider_connection_id+'::'+agent.model_id]||null;
+        if(route?.rateLimited) return null;
+        const samples=Number(route?.sampleCount)||0;
+        const reliability=samples>=3
+          ?Math.round((Number(route.successRate)||0)*100)-(Number(route.consecutiveFailures)||0)*15
+          :0;
+        const latency=Number(route?.averageLatencyMs);
+        const latencyBonus=Number.isFinite(latency)&&latency>0
+          ?Math.max(-15,Math.min(10,Math.round((4000-latency)/400)))
+          :0;
+        return {agent,score:reliability+latencyBonus};
+      })
+      .filter(Boolean)
+      .sort((a,b)=>b.score-a.score||String(a.agent.id).localeCompare(String(b.agent.id)));
+    pools.set(role,candidates);
+  }
+  const selected={};
+  const usedProviders=new Set(),usedModels=new Set(),usedRoutes=new Set();
+  const passes=[
+    {provider:true,model:true},
+    {provider:false,model:true},
+    {provider:true,model:false},
+    {provider:false,model:false}
+  ];
+  for(const pass of passes) {
+    for(const role of requested) {
+      if(selected[role]) continue;
+      const candidate=(pools.get(role)||[]).find(({agent})=>{
+        const route=agent.provider_connection_id+'::'+agent.model_id;
+        return !usedRoutes.has(route)
+          &&(!pass.provider||!usedProviders.has(agent.provider_connection_id))
+          &&(!pass.model||!usedModels.has(agent.model_id));
+      });
+      if(!candidate) continue;
+      const {agent}=candidate;
+      selected[role]=agent;
+      usedProviders.add(agent.provider_connection_id);
+      usedModels.add(agent.model_id);
+      usedRoutes.add(agent.provider_connection_id+'::'+agent.model_id);
+    }
+  }
+  return Object.fromEntries(requested.map(role=>[role,selected[role]||null]));
+}
