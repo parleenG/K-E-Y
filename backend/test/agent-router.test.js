@@ -37,7 +37,7 @@ test('agent ranking prioritizes capability match and excludes rate-limited route
  assert.deepEqual(result.fallbackAgents.map(item=>item.id),['general']);
 });
 
-test('cost routing rewards verified low prices but unknown prices are not treated as free',()=>{
+test('cost strategy never overrides capability-fit evidence with price alone',()=>{
  const agents=[
   agent('unknown','p1','m1',['coding']),
   agent('priced','p2','m2',['coding'],{input_usd_per_million:0.2,output_usd_per_million:0.4}),
@@ -46,6 +46,21 @@ test('cost routing rewards verified low prices but unknown prices are not treate
  const result=rankSpecialistAgents(agents,{requiredCapabilities:['coding'],routingStrategy:'cost'});
  assert.equal(result.selected.agent.id,'free');
  assert.equal(result.candidates.find(item=>item.agent.id==='unknown').knownCost,false);
+});
+
+test('runtime success history never promotes a weaker capability match',()=>{
+ const agents=[
+  agent('broad','p1','model-broad',['coding']),
+  agent('specialist','p2','model-specialist',['coding','debugging'])
+ ];
+ const result=rankSpecialistAgents(agents,{
+  requiredCapabilities:['coding','debugging'],
+  telemetry:{
+   'p1::model-broad':{sampleCount:12,successRate:1,averageLatencyMs:100,consecutiveFailures:0},
+   'p2::model-specialist':{sampleCount:12,successRate:0.1,averageLatencyMs:30000,consecutiveFailures:8}
+  }
+ });
+ assert.equal(result.selected.agent.id,'specialist');
 });
 
 test('fallback agents are distinct provider connections and limited to three',()=>{
