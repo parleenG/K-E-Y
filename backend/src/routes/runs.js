@@ -398,9 +398,10 @@ export function createRunRouter({production=false,webOrigin='http://localhost:51
         delete input.routingOverride;
       } else {
         if(typeof providerConnectionId!=='string'||!UUID.test(providerConnectionId)||typeof modelId!=='string'||! /^[a-zA-Z0-9._:/-]{1,200}$/.test(modelId)) throw apiError(400,'INVALID_MODEL_ROUTE','Select a valid provider connection and model.');
-        const match=await db.query("SELECT a.id,a.provider_connection_id,a.model_id FROM agents a JOIN provider_connections p ON p.workspace_id=a.workspace_id AND p.id=a.provider_connection_id WHERE a.workspace_id=$1 AND a.provider_connection_id=$2 AND a.model_id=$3 AND a.status NOT IN ('paused','disabled') AND p.status='connected' ORDER BY (a.project_id IS NULL),a.updated_at DESC LIMIT 1",[workspaceId,providerConnectionId,modelId]);
-        if(!match.rowCount) throw apiError(409,'MODEL_NOT_AVAILABLE','That model is not available through an enabled agent and connected provider in this workspace.');
-        connectionId=match.rows[0].provider_connection_id;selectedModel=match.rows[0].model_id;agentId=match.rows[0].id;
+        const connection=await db.query("SELECT id FROM provider_connections WHERE workspace_id=$1 AND id=$2 AND status='connected'",[workspaceId,providerConnectionId]);
+        if(!connection.rowCount) throw apiError(409,'PROVIDER_NOT_READY','That provider is not connected in this workspace.');
+        const match=await db.query("SELECT id FROM agents WHERE workspace_id=$1 AND provider_connection_id=$2 AND model_id=$3 AND status NOT IN ('paused','disabled') ORDER BY (project_id IS NULL),updated_at DESC LIMIT 1",[workspaceId,providerConnectionId,modelId]);
+        connectionId=providerConnectionId;selectedModel=modelId;agentId=match.rows[0]?.id||null;
         input.routingMode='manual';
         if(input.taskType==='agent_team'&&input.agentTeam) {
           input.agentTeam={...input.agentTeam,executor:{...input.agentTeam.executor,providerConnectionId:connectionId,modelId:selectedModel}};
