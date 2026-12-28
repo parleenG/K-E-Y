@@ -129,7 +129,7 @@ export default function RoadmapApprovalModal({
               </article>
             );
           })}
-          {!options.length && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3">No additional eligible agent models are available yet. AUTO will use K.E.Y’s validated recommendation. Connect or enable more agents to add manual choices.</p>}
+          {!options.length && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg p-3">No model choices are loaded yet. AUTO will use K.E.Y’s recommendation. Open Providers & Models and use Discover Models on a connected provider to add manual choices.</p>}
           {error && <p role="alert" className="text-xs text-red-700 bg-red-50 rounded-lg p-3">{error}</p>}
         </div>
         <footer className="p-4 sm:px-5 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
