@@ -436,6 +436,7 @@ export function createTaskWorker({
       }
       await db.query(
         `UPDATE run_queue q SET available_at=CASE
+          WHEN EXISTS (SELECT 1 FROM runs r WHERE r.workspace_id=q.workspace_id AND r.id=q.run_id AND r.status='waiting_approval') THEN now()+interval '365 days'
           WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND (t.next_attempt_at IS NULL OR t.next_attempt_at<=now())) THEN now()
           WHEN EXISTS (SELECT 1 FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()) THEN (
             SELECT min(t.next_attempt_at) FROM run_tasks t WHERE t.workspace_id=q.workspace_id AND t.run_id=q.run_id AND t.status='ready' AND t.next_attempt_at>now()
