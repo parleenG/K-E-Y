@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildAgentTelemetry,rankSpecialistAgents} from '../src/workers/agent-router.js';
+import {buildAgentTelemetry,rankSpecialistAgents,selectDiverseAgentsByRole} from '../src/workers/agent-router.js';
 
 const agent=(id,provider,model,tags,extra={})=>({
  id,provider_connection_id:provider,model_id:model,capability_tags:tags,
@@ -53,4 +53,44 @@ test('fallback agents are distinct provider connections and limited to three',()
  const result=rankSpecialistAgents(agents,{requiredCapabilities:['analysis'],maxFallbacks:3});
  assert.equal(result.fallbackAgents.length,2);
  assert.equal(new Set([result.selected.agent.provider_connection_id,...result.fallbackAgents.map(item=>item.provider_connection_id)]).size,3);
+});
+
+
+test('critic selection prefers independent providers and models over repeated same-model votes',()=>{
+ const critics=[
+  {...agent('c1','p1','model-a',[]),role:'critic'},
+  {...agent('c2','p1','model-b',[]),role:'critic'},
+  {...agent('c3','p2','model-c',[]),role:'critic'},
+  {...agent('c4','p3','model-d',[]),role:'critic'}
+ ];
+ const selected=selectDiverseAgentsByRole(critics,{role:'critic',limit:3});
+ assert.deepEqual(selected.map(item=>item.id),['c1','c3','c4']);
+ assert.equal(new Set(selected.map(item=>item.provider_connection_id)).size,3);
+ assert.equal(new Set(selected.map(item=>item.model_id)).size,3);
+});
+
+test('critic selection uses healthy route telemetry and excludes rate-limited models',()=>{
+ const critics=[
+  {...agent('unhealthy','p1','model-a',[]),role:'critic'},
+  {...agent('healthy','p2','model-b',[]),role:'critic'},
+  {...agent('limited','p3','model-c',[]),role:'critic'}
+ ];
+ const selected=selectDiverseAgentsByRole(critics,{
+  role:'critic',limit:3,
+  telemetry:{
+   'p1::model-a':{sampleCount:5,successRate:0.2,consecutiveFailures:3,averageLatencyMs:25000},
+   'p2::model-b':{sampleCount:5,successRate:1,consecutiveFailures:0,averageLatencyMs:800},
+   'p3::model-c':{rateLimited:true}
+  }
+ });
+ assert.deepEqual(selected.map(item=>item.id),['healthy','unhealthy']);
+});
+
+test('critic selection relaxes provider diversity only when the pool requires it',()=>{
+ const critics=[
+  {...agent('c1','p1','model-a',[]),role:'critic'},
+  {...agent('c2','p1','model-b',[]),role:'critic'}
+ ];
+ const selected=selectDiverseAgentsByRole(critics,{role:'critic',limit:3});
+ assert.deepEqual(selected.map(item=>item.id),['c1','c2']);
 });
