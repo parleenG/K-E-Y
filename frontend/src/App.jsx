@@ -5834,7 +5834,9 @@ function KEYOSApp() {
       );
       const providerTelemetry = buildProviderTelemetry(runs);
       const buildRequested = isBuildIntentObjective(objective) || Boolean(targetBuild);
-      const directResponse = isDirectResponseIntent(objective, { attachments: attachments || [], buildUpdate: Boolean(targetBuild) });
+      // Every submitted objective receives a backend-generated roadmap and an explicit model review step.
+      // Atomic conversational requests are still planned as a one-work-task DAG plus final synthesis.
+      const directResponse = false;
       updateRun({ status: directResponse ? 'running' : 'planning', responseMode: directResponse ? 'direct' : 'orchestrated' });
       const plannerAgent = agents.find((a) => a.role === 'planner' && a.enabled) || agents[0];
       const plannerRoute = directResponse ? null : selectProviderRoute({ providerTelemetry,
