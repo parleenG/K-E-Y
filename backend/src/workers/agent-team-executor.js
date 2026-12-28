@@ -38,13 +38,20 @@ export function normalizeAgentCritique(result) {
     };
   }
   const verdict = parsed.verdict;
+  const objections = stringList(parsed.objections);
+  const evidenceGaps = stringList(parsed.evidenceGaps);
+  const evidence = stringList(parsed.evidence, 4);
+  const requestedBlocking = typeof parsed.blocking === 'boolean' ? parsed.blocking : verdict !== 'accept';
+  // An explicit evidence gap cannot be waved through by an "accept" vote.
+  // A critic may still record a non-blocking improvement note on a "revise" vote.
+  const blocking = requestedBlocking || (verdict === 'accept' && evidenceGaps.length > 0);
   return {
     valid: true,
     verdict,
-    blocking: typeof parsed.blocking === 'boolean' ? parsed.blocking : verdict !== 'accept',
-    objections: stringList(parsed.objections),
-    evidenceGaps: stringList(parsed.evidenceGaps),
-    evidence: stringList(parsed.evidence, 4),
+    blocking,
+    objections,
+    evidenceGaps,
+    evidence,
     confidence: Number.isFinite(parsed.confidence) ? Math.max(0, Math.min(1, parsed.confidence)) : 0.5
   };
 }
