@@ -94,3 +94,51 @@ test('critic selection relaxes provider diversity only when the pool requires it
  const selected=selectDiverseAgentsByRole(critics,{role:'critic',limit:3});
  assert.deepEqual(selected.map(item=>item.id),['c1','c2']);
 });
+
+
+test('core team roles prefer healthy routes and independent providers and models',()=>{
+ const agents=[
+  {...agent('planner-same','p1','model-a',[]),role:'planner'},
+  {...agent('planner-healthy','p2','model-b',[]),role:'planner'},
+  {...agent('executor-same','p1','model-a',[]),role:'executor'},
+  {...agent('executor-healthy','p3','model-c',[]),role:'executor'},
+  {...agent('synth','p4','model-d',[]),role:'synthesizer'},
+  {...agent('arbiter','p5','model-e',[]),role:'arbiter'}
+ ];
+ const selected=selectAgentTeamRoles(agents,{telemetry:{
+  'p1::model-a':{sampleCount:6,successRate:0.2,consecutiveFailures:3,averageLatencyMs:25000},
+  'p2::model-b':{sampleCount:6,successRate:1,consecutiveFailures:0,averageLatencyMs:700},
+  'p3::model-c':{sampleCount:6,successRate:0.95,consecutiveFailures:0,averageLatencyMs:900}
+ }});
+ assert.deepEqual(
+  [selected.planner.id,selected.executor.id,selected.synthesizer.id,selected.arbiter.id],
+  ['planner-healthy','executor-healthy','synth','arbiter']
+ );
+ const members=Object.values(selected);
+ assert.equal(new Set(members.map(item=>item.provider_connection_id)).size,4);
+ assert.equal(new Set(members.map(item=>item.model_id)).size,4);
+});
+
+test('core team role selection excludes rate-limited routes and reports missing roles',()=>{
+ const agents=[
+  {...agent('limited-planner','p1','model-a',[]),role:'planner'},
+  {...agent('executor','p2','model-b',[]),role:'executor'}
+ ];
+ const selected=selectAgentTeamRoles(agents,{telemetry:{'p1::model-a':{rateLimited:true}}});
+ assert.equal(selected.planner,null);
+ assert.equal(selected.executor.id,'executor');
+ assert.equal(selected.synthesizer,null);
+ assert.equal(selected.arbiter,null);
+});
+
+test('core team role selection relaxes provider diversity only when required',()=>{
+ const agents=[
+  {...agent('planner','p1','model-a',[]),role:'planner'},
+  {...agent('executor','p1','model-b',[]),role:'executor'},
+  {...agent('synth','p1','model-c',[]),role:'synthesizer'},
+  {...agent('arbiter','p1','model-d',[]),role:'arbiter'}
+ ];
+ const selected=selectAgentTeamRoles(agents);
+ assert.equal(Object.values(selected).filter(Boolean).length,4);
+ assert.equal(new Set(Object.values(selected).map(item=>item.model_id)).size,4);
+});
