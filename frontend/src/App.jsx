@@ -6202,7 +6202,7 @@ function KEYOSApp() {
         const result = row.result && typeof row.result === 'object' ? row.result : {};
         const actualConnectionId = result.providerConnectionId || row.assigned_provider_connection_id;
         const provider = serverProviders.find((item) => item.serverConnectionId === actualConnectionId);
-        const actualModelId = result.model || template.modelId;
+        const actualModelId = result.model || row.input?.modelId || template.modelId;
         const usageReported = Number.isFinite(result.inputTokens) && Number.isFinite(result.outputTokens);
         const inputTokens = usageReported ? result.inputTokens : null;
         const outputTokens = usageReported ? result.outputTokens : null;
