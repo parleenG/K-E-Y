@@ -116,7 +116,7 @@ test('provider executor uses project memory and extracts a compact downstream ha
     fetchImpl:async(_url,options)=>{
       request=JSON.parse(options.body);
       return new Response(JSON.stringify({
-        choices:[{message:{content:'The authentication change is complete.\n<KEY_HANDOFF>Rotate refresh tokens and retain session revocation evidence.</KEY_HANDOFF>'}}],
+        choices:[{message:{content:'The authentication change is complete.\n<KEY_HANDOFF>{"version":1,"summary":"Rotate refresh tokens and retain session revocation evidence.","findings":[],"decisions":[],"evidence":[],"constraints":[],"artifacts":[],"openQuestions":[]}</KEY_HANDOFF>'}}],
         usage:{prompt_tokens:33,completion_tokens:14}
       }),{status:200,headers:{'content-type':'application/json'}});
     }
@@ -135,7 +135,7 @@ test('provider executor uses project memory and extracts a compact downstream ha
   assert.match(request.messages[0].content,/append exactly one <KEY_HANDOFF>/);
   assert.match(request.messages[0].content,/version=1 and keys summary, findings, decisions, evidence, constraints, artifacts, and openQuestions/);
   assert.equal(result.text,'The authentication change is complete.');
-  assert.equal(result.handoff,'Rotate refresh tokens and retain session revocation evidence.');
+  assert.equal(JSON.parse(result.handoff).summary,'Rotate refresh tokens and retain session revocation evidence.');
   assert.equal(result.inputTokens,33);
 });
 
@@ -311,7 +311,7 @@ test('provider executor runs a compound agent team and records each member call 
       const content = role.startsWith('critic-')
         ? JSON.stringify({ verdict: 'accept', blocking: false, objections: [], evidenceGaps: [] })
         : role === 'synthesizer'
-          ? 'Final synthesized deliverable.\n<KEY_HANDOFF>Summarize the validated deliverable and remaining caveats.</KEY_HANDOFF>'
+          ? 'Final synthesized deliverable.\n<KEY_HANDOFF>{"version":1,"summary":"Summarize the validated deliverable and remaining caveats.","findings":[],"decisions":[],"evidence":[],"constraints":[],"artifacts":[],"openQuestions":[]}</KEY_HANDOFF>'
           : role + ' completed.';
       return new Response(JSON.stringify({
         choices: [{ message: { content } }],
@@ -351,7 +351,7 @@ test('provider executor runs a compound agent team and records each member call 
   });
   assert.equal(result.provider, 'agent_team');
   assert.equal(result.text, 'Final synthesized deliverable.');
-  assert.equal(result.handoff, 'Summarize the validated deliverable and remaining caveats.');
+  assert.equal(JSON.parse(result.handoff).summary, 'Summarize the validated deliverable and remaining caveats.');
   assert.equal(result.inputTokens, 50);
   assert.equal(result.outputTokens, 25);
   assert.equal(result.agentTeam.consensus.reached, true);
