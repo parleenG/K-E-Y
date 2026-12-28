@@ -8,7 +8,7 @@ const validHandoff = (summary='Reusable finding.') => JSON.stringify({
 });
 
 test('agent handoff is extracted from visible task output',()=>{
-  const result=extractAgentHandoff('Implementation completed.\\n<KEY_HANDOFF>'+validHandoff('Added refresh-token validation.')+'</KEY_HANDOFF>');
+  const result=extractAgentHandoff('Implementation completed.\n<KEY_HANDOFF>'+validHandoff('Added refresh-token validation.')+'</KEY_HANDOFF>');
   assert.equal(result.text,'Implementation completed.');
   assert.match(JSON.parse(result.handoff).summary,/refresh-token validation/);
 });
@@ -64,7 +64,8 @@ test('structured handoffs normalize to a bounded versioned contract',()=>{
 
 test('unstructured plain-text handoffs are rejected instead of persisted',()=>{
   assert.equal(extractAgentHandoff('<KEY_HANDOFF>Added refresh-token validation.</KEY_HANDOFF>').handoff,null);
-  assert.equal(extractAgentHandoff('<KEY_HANDOFF>Reusable fact '.repeat(30)+'</KEY_HANDOFF>').handoff,null);
+  const plainText='Reusable fact '.repeat(30);
+  assert.equal(extractAgentHandoff('<KEY_HANDOFF>'+plainText+'</KEY_HANDOFF>').handoff,null);
 });
 
 test('malformed JSON, arrays and unsupported versions are rejected',()=>{
